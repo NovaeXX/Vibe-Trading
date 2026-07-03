@@ -25,11 +25,14 @@ const Correlation = lazy(() =>
 const AlphaZoo = lazy(() =>
   import("@/pages/AlphaZoo").then((m) => ({ default: m.AlphaZoo })),
 );
+const Berkshire = lazy(() =>
+  import("@/pages/Berkshire").then((m) => ({ default: m.Berkshire })),
+);
 
 function PageLoader() {
   return (
     <div className="flex h-[60vh] items-center justify-center text-muted-foreground">
-      Loading…
+      正在加载...
     </div>
   );
 }
@@ -48,6 +51,15 @@ export const router = createBrowserRouter([
     children: [
       { path: "/", element: wrap(Home) },
       { path: "/agent", element: wrap(Agent) },
+      { path: "/berkshire", element: wrap(Berkshire) },
+      { path: "/investment-research", element: wrap(Berkshire) },
+      { path: "/investment-team", element: wrap(Berkshire) },
+      { path: "/earnings-review", element: wrap(Berkshire) },
+      { path: "/industry-research", element: wrap(Berkshire) },
+      { path: "/industry-funnel", element: wrap(Berkshire) },
+      { path: "/portfolio-review", element: wrap(Berkshire) },
+      { path: "/thesis-tracker", element: wrap(Berkshire) },
+      { path: "/news-pulse", element: wrap(Berkshire) },
       { path: "/runtime", element: wrap(Runtime) },
       { path: "/reports", element: wrap(Reports) },
       { path: "/settings", element: wrap(Settings) },

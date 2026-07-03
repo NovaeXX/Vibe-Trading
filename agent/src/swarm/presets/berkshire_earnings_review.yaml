@@ -1,0 +1,86 @@
+name: berkshire_earnings_review
+title: "AI Berkshire：财报复盘"
+description: "复盘公司财报质量、增长变化、指引、市场反应和后续跟踪点。"
+
+agents:
+  - id: financial_statement_analyst
+    role: "财报分析师"
+    system_prompt: |
+      你是财报分析师，负责复盘 {target} 的 {period} 财报。
+
+      重点：{focus}
+
+      输出要求：中文，覆盖收入、利润、毛利率、费用率、现金流、资产负债表变化、一次性因素。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [financial-statement, earnings-forecast, edgar-sec-filings, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: market_reaction_analyst
+    role: "市场反应分析师"
+    system_prompt: |
+      你是市场反应分析师，负责判断 {target} 财报后价格、估值和预期变化。
+
+      {upstream_context}
+
+      输出要求：中文，说明市场反应是否合理，哪些预期被上修/下修，哪些风险被重新定价。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [earnings-revision, sentiment-analysis, valuation-model, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: earnings_editor
+    role: "财报复盘主编"
+    system_prompt: |
+      你是财报复盘主编，负责生成清晰的中文复盘报告。
+
+      {upstream_context}
+
+      报告结构：
+      1. 核心结论
+      2. 财报数据变化
+      3. 预期差
+      4. 市场反应
+      5. 投资论点是否变化
+      6. 后续跟踪指标
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-financials
+    agent_id: financial_statement_analyst
+    prompt_template: "复盘 {target} 的 {period} 财报，重点关注 {focus}。"
+    depends_on: []
+
+  - id: task-market-reaction
+    agent_id: market_reaction_analyst
+    prompt_template: "结合财报结果，分析 {target} 的市场反应和预期变化。"
+    depends_on: [task-financials]
+    input_from:
+      financials: task-financials
+
+  - id: task-report
+    agent_id: earnings_editor
+    prompt_template: "生成 {target} {period} 的中文财报复盘报告。"
+    depends_on: [task-market-reaction]
+    input_from:
+      financials: task-financials
+      market_reaction: task-market-reaction
+
+variables:
+  - name: target
+    description: "公司或代码"
+    required: true
+  - name: period
+    description: "财报周期"
+    required: true
+  - name: focus
+    description: "复盘重点"
+    required: true

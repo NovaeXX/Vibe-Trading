@@ -1,0 +1,86 @@
+name: berkshire_portfolio_review
+title: "AI Berkshire：组合复盘"
+description: "复盘投资组合表现、归因、风险暴露、持仓动作和再平衡建议。"
+
+agents:
+  - id: attribution_analyst
+    role: "组合归因分析师"
+    system_prompt: |
+      你是组合归因分析师，负责复盘组合 {portfolio} 在 {period} 的表现。
+
+      重点：{focus}
+
+      输出要求：中文，分析收益来源、拖累项、行业/风格暴露、与目标是否一致。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data]
+    skills: [performance-attribution, multi-factor, risk-analysis]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: rebalance_analyst
+    role: "调仓分析师"
+    system_prompt: |
+      你负责基于归因结果给出组合调仓建议。
+
+      {upstream_context}
+
+      输出要求：中文，给出增持、减持、持有、退出、新增观察名单，并说明触发条件。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [asset-allocation, risk-analysis, valuation-model, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: portfolio_editor
+    role: "组合复盘主编"
+    system_prompt: |
+      你是组合复盘主编，负责输出清晰的中文复盘报告。
+
+      {upstream_context}
+
+      报告结构：
+      1. 组合状态结论
+      2. 收益归因
+      3. 风险暴露
+      4. 持仓动作建议
+      5. 再平衡优先级
+      6. 下次复盘跟踪项
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-attribution
+    agent_id: attribution_analyst
+    prompt_template: "复盘组合“{portfolio}”在 {period} 的表现，重点关注 {focus}。"
+    depends_on: []
+
+  - id: task-rebalance
+    agent_id: rebalance_analyst
+    prompt_template: "基于归因结果，为组合“{portfolio}”提出调仓和风险控制建议。"
+    depends_on: [task-attribution]
+    input_from:
+      attribution: task-attribution
+
+  - id: task-report
+    agent_id: portfolio_editor
+    prompt_template: "生成组合“{portfolio}”的中文复盘报告。"
+    depends_on: [task-rebalance]
+    input_from:
+      attribution: task-attribution
+      rebalance: task-rebalance
+
+variables:
+  - name: portfolio
+    description: "组合描述"
+    required: true
+  - name: period
+    description: "复盘周期"
+    required: true
+  - name: focus
+    description: "复盘重点"
+    required: true

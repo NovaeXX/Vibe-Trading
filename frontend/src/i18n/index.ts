@@ -48,11 +48,12 @@ i18n
       ko: { translation: ko },
       ar: { translation: ar },
     },
-    // Default to English for everyone on first visit; only an explicit toggle
+    // Default to Simplified Chinese for this deployment; only an explicit toggle
     // (persisted to localStorage) switches language. After a manual choice
     // the navigator value can act as a fallback when the saved language is
     // removed.
-    fallbackLng: "en",
+    lng: "zh-CN",
+    fallbackLng: "zh-CN",
     supportedLngs: SUPPORTED_LANGUAGES.map((l) => l.code),
     // NOTE: Intentionally NOT using nonExplicitSupportedLngs — it strips
     // region codes from compound language keys like "zh-CN" which causes

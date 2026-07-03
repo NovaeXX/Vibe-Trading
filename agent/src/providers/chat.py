@@ -9,7 +9,7 @@ import html
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from src.providers.content_filter import is_content_filter_triggered
 from src.providers.llm import build_llm
@@ -220,14 +220,22 @@ class ChatLLM:
         model_name: Model name.
     """
 
-    def __init__(self, model_name: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        model_name: Optional[str] = None,
+        runtime_config: Optional[Mapping[str, Any]] = None,
+    ) -> None:
         """Initialize ChatLLM.
 
         Args:
             model_name: Model name; defaults to the environment variable value.
+            runtime_config: Optional per-run model configuration supplied by
+                the Web UI. This keeps remote users from mutating process-wide
+                environment variables.
         """
         self.model_name = model_name
-        self._llm = build_llm(model_name=model_name)
+        self.runtime_config = dict(runtime_config or {})
+        self._llm = build_llm(model_name=model_name, runtime_config=self.runtime_config)
 
     def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None, timeout: Optional[int] = None) -> LLMResponse:
         """Call the LLM synchronously.
@@ -304,8 +312,16 @@ class ChatLLM:
                 on_text_chunk(pending_text)
             return response
         except Exception as exc:
-            provider = os.getenv("LANGCHAIN_PROVIDER", "openai").strip().lower() or "openai"
-            model = self.model_name or os.getenv("LANGCHAIN_MODEL_NAME", "").strip() or "(unset)"
+            provider = (
+                str(self.runtime_config.get("provider") or "")
+                or os.getenv("LANGCHAIN_PROVIDER", "openai")
+            ).strip().lower() or "openai"
+            model = (
+                self.model_name
+                or str(self.runtime_config.get("model_name") or "").strip()
+                or os.getenv("LANGCHAIN_MODEL_NAME", "").strip()
+                or "(unset)"
+            )
             raise ProviderStreamError(provider=provider, model=model, original=exc) from exc
 
     @staticmethod

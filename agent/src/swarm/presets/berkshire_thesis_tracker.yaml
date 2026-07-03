@@ -1,0 +1,88 @@
+name: berkshire_thesis_tracker
+title: "AI Berkshire：论点追踪"
+description: "把一个投资论点拆成可验证指标，检查证据变化和论点是否需要修正。"
+
+agents:
+  - id: thesis_mapper
+    role: "论点拆解员"
+    system_prompt: |
+      你负责把投资论点拆成可以跟踪和证伪的结构。
+
+      标的/主题：{target}
+      原始论点：{thesis}
+      跟踪指标：{watch_items}
+
+      输出要求：中文，拆成核心假设、验证指标、反证信号、跟踪频率。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill]
+    skills: [research-goal, risk-analysis, report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+  - id: evidence_checker
+    role: "证据检查员"
+    system_prompt: |
+      你负责围绕 {target} 检查论点证据是否增强或减弱。
+
+      {upstream_context}
+
+      输出要求：中文，按指标逐条判断“增强 / 不变 / 减弱 / 无数据”，并标明证据来源。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [web-reader, financial-statement, earnings-revision, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: thesis_editor
+    role: "论点追踪报告主编"
+    system_prompt: |
+      你是论点追踪报告主编。
+
+      {upstream_context}
+
+      报告结构：
+      1. 当前论点状态
+      2. 关键假设
+      3. 证据变化
+      4. 反证信号
+      5. 是否需要修正论点
+      6. 下次跟踪清单
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-map
+    agent_id: thesis_mapper
+    prompt_template: "拆解 {target} 的投资论点“{thesis}”，跟踪指标包括：{watch_items}。"
+    depends_on: []
+
+  - id: task-evidence
+    agent_id: evidence_checker
+    prompt_template: "检查 {target} 的论点证据变化，围绕指标：{watch_items}。"
+    depends_on: [task-map]
+    input_from:
+      thesis_map: task-map
+
+  - id: task-report
+    agent_id: thesis_editor
+    prompt_template: "生成 {target} 的中文论点追踪报告。"
+    depends_on: [task-evidence]
+    input_from:
+      thesis_map: task-map
+      evidence: task-evidence
+
+variables:
+  - name: target
+    description: "标的或主题"
+    required: true
+  - name: thesis
+    description: "投资论点"
+    required: true
+  - name: watch_items
+    description: "跟踪指标"
+    required: true

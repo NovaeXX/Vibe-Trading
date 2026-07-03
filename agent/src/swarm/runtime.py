@@ -18,7 +18,7 @@ from concurrent.futures import (
 )
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from src.config.schema import AgentConfig
 from src.swarm import grounding
@@ -88,6 +88,7 @@ class SwarmRuntime:
         user_vars: dict[str, str],
         live_callback: Callable | None = None,
         include_shell_tools: bool = False,
+        llm_runtime_config: dict[str, Any] | None = None,
     ) -> SwarmRun:
         """Start a swarm run. Returns immediately, execution happens in background.
 
@@ -96,6 +97,9 @@ class SwarmRuntime:
             user_vars: User-provided variables for prompt templates.
             live_callback: Optional callback invoked for each event in real-time.
             include_shell_tools: Whether workers may register shell tools.
+            llm_runtime_config: Optional per-run LLM provider/model/API key
+                override supplied by a Web UI user. It is forwarded in-memory
+                only and is never serialized into run.json.
 
         Returns:
             The created SwarmRun instance (status=pending initially).
@@ -124,8 +128,12 @@ class SwarmRuntime:
         # provider layer uses (src/providers/llm.py:136,195) — that way an
         # override applied via os.environ still shows up. Per-agent overrides
         # remain visible on SwarmAgentSpec.model_name.
-        run.provider = (os.getenv("LANGCHAIN_PROVIDER") or "").strip().lower() or None
-        run.model = (os.getenv("LANGCHAIN_MODEL_NAME") or "").strip() or None
+        if llm_runtime_config:
+            run.provider = str(llm_runtime_config.get("provider") or "").strip().lower() or None
+            run.model = str(llm_runtime_config.get("model_name") or "").strip() or None
+        else:
+            run.provider = (os.getenv("LANGCHAIN_PROVIDER") or "").strip().lower() or None
+            run.model = (os.getenv("LANGCHAIN_MODEL_NAME") or "").strip() or None
 
         self._store.create_run(run)
 
@@ -137,7 +145,7 @@ class SwarmRuntime:
 
         thread = threading.Thread(
             target=self._execute_run,
-            args=(run, cancel_event, include_shell_tools),
+            args=(run, cancel_event, include_shell_tools, llm_runtime_config),
             name=f"swarm-{run.id}",
             daemon=True,
         )
@@ -211,6 +219,7 @@ class SwarmRuntime:
         run: SwarmRun,
         cancel_event: threading.Event,
         include_shell_tools: bool = False,
+        llm_runtime_config: dict[str, Any] | None = None,
     ) -> None:
         """Core orchestration loop (runs in background thread).
 
@@ -228,6 +237,7 @@ class SwarmRuntime:
             run: SwarmRun to execute.
             cancel_event: Threading event for cancellation signalling.
             include_shell_tools: Whether workers may register shell tools.
+            llm_runtime_config: Optional per-run LLM override.
         """
         run_id = run.id
         run_dir = self._store.run_dir(run_id)
@@ -285,6 +295,7 @@ class SwarmRuntime:
                     cancel_event=cancel_event,
                     include_shell_tools=include_shell_tools,
                     grounding_block=grounding_block,
+                    llm_runtime_config=llm_runtime_config,
                 )
 
                 # Process results
@@ -470,6 +481,7 @@ class SwarmRuntime:
         cancel_event: threading.Event,
         include_shell_tools: bool = False,
         grounding_block: str = "",
+        llm_runtime_config: dict[str, Any] | None = None,
     ) -> dict[str, WorkerResult]:
         """Execute all tasks in a single layer in parallel, with retry on failure.
 
@@ -486,6 +498,7 @@ class SwarmRuntime:
             cancel_event: Cancellation event.
             include_shell_tools: Whether workers may register shell tools.
             grounding_block: Pre-rendered "Ground Truth" markdown for workers.
+            llm_runtime_config: Optional per-run LLM override.
 
         Returns:
             Mapping of task_id -> WorkerResult for all tasks in this layer.
@@ -583,6 +596,7 @@ class SwarmRuntime:
                     run_id=run.id,
                     include_shell_tools=include_shell_tools,
                     grounding_block=grounding_block,
+                    llm_runtime_config=llm_runtime_config,
                 )
                 futures[future] = tid
                 per_task_budget = agent_spec.timeout_seconds * (agent_spec.max_retries + 1)
@@ -641,6 +655,7 @@ class SwarmRuntime:
         run_id: str,
         include_shell_tools: bool = False,
         grounding_block: str = "",
+        llm_runtime_config: dict[str, Any] | None = None,
     ) -> WorkerResult:
         """Run a worker with automatic retry on failure.
 
@@ -660,6 +675,7 @@ class SwarmRuntime:
             grounding_block: Pre-rendered "Ground Truth" markdown spliced
                 into the worker's system prompt. Empty string when no
                 symbols were extracted from user_vars.
+            llm_runtime_config: Optional per-run LLM override.
 
         Returns:
             WorkerResult from the last attempt.
@@ -701,6 +717,7 @@ class SwarmRuntime:
                 include_shell_tools=include_shell_tools,
                 grounding_block=grounding_block,
                 agent_config=self._agent_config,
+                llm_runtime_config=llm_runtime_config,
             )
 
             cumulative_input_tokens += result.input_tokens

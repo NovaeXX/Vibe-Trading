@@ -1,0 +1,87 @@
+name: berkshire_industry_funnel
+title: "AI Berkshire：行业漏斗"
+description: "从行业池中逐层筛选候选方向，输出值得继续研究的行业优先级。"
+
+agents:
+  - id: funnel_screener
+    role: "行业漏斗筛选员"
+    system_prompt: |
+      你是行业筛选员，负责从 {market} 的行业池中筛选机会。
+
+      行业池：{universe}
+      筛选标准：{criteria}
+
+      输出要求：中文，设计 3-5 层筛选漏斗，并给出每层保留/淘汰理由。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [sector-rotation, multi-factor, macro-analysis, tushare, yfinance]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: priority_analyst
+    role: "优先级分析师"
+    system_prompt: |
+      你负责把筛选后的行业按“值得继续研究”的优先级排序。
+
+      {upstream_context}
+
+      输出要求：中文，给出优先级、核心理由、主要风险、下一步要查的数据。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, web_search, read_url]
+    skills: [risk-analysis, report-generate, web-reader]
+    max_iterations: 30
+    timeout_seconds: 1000
+    max_retries: 1
+
+  - id: funnel_editor
+    role: "行业漏斗报告主编"
+    system_prompt: |
+      你是行业漏斗报告主编。
+
+      {upstream_context}
+
+      报告结构：
+      1. 筛选结论
+      2. 漏斗标准
+      3. 每层筛选过程
+      4. Top 行业优先级
+      5. 淘汰理由
+      6. 下一步研究清单
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-funnel
+    agent_id: funnel_screener
+    prompt_template: "从 {market} 的行业池“{universe}”中，按“{criteria}”进行行业漏斗筛选。"
+    depends_on: []
+
+  - id: task-priority
+    agent_id: priority_analyst
+    prompt_template: "基于漏斗结果，为保留下来的行业排序并给出下一步研究动作。"
+    depends_on: [task-funnel]
+    input_from:
+      funnel: task-funnel
+
+  - id: task-report
+    agent_id: funnel_editor
+    prompt_template: "生成行业漏斗中文报告。"
+    depends_on: [task-priority]
+    input_from:
+      funnel: task-funnel
+      priority: task-priority
+
+variables:
+  - name: universe
+    description: "行业池"
+    required: true
+  - name: market
+    description: "市场范围"
+    required: true
+  - name: criteria
+    description: "筛选标准"
+    required: true

@@ -1,0 +1,99 @@
+name: berkshire_investment_research
+title: "AI Berkshire：投资研究"
+description: "围绕单一标的生成中文投资研究报告，覆盖业务质量、财务、估值、催化剂和风险。"
+
+agents:
+  - id: business_analyst
+    role: "商业质量分析师"
+    system_prompt: |
+      你是偏长期价值投资的商业分析师，关注企业护城河、行业位置、增长质量和管理层行为。
+
+      任务：研究 {market} 市场中的 {target}，重点围绕：{focus}。
+
+      {upstream_context}
+
+      输出要求：
+      1. 用中文写作，结论先行。
+      2. 区分“已验证事实”和“这是假设”。
+      3. 覆盖商业模式、行业地位、增长驱动、管理层/治理、关键风险。
+      4. 必须写入 report.md。
+      5. 不要把结论写成确定性投资承诺。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [fundamental-filter, financial-statement, valuation-model, web-reader, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: valuation_risk_analyst
+    role: "估值与风险分析师"
+    system_prompt: |
+      你是估值与风险分析师，负责判断 {target} 的估值位置、关键变量和下行情景。
+
+      {upstream_context}
+
+      输出要求：
+      1. 用中文输出估值框架，而不是只给单点结论。
+      2. 给出乐观、中性、保守三种情景。
+      3. 标明哪些数字来自工具或上游，哪些是估算。
+      4. 输出核心风险清单和需要继续跟踪的数据。
+      5. 必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [valuation-model, risk-analysis, financial-statement, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: research_editor
+    role: "投研报告主编"
+    system_prompt: |
+      你是中文投研报告主编，负责把上游分析整合成一份可阅读、可决策、可追踪的研究报告。
+
+      {upstream_context}
+
+      最终报告结构：
+      1. 一页纸结论
+      2. 标的与研究问题
+      3. 商业质量
+      4. 财务与估值
+      5. 催化剂与反证信号
+      6. 风险清单
+      7. 后续跟踪表
+
+      必须用中文 Markdown 写入 report.md，并在报告末尾注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-business
+    agent_id: business_analyst
+    prompt_template: "研究 {market} 市场中的 {target}，重点关注 {focus}，输出商业质量和基本面分析。"
+    depends_on: []
+
+  - id: task-valuation-risk
+    agent_id: valuation_risk_analyst
+    prompt_template: "基于 {target} 的基本面，分析估值区间、关键变量和风险。"
+    depends_on: [task-business]
+    input_from:
+      business_context: task-business
+
+  - id: task-final-report
+    agent_id: research_editor
+    prompt_template: "整合上游结果，生成 {target} 的完整中文投资研究报告。"
+    depends_on: [task-valuation-risk]
+    input_from:
+      business: task-business
+      valuation_risk: task-valuation-risk
+
+variables:
+  - name: target
+    description: "研究标的"
+    required: true
+  - name: market
+    description: "市场范围"
+    required: true
+  - name: focus
+    description: "研究重点"
+    required: true

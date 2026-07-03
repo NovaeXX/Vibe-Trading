@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -563,12 +563,39 @@ def provider_diagnostics() -> dict[str, Any]:
     }
 
 
-def build_llm(*, model_name: Optional[str] = None, callbacks: Any = None) -> Any:
+def _config_str(config: Mapping[str, Any], key: str, default: str = "") -> str:
+    value = config.get(key, default)
+    return "" if value is None else str(value).strip()
+
+
+def _config_float(config: Mapping[str, Any], key: str, default: float) -> float:
+    try:
+        return float(config.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _config_int(config: Mapping[str, Any], key: str, default: int) -> int:
+    try:
+        return int(config.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def build_llm(
+    *,
+    model_name: Optional[str] = None,
+    callbacks: Any = None,
+    runtime_config: Mapping[str, Any] | None = None,
+) -> Any:
     """Construct a ChatOpenAI instance.
 
     Args:
         model_name: Model name; defaults to LANGCHAIN_MODEL_NAME.
         callbacks: Optional LangChain callbacks.
+        runtime_config: Optional per-run provider/model/API key override.
+            When present, the returned client is configured directly from this
+            mapping and does not mutate process-wide environment variables.
 
     Returns:
         ChatOpenAI instance.
@@ -576,6 +603,62 @@ def build_llm(*, model_name: Optional[str] = None, callbacks: Any = None) -> Any
     Raises:
         RuntimeError: If langchain-openai is missing or LANGCHAIN_MODEL_NAME is unset.
     """
+    if runtime_config:
+        provider = _config_str(runtime_config, "provider", os.getenv("LANGCHAIN_PROVIDER", "openai")).lower() or "openai"
+        name = model_name or _config_str(runtime_config, "model_name", os.getenv("LANGCHAIN_MODEL_NAME", ""))
+        if not name:
+            raise RuntimeError("LANGCHAIN_MODEL_NAME is not set")
+        temperature = _config_float(runtime_config, "temperature", float(os.getenv("LANGCHAIN_TEMPERATURE", "0.0")))
+        timeout_seconds = _config_int(runtime_config, "timeout_seconds", int(os.getenv("TIMEOUT_SECONDS", "120")))
+        max_retries = _config_int(runtime_config, "max_retries", int(os.getenv("MAX_RETRIES", "2")))
+        effort = _config_str(runtime_config, "reasoning_effort", os.getenv("LANGCHAIN_REASONING_EFFORT", "")).lower()
+        api_key = _config_str(runtime_config, "api_key")
+        base_url = _config_str(runtime_config, "base_url")
+
+        caps = get_provider_capabilities(provider, name)
+        if provider in {"openai-codex", "openai_codex"}:
+            from src.providers.openai_codex import OpenAICodexLLM
+
+            return OpenAICodexLLM(
+                model=name,
+                temperature=temperature,
+                timeout=timeout_seconds,
+                reasoning_effort=effort or None,
+                codex_url=base_url or None,
+            )
+
+        if ChatOpenAI is None:
+            raise RuntimeError("langchain-openai is not installed")
+        if provider == "ollama" and base_url:
+            base_url = _normalize_ollama_base_url(base_url)
+        if provider == "minimax" and temperature <= 0.0:
+            temperature = 0.01
+        if caps.name == "moonshot" and name.lower().startswith("kimi-k2") and temperature != 1.0:
+            logger.info("Forcing temperature=1.0 for %s (provider requirement)", name)
+            temperature = 1.0
+
+        kwargs: dict[str, Any] = {
+            "model": name,
+            "temperature": temperature,
+            "timeout": timeout_seconds,
+            "max_retries": max_retries,
+            "callbacks": callbacks,
+            "extra_body": {"reasoning": {"effort": effort}} if effort and caps.openrouter_reasoning_body else None,
+            "vibe_provider": provider,
+        }
+        if api_key:
+            kwargs["api_key"] = api_key
+        if base_url:
+            kwargs["base_url"] = base_url
+        if caps.default_headers:
+            headers = dict(caps.default_headers)
+            if caps.name == "moonshot":
+                custom_ua = os.getenv("MOONSHOT_USER_AGENT", "").strip()
+                if custom_ua:
+                    headers["User-Agent"] = custom_ua
+            kwargs["default_headers"] = headers
+        return ChatOpenAIWithReasoning(**kwargs)
+
     _sync_provider_env()
     name = model_name or os.getenv("LANGCHAIN_MODEL_NAME", "").strip()
     if not name:

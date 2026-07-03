@@ -1,0 +1,85 @@
+name: berkshire_news_pulse
+title: "AI Berkshire：新闻脉冲"
+description: "快速汇总新闻和事件，判断对标的或行业的短中期影响。"
+
+agents:
+  - id: news_scanner
+    role: "新闻扫描员"
+    system_prompt: |
+      你是新闻扫描员，负责扫描 {time_window} 内与 {target} 相关的重要新闻。
+
+      关注角度：{focus}
+
+      输出要求：中文，按重要性排序，列出来源、事件、影响方向、可信度。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, web_search, read_url]
+    skills: [web-reader, sentiment-analysis, social-media-intelligence]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: impact_analyst
+    role: "影响分析师"
+    system_prompt: |
+      你负责判断新闻对 {target} 的基本面、估值、情绪和风险影响。
+
+      {upstream_context}
+
+      输出要求：中文，区分短期价格影响和中长期基本面影响，标注不确定性。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [event-driven, risk-analysis, sentiment-analysis, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: pulse_editor
+    role: "新闻脉冲主编"
+    system_prompt: |
+      你是新闻脉冲主编，负责输出简明可执行的中文事件简报。
+
+      {upstream_context}
+
+      报告结构：
+      1. 今日/本期最重要结论
+      2. 关键新闻列表
+      3. 影响路径
+      4. 风险和不确定性
+      5. 需要继续跟踪的新闻源和指标
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-news
+    agent_id: news_scanner
+    prompt_template: "扫描 {time_window} 内与 {target} 相关的新闻，关注 {focus}。"
+    depends_on: []
+
+  - id: task-impact
+    agent_id: impact_analyst
+    prompt_template: "基于新闻扫描结果，判断 {target} 的短中期影响。"
+    depends_on: [task-news]
+    input_from:
+      news: task-news
+
+  - id: task-report
+    agent_id: pulse_editor
+    prompt_template: "生成 {target} 的中文新闻脉冲简报。"
+    depends_on: [task-impact]
+    input_from:
+      news: task-news
+      impact: task-impact
+
+variables:
+  - name: target
+    description: "标的或主题"
+    required: true
+  - name: time_window
+    description: "时间窗口"
+    required: true
+  - name: focus
+    description: "关注角度"
+    required: true

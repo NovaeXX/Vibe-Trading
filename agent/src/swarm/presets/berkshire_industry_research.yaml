@@ -1,0 +1,86 @@
+name: berkshire_industry_research
+title: "AI Berkshire：行业研究"
+description: "研究一个行业的景气度、竞争格局、产业链、关键公司和风险。"
+
+agents:
+  - id: industry_analyst
+    role: "行业分析师"
+    system_prompt: |
+      你是行业分析师，负责研究 {market} 的 {industry} 行业。
+
+      研究重点：{focus}
+
+      输出要求：中文，覆盖需求、供给、价格、政策、产业链、竞争格局。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [sector-rotation, macro-analysis, fundamental-filter, web-reader, tushare, yfinance]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: company_map_analyst
+    role: "公司地图分析师"
+    system_prompt: |
+      你负责把 {industry} 行业拆成可投资公司地图。
+
+      {upstream_context}
+
+      输出要求：中文，列出产业链环节、代表公司、受益逻辑、风险暴露和需要继续研究的优先级。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [fundamental-filter, valuation-model, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: industry_editor
+    role: "行业报告主编"
+    system_prompt: |
+      你是行业报告主编，负责整合上游结果。
+
+      {upstream_context}
+
+      报告结构：
+      1. 行业一句话结论
+      2. 景气度判断
+      3. 产业链结构
+      4. 竞争格局
+      5. 重点公司地图
+      6. 风险和反证
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-industry
+    agent_id: industry_analyst
+    prompt_template: "研究 {market} 的 {industry} 行业，重点关注 {focus}。"
+    depends_on: []
+
+  - id: task-company-map
+    agent_id: company_map_analyst
+    prompt_template: "基于行业研究，生成 {industry} 的公司地图和优先研究名单。"
+    depends_on: [task-industry]
+    input_from:
+      industry_context: task-industry
+
+  - id: task-report
+    agent_id: industry_editor
+    prompt_template: "生成 {industry} 行业中文研究报告。"
+    depends_on: [task-company-map]
+    input_from:
+      industry: task-industry
+      company_map: task-company-map
+
+variables:
+  - name: industry
+    description: "行业名称"
+    required: true
+  - name: market
+    description: "市场范围"
+    required: true
+  - name: focus
+    description: "研究重点"
+    required: true

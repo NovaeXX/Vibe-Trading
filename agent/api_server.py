@@ -185,6 +185,32 @@ class UpdateLLMSettingsRequest(BaseModel):
     reasoning_effort: Optional[str] = None
 
 
+class UserLLMRunConfig(BaseModel):
+    """Per-run LLM settings supplied by a Web UI user.
+
+    This model is intentionally separate from UpdateLLMSettingsRequest: it must
+    not be persisted to agent/.env because remote users should not overwrite the
+    server-wide model configuration for everyone else.
+    """
+
+    provider: str = Field("openai", min_length=1)
+    model_name: str = Field(..., min_length=1)
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    temperature: float = 0.0
+    timeout_seconds: int = Field(120, ge=1, le=3600)
+    max_retries: int = Field(2, ge=0, le=20)
+    reasoning_effort: Optional[str] = None
+
+
+class BerkshireRunRequest(BaseModel):
+    """Start one of the AI Berkshire research workflows."""
+
+    feature_id: str = Field(..., min_length=1)
+    user_vars: Dict[str, str] = Field(default_factory=dict)
+    llm_config: UserLLMRunConfig
+
+
 class DataSourceSettingsResponse(BaseModel):
     """Current data source credential settings."""
 
@@ -977,6 +1003,98 @@ def _load_llm_providers() -> List[LLMProviderOption]:
 
 LLM_PROVIDERS = _load_llm_providers()
 LLM_PROVIDER_BY_NAME = {provider.name: provider for provider in LLM_PROVIDERS}
+
+BERKSHIRE_FEATURES = [
+    {
+        "id": "investment-research",
+        "preset_name": "berkshire_investment_research",
+        "title": "投资研究",
+        "description": "围绕单一公司或资产形成完整投资研究报告，覆盖商业质量、估值、催化剂和风险。",
+        "variables": [
+            {"name": "target", "label": "研究标的", "description": "股票、公司、基金、行业主题或资产代码", "required": True},
+            {"name": "market", "label": "市场范围", "description": "例如 A股、港股、美股、全球、加密资产", "required": True},
+            {"name": "focus", "label": "研究重点", "description": "例如长期价值、估值修复、财报后复盘、风险排查", "required": True},
+        ],
+    },
+    {
+        "id": "investment-team",
+        "preset_name": "berkshire_investment_team",
+        "title": "投研团队",
+        "description": "用多角色投委会方式讨论一个投资问题，输出正反观点、风险审查和最终结论。",
+        "variables": [
+            {"name": "target", "label": "讨论标的", "description": "需要投委会讨论的公司、资产或主题", "required": True},
+            {"name": "market", "label": "市场范围", "description": "例如 A股、港股、美股、全球", "required": True},
+            {"name": "decision", "label": "需要决策的问题", "description": "例如 是否建仓、是否加仓、是否退出", "required": True},
+        ],
+    },
+    {
+        "id": "earnings-review",
+        "preset_name": "berkshire_earnings_review",
+        "title": "财报复盘",
+        "description": "复盘公司财报质量、增长变化、管理层指引、市场反应和后续跟踪点。",
+        "variables": [
+            {"name": "target", "label": "公司/代码", "description": "例如 600519.SH、AAPL、腾讯控股", "required": True},
+            {"name": "period", "label": "财报周期", "description": "例如 2026Q2、2025年报", "required": True},
+            {"name": "focus", "label": "复盘重点", "description": "例如 利润质量、收入增速、毛利率、现金流", "required": True},
+        ],
+    },
+    {
+        "id": "industry-research",
+        "preset_name": "berkshire_industry_research",
+        "title": "行业研究",
+        "description": "研究一个行业的景气度、竞争格局、产业链、关键公司和风险。",
+        "variables": [
+            {"name": "industry", "label": "行业名称", "description": "例如 半导体、白酒、创新药、机器人", "required": True},
+            {"name": "market", "label": "市场范围", "description": "例如 中国、美国、全球", "required": True},
+            {"name": "focus", "label": "研究重点", "description": "例如 景气拐点、供需格局、龙头比较", "required": True},
+        ],
+    },
+    {
+        "id": "industry-funnel",
+        "preset_name": "berkshire_industry_funnel",
+        "title": "行业漏斗",
+        "description": "从行业池中逐层筛选候选方向，输出值得继续研究的行业优先级。",
+        "variables": [
+            {"name": "universe", "label": "行业池", "description": "需要筛选的行业范围或列表", "required": True},
+            {"name": "market", "label": "市场范围", "description": "例如 A股、港股、美股、全球", "required": True},
+            {"name": "criteria", "label": "筛选标准", "description": "例如 高ROE、政策催化、现金流改善、估值低位", "required": True},
+        ],
+    },
+    {
+        "id": "portfolio-review",
+        "preset_name": "berkshire_portfolio_review",
+        "title": "组合复盘",
+        "description": "复盘投资组合表现、归因、风险暴露、持仓动作和再平衡建议。",
+        "variables": [
+            {"name": "portfolio", "label": "组合描述", "description": "持仓列表、组合名称或投资范围", "required": True},
+            {"name": "period", "label": "复盘周期", "description": "例如 近30天、2026Q2、今年以来", "required": True},
+            {"name": "focus", "label": "复盘重点", "description": "例如 回撤、行业暴露、是否调仓", "required": True},
+        ],
+    },
+    {
+        "id": "thesis-tracker",
+        "preset_name": "berkshire_thesis_tracker",
+        "title": "论点追踪",
+        "description": "把一个投资论点拆成可验证指标，检查证据变化和论点是否需要修正。",
+        "variables": [
+            {"name": "target", "label": "标的/主题", "description": "需要追踪的公司、行业或主题", "required": True},
+            {"name": "thesis", "label": "投资论点", "description": "一句话描述原始投资假设", "required": True},
+            {"name": "watch_items", "label": "跟踪指标", "description": "例如 订单、价格、毛利率、份额、政策、库存", "required": True},
+        ],
+    },
+    {
+        "id": "news-pulse",
+        "preset_name": "berkshire_news_pulse",
+        "title": "新闻脉冲",
+        "description": "快速汇总新闻和事件，判断对标的或行业的短中期影响。",
+        "variables": [
+            {"name": "target", "label": "标的/主题", "description": "公司、行业、资产或宏观主题", "required": True},
+            {"name": "time_window", "label": "时间窗口", "description": "例如 24小时、7天、30天", "required": True},
+            {"name": "focus", "label": "关注角度", "description": "例如 股价影响、基本面变化、政策风险", "required": True},
+        ],
+    },
+]
+BERKSHIRE_FEATURE_BY_ID = {feature["id"]: feature for feature in BERKSHIRE_FEATURES}
 LLM_REASONING_EFFORTS = {"", "low", "medium", "high", "max"}
 LLM_API_KEY_PLACEHOLDERS = {"", "sk-or-v1-your-key-here", "sk-xxx", "xxx", "gsk_xxx"}
 TUSHARE_TOKEN_PLACEHOLDERS = {"", "your-tushare-token"}
@@ -2257,6 +2375,92 @@ from src.api.uploads_routes import (  # noqa: E402
     _SHADOW_ID_RE,
     _UPLOAD_CHUNK_SIZE,
 )
+
+
+# ============================================================================
+# AI Berkshire API
+# ============================================================================
+
+def _reject_newlines(value: str, label: str) -> None:
+    if "\n" in value or "\r" in value:
+        raise HTTPException(status_code=400, detail=f"{label}不能包含换行符")
+
+
+def _build_user_llm_runtime_config(config: UserLLMRunConfig) -> Dict[str, Any]:
+    provider_name = config.provider.strip().lower()
+    provider = LLM_PROVIDER_BY_NAME.get(provider_name)
+    if provider is None:
+        raise HTTPException(status_code=400, detail=f"不支持的模型服务商：{config.provider}")
+
+    model_name = config.model_name.strip()
+    base_url = (config.base_url or provider.default_base_url).strip()
+    api_key = (config.api_key or "").strip()
+    reasoning_effort = (config.reasoning_effort or "").strip().lower()
+
+    _reject_newlines(model_name, "模型名称")
+    _reject_newlines(base_url, "基础 URL")
+    _reject_newlines(api_key, "API Key")
+
+    if provider.api_key_required and not api_key:
+        raise HTTPException(status_code=400, detail="请先填写该模型服务商的 API Key")
+
+    return {
+        "provider": provider.name,
+        "model_name": model_name,
+        "base_url": base_url,
+        "api_key": api_key,
+        "temperature": config.temperature,
+        "timeout_seconds": config.timeout_seconds,
+        "max_retries": config.max_retries,
+        "reasoning_effort": reasoning_effort,
+    }
+
+
+@app.get("/berkshire/features", dependencies=[Depends(require_auth)])
+async def list_berkshire_features():
+    """Return the AI Berkshire feature catalogue used by the Chinese Web UI."""
+    return BERKSHIRE_FEATURES
+
+
+@app.post("/berkshire/runs", dependencies=[Depends(require_auth)])
+async def create_berkshire_run(payload: BerkshireRunRequest, http_request: Request):
+    """Start one AI Berkshire workflow with a per-run user LLM config."""
+    feature = BERKSHIRE_FEATURE_BY_ID.get(payload.feature_id)
+    if feature is None:
+        raise HTTPException(status_code=404, detail=f"未知的 Berkshire 功能入口：{payload.feature_id}")
+
+    user_vars = {
+        str(key): str(value).strip()
+        for key, value in (payload.user_vars or {}).items()
+        if value is not None
+    }
+    missing = [
+        variable["label"]
+        for variable in feature.get("variables", [])
+        if variable.get("required") and not user_vars.get(str(variable["name"]), "").strip()
+    ]
+    if missing:
+        raise HTTPException(status_code=400, detail="请填写必填项：" + "、".join(missing))
+
+    llm_runtime_config = _build_user_llm_runtime_config(payload.llm_config)
+    runtime = _get_swarm_runtime()
+    try:
+        run = runtime.start_run(
+            str(feature["preset_name"]),
+            user_vars,
+            include_shell_tools=_shell_tools_enabled_for_request(http_request),
+            llm_runtime_config=llm_runtime_config,
+        )
+        return {
+            "id": run.id,
+            "status": run.status.value,
+            "preset_name": run.preset_name,
+            "feature_id": payload.feature_id,
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ============================================================================

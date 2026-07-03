@@ -300,6 +300,7 @@ def run_worker(
     include_shell_tools: bool = False,
     grounding_block: str = "",
     agent_config: AgentConfig | None = None,
+    llm_runtime_config: dict[str, Any] | None = None,
 ) -> WorkerResult:
     """Execute a single worker task using a lightweight ReAct loop.
 
@@ -328,6 +329,9 @@ def run_worker(
             consumed by :func:`build_swarm_registry` to merge remote MCP
             tools with the local-tool pool before applying the agent's
             whitelist. ``None`` preserves the prior local-only behavior.
+        llm_runtime_config: Optional per-run LLM provider/model/API key
+            override supplied by the Web UI. It is used in-memory only and
+            must not be persisted to artifacts.
 
     Returns:
         WorkerResult with status, summary, artifacts, and iteration count.
@@ -348,7 +352,7 @@ def run_worker(
     )
 
     # 2. Create LLM
-    llm = ChatLLM(model_name=agent_spec.model_name)
+    llm = ChatLLM(model_name=agent_spec.model_name, runtime_config=llm_runtime_config)
 
     # 3. Build system prompt with filtered skills
     skills_loader = SkillsLoader()

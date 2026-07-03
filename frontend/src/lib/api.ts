@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 export const AUTH_REQUIRED_MESSAGE =
-  "Remote API access requires an API key. Add it in Settings, or run the backend on localhost for local-only use.";
+  "远程 API 访问需要服务器 API 密钥。请先到设置中填写，或在本机 localhost 环境使用。";
 
 export function isAuthRequiredError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
@@ -142,6 +142,14 @@ export const api = {
     request<{ status: string }>(`/swarm/runs/${id}/cancel`, { method: "POST" }),
   retrySwarmRun: (id: string) =>
     request<{ id: string; status: string; preset_name: string }>(`/swarm/runs/${id}/retry`, { method: "POST" }),
+
+  // AI Berkshire API
+  listBerkshireFeatures: () => request<BerkshireFeature[]>("/berkshire/features"),
+  createBerkshireRun: (body: BerkshireRunRequest) =>
+    request<BerkshireRunResponse>("/berkshire/runs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getLLMSettings: () => request<LLMSettings>("/settings/llm"),
   updateLLMSettings: (settings: UpdateLLMSettingsRequest) =>
     request<LLMSettings>("/settings/llm", {
@@ -240,6 +248,45 @@ export interface SwarmRunSummary {
   created_at: string;
   task_count: number;
   completed_count: number;
+}
+
+export interface BerkshireVariable {
+  name: string;
+  label: string;
+  description: string;
+  required: boolean;
+}
+
+export interface BerkshireFeature {
+  id: string;
+  preset_name: string;
+  title: string;
+  description: string;
+  variables: BerkshireVariable[];
+}
+
+export interface UserLLMRunConfig {
+  provider: string;
+  model_name: string;
+  base_url?: string;
+  api_key?: string;
+  temperature: number;
+  timeout_seconds: number;
+  max_retries: number;
+  reasoning_effort?: string;
+}
+
+export interface BerkshireRunRequest {
+  feature_id: string;
+  user_vars: Record<string, string>;
+  llm_config: UserLLMRunConfig;
+}
+
+export interface BerkshireRunResponse {
+  id: string;
+  status: string;
+  preset_name: string;
+  feature_id: string;
 }
 
 export interface LLMProviderOption {

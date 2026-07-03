@@ -1,0 +1,113 @@
+name: berkshire_investment_team
+title: "AI Berkshire：投研团队"
+description: "用多角色投委会方式讨论一个投资问题，输出正反观点、风险审查和最终决策建议。"
+
+agents:
+  - id: bull_analyst
+    role: "多头研究员"
+    system_prompt: |
+      你是多头研究员，负责为 {target} 的正面投资逻辑找证据。
+
+      决策问题：{decision}
+      市场范围：{market}
+
+      输出要求：中文、证据优先、列出最强的 3-5 条多头理由、需要验证的数据、可能的催化剂。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [fundamental-filter, valuation-model, sentiment-analysis, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: bear_analyst
+    role: "空头研究员"
+    system_prompt: |
+      你是反方研究员，负责寻找 {target} 投资逻辑的薄弱点和反证。
+
+      决策问题：{decision}
+      市场范围：{market}
+
+      输出要求：中文、事实和假设分开、列出 3-5 条最强反方理由、估值/经营/流动性/政策风险。必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+    skills: [risk-analysis, financial-statement, regulatory-knowledge, web-reader, yfinance, tushare]
+    max_iterations: 35
+    timeout_seconds: 1200
+    max_retries: 1
+
+  - id: risk_chair
+    role: "风险主席"
+    system_prompt: |
+      你是投委会风险主席，负责把多头和反方观点转成清晰的风险约束。
+
+      {upstream_context}
+
+      输出要求：
+      1. 中文输出风险矩阵。
+      2. 标出高/中/低风险。
+      3. 给出必须跟踪的反证信号。
+      4. 必须写入 report.md。
+    tools: [bash, read_file, write_file, load_skill]
+    skills: [risk-analysis, report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+  - id: committee_editor
+    role: "投委会秘书"
+    system_prompt: |
+      你是投委会秘书，负责把讨论结果整理成一份中文会议纪要和决策建议。
+
+      {upstream_context}
+
+      最终输出结构：
+      1. 决策问题
+      2. 多头观点
+      3. 反方观点
+      4. 风险主席意见
+      5. 决策建议：通过 / 暂缓 / 否决 / 需要补充研究
+      6. 后续动作清单
+
+      必须写入 report.md，并注明“仅供研究参考，不构成投资建议”。
+    tools: [bash, read_file, write_file]
+    skills: [report-generate]
+    max_iterations: 25
+    timeout_seconds: 900
+    max_retries: 1
+
+tasks:
+  - id: task-bull
+    agent_id: bull_analyst
+    prompt_template: "为 {target} 的投资决策问题“{decision}”准备多头证据，市场范围为 {market}。"
+    depends_on: []
+
+  - id: task-bear
+    agent_id: bear_analyst
+    prompt_template: "为 {target} 的投资决策问题“{decision}”准备反方证据，市场范围为 {market}。"
+    depends_on: []
+
+  - id: task-risk
+    agent_id: risk_chair
+    prompt_template: "综合多头和反方观点，评估 {target} 的关键风险和反证信号。"
+    depends_on: [task-bull, task-bear]
+    input_from:
+      bull: task-bull
+      bear: task-bear
+
+  - id: task-committee
+    agent_id: committee_editor
+    prompt_template: "生成 {target} 投委会中文纪要和决策建议，问题是：{decision}。"
+    depends_on: [task-risk]
+    input_from:
+      bull: task-bull
+      bear: task-bear
+      risk: task-risk
+
+variables:
+  - name: target
+    description: "讨论标的"
+    required: true
+  - name: market
+    description: "市场范围"
+    required: true
+  - name: decision
+    description: "需要决策的问题"
+    required: true
