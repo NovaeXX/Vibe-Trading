@@ -502,6 +502,9 @@ docker compose up --build
 
 Docker 默认将后端发布在 `127.0.0.1:8899`，并以非 root 容器用户运行应用。如果你有意将 API 暴露到本机之外，请设置强 `API_AUTH_KEY`，并让客户端发送 `Authorization: Bearer <key>`。
 
+> [!TIP]
+> 当前仓库的 AI Berkshire 中文扩展适合通过 Docker + Nginx 部署成多人访问的网页系统/API 服务。完整部署步骤、`API_AUTH_KEY` 与用户模型 API Key 的区别、Nginx 示例和健康检查命令见 [AI Berkshire 云服务器部署说明](./BERKSHIRE_DEPLOY_ZH.md)。
+
 ### Path B: Local install
 
 ```bash
