@@ -21,6 +21,7 @@ import urllib.parse
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Security, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -2386,6 +2387,62 @@ def _reject_newlines(value: str, label: str) -> None:
         raise HTTPException(status_code=400, detail=f"{label}不能包含换行符")
 
 
+def _berkshire_owner_passcode_prefix() -> str:
+    """Return the daily owner passcode prefix; blank disables the passcode."""
+    return os.getenv("BERKSHIRE_OWNER_PASSCODE_PREFIX", "mfm").strip()
+
+
+def _berkshire_owner_passcode_timezone() -> ZoneInfo:
+    """Return the timezone used for daily owner passcodes."""
+    name = os.getenv("BERKSHIRE_OWNER_PASSCODE_TIMEZONE", "Asia/Shanghai").strip() or "Asia/Shanghai"
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def _berkshire_owner_passcode_for_today(now: Optional[datetime] = None) -> str:
+    """Build today's owner passcode, for example mfm20260704."""
+    prefix = _berkshire_owner_passcode_prefix()
+    if not prefix:
+        return ""
+    current = now or datetime.now(_berkshire_owner_passcode_timezone())
+    return f"{prefix}{current:%Y%m%d}"
+
+
+def _is_berkshire_owner_passcode(value: str, now: Optional[datetime] = None) -> bool:
+    """Return whether the submitted value is today's owner passcode."""
+    expected = _berkshire_owner_passcode_for_today(now)
+    return bool(expected) and hmac.compare_digest(value.strip(), expected)
+
+
+def _is_berkshire_owner_passcode_candidate(value: str) -> bool:
+    """Return whether the value looks like a dated owner passcode attempt."""
+    prefix = _berkshire_owner_passcode_prefix()
+    if not prefix:
+        return False
+    return re.fullmatch(rf"{re.escape(prefix)}\d{{8}}", value.strip()) is not None
+
+
+def _server_api_key_for_provider(provider: LLMProviderOption) -> str:
+    """Read the server-owned API key for a provider without exposing it."""
+    if not provider.api_key_env:
+        return ""
+    value = os.getenv(provider.api_key_env, "").strip()
+    if not value and ENV_PATH.exists():
+        value = _read_env_values(ENV_PATH).get(provider.api_key_env, "").strip()
+    return value if _is_configured_secret(value, LLM_API_KEY_PLACEHOLDERS) else ""
+
+
+def _validate_user_supplied_api_key(api_key: str) -> None:
+    """Reject obvious placeholders while avoiding provider-specific overfitting."""
+    normalized = api_key.strip()
+    if not _is_configured_secret(normalized, LLM_API_KEY_PLACEHOLDERS):
+        raise HTTPException(status_code=400, detail="请填写真实模型 API Key，或输入当天授权访问码")
+    if len(normalized) < 8 or any(ch.isspace() for ch in normalized):
+        raise HTTPException(status_code=400, detail="模型 API Key 格式不完整，请检查后重新填写")
+
+
 def _build_user_llm_runtime_config(config: UserLLMRunConfig) -> Dict[str, Any]:
     provider_name = config.provider.strip().lower()
     provider = LLM_PROVIDER_BY_NAME.get(provider_name)
@@ -2401,14 +2458,33 @@ def _build_user_llm_runtime_config(config: UserLLMRunConfig) -> Dict[str, Any]:
     _reject_newlines(base_url, "基础 URL")
     _reject_newlines(api_key, "API Key")
 
-    if provider.api_key_required and not api_key:
-        raise HTTPException(status_code=400, detail="请先填写该模型服务商的 API Key")
+    credential_source = "user_api_key"
+    if api_key and _is_berkshire_owner_passcode(api_key):
+        if provider.auth_type == "oauth" or not provider.api_key_env:
+            raise HTTPException(status_code=400, detail="该服务商不支持授权访问码，请使用普通 API Key 或更换服务商")
+        server_api_key = _server_api_key_for_provider(provider)
+        if not server_api_key:
+            raise HTTPException(
+                status_code=400,
+                detail=f"授权访问码正确，但服务器尚未配置 {provider.label} 的模型 API Key，请联系管理员",
+            )
+        api_key = server_api_key
+        credential_source = "server_owner_passcode"
+    elif api_key and _is_berkshire_owner_passcode_candidate(api_key):
+        raise HTTPException(status_code=400, detail="授权访问码已过期或不正确，请确认是否为当前北京时间日期")
+    elif provider.api_key_required:
+        if not api_key:
+            raise HTTPException(status_code=400, detail="请先填写该模型服务商的 API Key，或输入当天授权访问码")
+        _validate_user_supplied_api_key(api_key)
+    else:
+        credential_source = "none"
 
     return {
         "provider": provider.name,
         "model_name": model_name,
         "base_url": base_url,
         "api_key": api_key,
+        "credential_source": credential_source,
         "temperature": config.temperature,
         "timeout_seconds": config.timeout_seconds,
         "max_retries": config.max_retries,

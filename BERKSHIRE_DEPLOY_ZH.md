@@ -28,6 +28,8 @@
 4. 用户填写自己的模型 API Key 和研究参数。
 5. 系统用用户自己的模型 API Key 生成报告。
 
+也可以给小范围用户使用授权访问码：用户在模型 API Key 输入框填写 `mfm` + 当前北京时间日期，例如 `mfm20260704`。后端识别正确后，会使用服务器配置的模型 API Key 生成报告。
+
 ## 2. 两种 Key 的区别
 
 这里有两个不同的密钥，不能混用。
@@ -36,11 +38,13 @@
 | --- | --- | --- | --- |
 | `API_AUTH_KEY` | 服务器 `agent/.env` 和用户浏览器 `Settings` | 保护你的系统接口，防止陌生人直接调用服务 | 你提供 |
 | 用户模型 API Key | 用户浏览器的 AI Berkshire 页面 | 调用模型生成报告，费用走用户自己的模型账号 | 用户自己提供 |
+| 授权访问码 | 用户浏览器的 AI Berkshire 页面 | 临时授权用户使用服务器模型 Key 生成报告 | 你提供 |
 
 简单理解：
 
 - `API_AUTH_KEY` 是进系统的门禁。
 - 用户模型 API Key 是生成报告时调用模型的钱包。
+- 授权访问码是你临时借给用户使用服务器模型额度的口令。
 
 不设置 `API_AUTH_KEY` 的后果：
 
@@ -50,6 +54,7 @@
 不用 HTTPS 的后果：
 
 - 用户填写的模型 API Key 会通过 HTTP 明文传输。
+- 用户填写的授权访问码也会通过 HTTP 明文传输。
 - 多人访问场景不建议使用 `http://36.151.146.124/` 直接收集用户模型 Key。
 
 ## 3. 推荐部署结构
@@ -133,6 +138,8 @@ nano agent/.env
 ```env
 API_AUTH_KEY=请换成一个很长的随机字符串
 CORS_ORIGINS=http://36.151.146.124
+BERKSHIRE_OWNER_PASSCODE_PREFIX=mfm
+BERKSHIRE_OWNER_PASSCODE_TIMEZONE=Asia/Shanghai
 ```
 
 如果后续上 HTTPS 和域名，例如 `https://example.com`，应改成：
@@ -148,6 +155,20 @@ CORS_ORIGINS=https://example.com
 ```bash
 openssl rand -hex 32
 ```
+
+授权访问码规则默认是：
+
+```text
+mfm + 当前北京时间日期
+```
+
+例如 2026 年 7 月 4 日，对应：
+
+```text
+mfm20260704
+```
+
+这个访问码会消耗服务器自己的模型 Key 额度。它适合你给可信用户临时使用，不适合作为公开平台的长期权限系统。
 
 ## 7. 启动服务
 
@@ -205,13 +226,23 @@ sudo systemctl reload nginx
 http://36.151.146.124/
 ```
 
+如果已经有正式域名并准备上 HTTPS，可以参考：
+
+```bash
+sudo cp deploy/nginx-berkshire-https.conf.example /etc/nginx/sites-available/ai-berkshire
+sudo nano /etc/nginx/sites-available/ai-berkshire
+```
+
+把 `your-domain.com` 替换成你的真实域名，再配置证书。
+
 ## 9. 首次使用
 
 1. 打开 `http://36.151.146.124/settings`。
 2. 在服务器 API 访问区域填写 `API_AUTH_KEY`。
 3. 打开 `http://36.151.146.124/berkshire`。
 4. 填写用户自己的模型服务商、模型名、基础 URL 和 API Key。
-5. 选择一个研究入口，填写参数，生成中文报告。
+5. 如果用户没有自己的模型 API Key，也可以填写当天授权访问码，例如 `mfm20260704`。
+6. 选择一个研究入口，填写参数，生成中文报告。
 
 ## 10. HTTPS 建议
 
@@ -220,6 +251,7 @@ http://36.151.146.124/
 原因很直接：
 
 - 用户会输入自己的模型 API Key。
+- 你也可能让用户输入授权访问码来消耗服务器模型额度。
 - HTTP 传输不是加密的。
 - HTTPS 可以避免密钥在网络中明文传输。
 
@@ -322,6 +354,6 @@ docker compose logs -f vibe-trading
 更合理的方式是：
 
 - 你提供 `API_AUTH_KEY` 作为系统门禁。
-- 用户在 AI Berkshire 页面填写自己的模型 API Key。
-- 成本、额度和风控由用户自己的模型账号承担。
-
+- 普通用户在 AI Berkshire 页面填写自己的模型 API Key。
+- 可信用户可以填写当天授权访问码，临时使用服务器模型额度。
+- 长期公开使用时，应升级为账号、邀请码、额度限制和审计日志。

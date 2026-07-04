@@ -143,6 +143,17 @@ function normalizeLLMConfig(settings: BerkshireLLMSettings): UserLLMRunConfig {
   };
 }
 
+function ownerPasscodeExample(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || "";
+  return `mfm${value("year")}${value("month")}${value("day")}`;
+}
+
 export function Berkshire() {
   const location = useLocation();
   const [features, setFeatures] = useState<BerkshireFeature[]>([]);
@@ -167,6 +178,7 @@ export function Berkshire() {
   const selectedProvider = providerByName(providers, llm.provider);
   const status = asString(runDetail?.status, "");
   const finalReport = asString(runDetail?.final_report, "");
+  const passcodeExample = useMemo(() => ownerPasscodeExample(), []);
 
   useEffect(() => {
     let alive = true;
@@ -351,13 +363,13 @@ export function Berkshire() {
             </div>
             <h1 className="mt-3 text-3xl font-bold tracking-tight">AI Berkshire</h1>
             <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-              选择投研入口，填写研究目标，用你自己的模型 API Key 生成中文报告。
+              选择投研入口，填写研究目标，可使用自己的模型 API Key，或输入授权访问码调用管理员模型额度。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1">
               <ShieldCheck className="h-3.5 w-3.5" />
-              用户 Key 仅用于本次任务
+              Key 或访问码仅保存在本浏览器
             </span>
             <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1">
               <BarChart3 className="h-3.5 w-3.5" />
@@ -441,7 +453,7 @@ export function Berkshire() {
                       <h2 className="text-lg font-semibold">模型 API 配置</h2>
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      这里保存的是你的浏览器本地配置，不会写入服务器全局 `.env`。
+                      这里保存的是你的浏览器本地配置，不会写入服务器全局 `.env`。授权访问码正确时，后端会临时使用管理员配置的模型 Key。
                     </p>
                   </div>
                   <button
@@ -485,18 +497,20 @@ export function Berkshire() {
                   </label>
 
                   <label className="grid gap-2">
-                    <span className={labelClass}>{selectedProvider?.auth_type === "oauth" ? "OAuth" : "API Key"}</span>
+                    <span className={labelClass}>{selectedProvider?.auth_type === "oauth" ? "OAuth" : "API Key / 授权访问码"}</span>
                     <input
                       type="password"
                       value={llm.api_key || ""}
                       onChange={(event) => setLlm((current) => ({ ...current, api_key: event.target.value }))}
                       className={fieldClass}
-                      placeholder={selectedProvider?.api_key_required ? "填写你自己的模型 API Key" : "该服务商不需要 API Key"}
+                      placeholder={selectedProvider?.api_key_required ? `填写模型 API Key，或 ${passcodeExample}` : "该服务商不需要 API Key"}
                       disabled={!selectedProvider?.api_key_required}
                       autoComplete="current-password"
                     />
                     <span className={hintClass}>
-                      {selectedProvider?.api_key_required ? "正式多人访问前建议先配置 HTTPS。" : "该服务商不使用 API Key。"}
+                      {selectedProvider?.api_key_required
+                        ? `授权访问码示例：${passcodeExample}。真实模型 Key 或访问码都只保存在本浏览器；正式多人访问前必须配置 HTTPS。`
+                        : "该服务商不使用 API Key。"}
                     </span>
                   </label>
                 </div>
