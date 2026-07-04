@@ -1,6 +1,10 @@
 services:
   vibe-trading:
-    build: .
+    build:
+      context: .
+      args:
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
+        DEBIAN_SECURITY_MIRROR: ${DEBIAN_SECURITY_MIRROR:-}
     ports:
       - "127.0.0.1:8899:8899"
     env_file:

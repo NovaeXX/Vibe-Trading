@@ -22,13 +22,22 @@ LABEL org.opencontainers.image.title="Vibe-Trading" \
 
 WORKDIR /app
 
+ARG DEBIAN_MIRROR=
+ARG DEBIAN_SECURITY_MIRROR=
+
 # System deps
 #   build-essential — compile any wheels without prebuilt manylinux artifacts.
 #   The rest are weasyprint's runtime native libs (Pango/HarfBuzz/Fontconfig/
 #   Cairo/gdk-pixbuf) per its official Debian install list; without them the
 #   lazy `from weasyprint import HTML` in reporter.py fails and PDF rendering
 #   silently downgrades to HTML-only. fonts-dejavu-core gives non-blank PDFs.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN if [ -n "$DEBIAN_MIRROR" ]; then \
+        sed -i "s#http://deb.debian.org/debian#$DEBIAN_MIRROR#g" /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && if [ -n "$DEBIAN_SECURITY_MIRROR" ]; then \
+        sed -i "s#http://deb.debian.org/debian-security#$DEBIAN_SECURITY_MIRROR#g" /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
