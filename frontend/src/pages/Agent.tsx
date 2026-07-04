@@ -22,6 +22,7 @@ import {
   buildSwarmStatusFromStarted,
   buildSwarmStatusFromToolResultPreview,
 } from "@/lib/swarmStatus";
+import { loadSavedBrowserModelConfig } from "@/lib/browserModelSettings";
 
 /* ---------- Message grouping ---------- */
 type MsgGroup =
@@ -874,7 +875,7 @@ export function Agent() {
         act().setStatus("streaming");
         forceScrollToBottom();
         setupSSE(sid);
-        const sent = await api.sendMessage(sid, kickoff);
+        const sent = await api.sendMessage(sid, kickoff, loadSavedBrowserModelConfig());
         void syncCompletedAttempt(sid, sent.attempt_id);
       } catch (error) {
         act().setStatus("idle");
@@ -910,7 +911,7 @@ export function Agent() {
         setSearchParams({ session: sid }, { replace: true });
       }
       setupSSE(sid);
-      const sent = await api.sendMessage(sid, finalPrompt);
+      const sent = await api.sendMessage(sid, finalPrompt, loadSavedBrowserModelConfig());
       void syncCompletedAttempt(sid, sent.attempt_id);
     } catch (error) {
       act().setStatus("error");
@@ -1022,7 +1023,7 @@ export function Agent() {
     inputRef.current?.focus();
     try {
       setupSSE(sessionId);
-      const sent = await api.sendMessage(sessionId, prompt);
+      const sent = await api.sendMessage(sessionId, prompt, loadSavedBrowserModelConfig());
       void syncCompletedAttempt(sessionId, sent.attempt_id);
     } catch (error) {
       act().setStatus("error");

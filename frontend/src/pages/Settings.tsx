@@ -5,6 +5,13 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { api, isAuthRequiredError, type ChannelRuntimeStatus, type DataSourceSettings, type LLMProviderOption, type LLMSettings } from "@/lib/api";
 import { getApiAuthKey, setApiAuthKey } from "@/lib/apiAuth";
+import {
+  clearBrowserModelSettings,
+  defaultBrowserModelSettings,
+  loadBrowserModelSettings,
+  saveBrowserModelSettings,
+  type BrowserModelSettings,
+} from "@/lib/browserModelSettings";
 
 interface LLMFormState {
   provider: string;
@@ -41,11 +48,13 @@ export function Settings() {
   const [form, setForm] = useState<LLMFormState | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [localApiKey, setLocalApiKeyState] = useState(() => getApiAuthKey());
+  const [browserModel, setBrowserModel] = useState<BrowserModelSettings>(() => loadBrowserModelSettings());
   const [clearApiKey, setClearApiKey] = useState(false);
   const [tushareToken, setTushareToken] = useState("");
   const [clearTushareToken, setClearTushareToken] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [browserModelSaving, setBrowserModelSaving] = useState(false);
   const [dataSaving, setDataSaving] = useState(false);
   const [channelRefreshing, setChannelRefreshing] = useState(false);
   const [channelAction, setChannelAction] = useState<"start" | "stop" | null>(null);
@@ -65,6 +74,21 @@ export function Settings() {
         if (llmResult.status === "fulfilled") {
           setSettings(llmResult.value);
           setForm(toForm(llmResult.value));
+          const nextProviders = llmResult.value.providers || [];
+          const savedBrowserModel = loadBrowserModelSettings();
+          const provider =
+            nextProviders.find((item) => item.name === savedBrowserModel.provider)
+            || nextProviders.find((item) => item.name === llmResult.value.provider)
+            || nextProviders[0];
+          if (provider) {
+            setBrowserModel({
+              ...defaultBrowserModelSettings(provider),
+              ...loadBrowserModelSettings(provider),
+              provider: provider.name,
+            });
+          } else {
+            setBrowserModel(savedBrowserModel);
+          }
         } else {
           const message = llmResult.reason instanceof Error ? llmResult.reason.message : "未知错误";
           setSettingsLoadError(message);
@@ -133,6 +157,10 @@ export function Settings() {
     () => providers.find((provider) => provider.name === form?.provider),
     [form?.provider, providers],
   );
+  const selectedBrowserProvider = useMemo<LLMProviderOption | undefined>(
+    () => providers.find((provider) => provider.name === browserModel.provider),
+    [browserModel.provider, providers],
+  );
 
   const applyProviderDefaults = (provider = selectedProvider) => {
     if (!provider || !form) return;
@@ -156,11 +184,43 @@ export function Settings() {
     setClearApiKey(false);
   };
 
+  const applyBrowserProviderDefaults = (provider = selectedBrowserProvider) => {
+    if (!provider) return;
+    setBrowserModel((current) => ({
+      ...current,
+      model_name: provider.default_model,
+      base_url: provider.default_base_url,
+    }));
+  };
+
+  const onBrowserProviderChange = (name: string) => {
+    const provider = providers.find((item) => item.name === name);
+    if (!provider) return;
+    setBrowserModel(defaultBrowserModelSettings(provider));
+  };
+
   const submitLocalApiKey = (event: FormEvent) => {
     event.preventDefault();
     setApiAuthKey(localApiKey);
-    toast.success("本地服务器 API Key 已保存");
+    toast.success("访问授权已保存到当前浏览器");
     window.location.reload();
+  };
+
+  const submitBrowserModelSettings = (event: FormEvent) => {
+    event.preventDefault();
+    setBrowserModelSaving(true);
+    try {
+      saveBrowserModelSettings(browserModel);
+      toast.success("当前浏览器模型配置已保存");
+    } finally {
+      setBrowserModelSaving(false);
+    }
+  };
+
+  const resetBrowserModelSettings = () => {
+    clearBrowserModelSettings();
+    setBrowserModel(defaultBrowserModelSettings(selectedBrowserProvider || providers[0]));
+    toast.success("当前浏览器模型配置已清除");
   };
 
   const submit = async (event: FormEvent) => {
@@ -209,19 +269,19 @@ export function Settings() {
       <div className="mb-4 space-y-1">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" />
-          <h2 className="text-base font-semibold">{"服务器 API 访问"}</h2>
+          <h2 className="text-base font-semibold">{"访问授权"}</h2>
         </div>
-        <p className="text-sm text-muted-foreground">{"远程部署时，在这个浏览器里保存一次服务器 API Key。本机 localhost 访问可以留空。"}</p>
+        <p className="text-sm text-muted-foreground">{"远程部署时，在这个浏览器里保存一次管理员提供的授权码，或服务器 API Key。本机 localhost 访问可以留空。"}</p>
       </div>
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
         <label className="grid gap-2">
-          <span className={labelClass}>{"服务器 API Key"}</span>
+          <span className={labelClass}>{"授权码 / 服务器 API Key"}</span>
           <input
             type="password"
             value={localApiKey}
             onChange={(event) => setLocalApiKeyState(event.target.value)}
             className={fieldClass}
-            placeholder={"只保存在当前浏览器；留空后保存可清除。"}
+            placeholder={"请输入管理员提供的授权码，或服务器 API Key"}
             autoComplete="current-password"
           />
         </label>
@@ -233,7 +293,7 @@ export function Settings() {
           {i18n.t("settings.save")}
         </button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{"只保存在当前浏览器；留空后保存可清除。"}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{"只保存在当前浏览器；不会上传保存到服务器。留空后保存可清除。"}</p>
     </form>
   );
 
@@ -280,6 +340,167 @@ export function Settings() {
   const channelLoadedCount = channelRows.filter(([, item]) => item.loaded).length;
   const channelUnavailableCount = channelRows.filter(([, item]) => item.available === false).length;
   const channelBusy = channelRefreshing || channelAction !== null;
+  const browserModelKeyHint = selectedBrowserProvider?.api_key_required
+    ? "可填写你的模型 API Key，或管理员提供的授权码；只保存在当前浏览器。"
+    : selectedBrowserProvider?.auth_type === "oauth" && selectedBrowserProvider.login_command
+      ? `该服务商使用登录授权，请在服务器环境运行：${selectedBrowserProvider.login_command}`
+      : "该服务商不需要 API Key。";
+  const browserModelApiKeyDisabled = !selectedBrowserProvider?.api_key_required;
+
+  const browserModelSection = (
+    <form onSubmit={submitBrowserModelSettings} className="rounded-lg border bg-card p-5 shadow-sm">
+      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-primary" />
+            <h2 className="text-base font-semibold">{"当前浏览器模型配置"}</h2>
+          </div>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            {"可选。留空时使用服务器默认模型；填写你的模型 API Key 时，Agent、Swarm 和 AI Berkshire 会优先使用本浏览器配置。"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={resetBrowserModelSettings}
+          className="inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        >
+          <RotateCcw className="h-4 w-4" />
+          {"清除本地配置"}
+        </button>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <label className="grid gap-2">
+          <span className={labelClass}>{"模型服务商"}</span>
+          <select
+            value={browserModel.provider}
+            onChange={(event) => onBrowserProviderChange(event.target.value)}
+            className={fieldClass}
+          >
+            {providers.map((provider) => (
+              <option key={provider.name} value={provider.name}>{provider.label}</option>
+            ))}
+          </select>
+          <span className={hintClass}>{"这里影响当前浏览器发起的任务，不会改服务器全局配置。"}</span>
+        </label>
+
+        <label className="grid gap-2">
+          <span className={labelClass}>{"模型"}</span>
+          <div className="flex gap-2">
+            <input
+              value={browserModel.model_name}
+              onChange={(event) => setBrowserModel((current) => ({ ...current, model_name: event.target.value }))}
+              className={fieldClass}
+              placeholder={selectedBrowserProvider?.default_model}
+              required
+            />
+            <button
+              type="button"
+              onClick={() => applyBrowserProviderDefaults()}
+              className="inline-flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              title="使用服务商默认值"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span className="hidden sm:inline">{"默认"}</span>
+            </button>
+          </div>
+        </label>
+
+        <label className="grid gap-2">
+          <span className={labelClass}>{"Base URL"}</span>
+          <input
+            value={browserModel.base_url || ""}
+            onChange={(event) => setBrowserModel((current) => ({ ...current, base_url: event.target.value }))}
+            className={fieldClass}
+            placeholder={selectedBrowserProvider?.default_base_url}
+            disabled={selectedBrowserProvider?.auth_type === "oauth"}
+          />
+        </label>
+
+        <label className="grid gap-2">
+          <span className={labelClass}>{selectedBrowserProvider?.auth_type === "oauth" ? "登录授权" : "模型 API Key / 授权码"}</span>
+          <div className="relative">
+            <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <input
+              type="password"
+              value={browserModel.api_key || ""}
+              onChange={(event) => setBrowserModel((current) => ({ ...current, api_key: event.target.value }))}
+              className={`${fieldClass} pl-9`}
+              placeholder={browserModelApiKeyDisabled ? "该服务商不需要 API Key" : "请输入模型 API Key，或管理员提供的授权码"}
+              disabled={browserModelApiKeyDisabled}
+              autoComplete="current-password"
+            />
+          </div>
+          <span className={hintClass}>{browserModelKeyHint}</span>
+        </label>
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-4">
+        <label className="grid gap-2">
+          <span className={labelClass}>{"温度"}</span>
+          <input
+            type="number"
+            min={0}
+            max={2}
+            step={0.1}
+            value={browserModel.temperature}
+            onChange={(event) => setBrowserModel((current) => ({ ...current, temperature: Number(event.target.value) }))}
+            className={fieldClass}
+          />
+        </label>
+        <label className="grid gap-2">
+          <span className={labelClass}>{"超时秒数"}</span>
+          <input
+            type="number"
+            min={1}
+            max={3600}
+            step={1}
+            value={browserModel.timeout_seconds}
+            onChange={(event) => setBrowserModel((current) => ({ ...current, timeout_seconds: Number(event.target.value) }))}
+            className={fieldClass}
+          />
+        </label>
+        <label className="grid gap-2">
+          <span className={labelClass}>{"重试次数"}</span>
+          <input
+            type="number"
+            min={0}
+            max={20}
+            step={1}
+            value={browserModel.max_retries}
+            onChange={(event) => setBrowserModel((current) => ({ ...current, max_retries: Number(event.target.value) }))}
+            className={fieldClass}
+          />
+        </label>
+        <label className="grid gap-2">
+          <span className={labelClass}>{"推理强度"}</span>
+          <select
+            value={browserModel.reasoning_effort || ""}
+            onChange={(event) => setBrowserModel((current) => ({ ...current, reasoning_effort: event.target.value }))}
+            className={fieldClass}
+          >
+            <option value="">{"关闭"}</option>
+            <option value="low">{"低"}</option>
+            <option value="medium">{"中"}</option>
+            <option value="high">{"高"}</option>
+            <option value="max">{"最高"}</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={browserModelSaving}
+          className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          {browserModelSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          {browserModelSaving ? "保存中" : "保存到当前浏览器"}
+        </button>
+        <span className="text-xs text-muted-foreground">{"不会写入服务器全局配置；更适合多人访问时各自使用自己的额度。"}</span>
+      </div>
+    </form>
+  );
 
   const channelsSection = (
     <section className="rounded-lg border bg-card p-5 shadow-sm">
@@ -393,16 +614,18 @@ export function Settings() {
     <div className="mx-auto max-w-5xl space-y-6 p-6">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">{"设置"}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">{"配置服务器访问、模型凭证和市场数据源 Token。"}</p>
+        <p className="max-w-3xl text-sm text-muted-foreground">{"配置访问授权、当前浏览器模型凭证和管理员级服务器设置。"}</p>
       </div>
 
       {localApiAccessSection}
 
+      {browserModelSection}
+
       {channelsSection}
 
       <div className="space-y-2">
-        <h2 className="text-lg font-semibold tracking-tight">{"LLM 设置"}</h2>
-        <p className="max-w-3xl text-sm text-muted-foreground">{"选择智能体默认使用的模型，并保存到项目本地 agent/.env 文件。"}</p>
+        <h2 className="text-lg font-semibold tracking-tight">{"服务器全局 LLM 设置（管理员）"}</h2>
+        <p className="max-w-3xl text-sm text-muted-foreground">{"只建议管理员使用；会写入服务器 agent/.env，影响所有没有本地模型配置的用户。"}</p>
       </div>
 
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">

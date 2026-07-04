@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 export const AUTH_REQUIRED_MESSAGE =
-  "远程 API 访问需要服务器 API 密钥。请先到设置中填写，或在本机 localhost 环境使用。";
+  "远程 API 访问需要访问授权。请先到设置中填写管理员提供的授权码，或服务器 API Key。";
 
 export function isAuthRequiredError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
@@ -98,7 +98,11 @@ export const api = {
   createSession: (title?: string) => request<SessionItem>("/sessions", { method: "POST", body: JSON.stringify({ title: title || "" }) }),
   deleteSession: (sid: string) => request<{ status: string }>(`/sessions/${sid}`, { method: "DELETE" }),
   renameSession: (sid: string, title: string) => request<{ status: string }>(`/sessions/${sid}`, { method: "PATCH", body: JSON.stringify({ title }) }),
-  sendMessage: (sid: string, content: string) => request<{ message_id: string; attempt_id: string }>(`/sessions/${sid}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
+  sendMessage: (sid: string, content: string, llm_config?: UserLLMRunConfig | null) =>
+    request<{ message_id: string; attempt_id: string }>(`/sessions/${sid}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content, ...(llm_config ? { llm_config } : {}) }),
+    }),
   cancelSession: (sid: string) => request<{ status: string }>(`/sessions/${sid}/cancel`, { method: "POST" }),
   getSessionMessages: (sid: string) => request<MessageItem[]>(`/sessions/${sid}/messages`),
   createGoal: (sid: string, body: CreateGoalRequest) =>
@@ -130,10 +134,10 @@ export const api = {
 
   // Swarm API
   listSwarmPresets: () => request<SwarmPreset[]>("/swarm/presets"),
-  createSwarmRun: (preset_name: string, user_vars: Record<string, string>) =>
+  createSwarmRun: (preset_name: string, user_vars: Record<string, string>, llm_config?: UserLLMRunConfig | null) =>
     request<{ id: string; status: string }>("/swarm/runs", {
       method: "POST",
-      body: JSON.stringify({ preset_name, user_vars }),
+      body: JSON.stringify({ preset_name, user_vars, ...(llm_config ? { llm_config } : {}) }),
     }),
   listSwarmRuns: () => request<SwarmRunSummary[]>("/swarm/runs"),
   getSwarmRun: (id: string) => request<Record<string, unknown>>(`/swarm/runs/${id}`),
@@ -279,7 +283,7 @@ export interface UserLLMRunConfig {
 export interface BerkshireRunRequest {
   feature_id: string;
   user_vars: Record<string, string>;
-  llm_config: UserLLMRunConfig;
+  llm_config?: UserLLMRunConfig;
 }
 
 export interface BerkshireRunResponse {

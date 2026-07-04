@@ -89,6 +89,7 @@ class SessionService:
         role: str = "user",
         *,
         include_shell_tools: bool = False,
+        llm_runtime_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Send a message to a session and trigger execution.
 
@@ -97,6 +98,8 @@ class SessionService:
             content: Message content.
             role: Message role.
             include_shell_tools: Whether this attempt may use shell tools.
+            llm_runtime_config: Optional per-request model/provider/API-key
+                override. This is never persisted to the session store.
 
         Returns:
             Dictionary containing message_id and attempt_id.
@@ -121,7 +124,14 @@ class SessionService:
         self.store.update_session(session)
         self.event_bus.emit(session_id, "attempt.created", {"attempt_id": attempt.attempt_id, "prompt": content})
 
-        asyncio.create_task(self._run_attempt(session, attempt, include_shell_tools=include_shell_tools))
+        asyncio.create_task(
+            self._run_attempt(
+                session,
+                attempt,
+                include_shell_tools=include_shell_tools,
+                llm_runtime_config=llm_runtime_config,
+            )
+        )
         return {"message_id": message.message_id, "attempt_id": attempt.attempt_id}
 
     def get_messages(self, session_id: str, limit: int = 100) -> list[Message]:
@@ -143,7 +153,14 @@ class SessionService:
         loop.cancel()
         return True
 
-    async def _run_attempt(self, session: Session, attempt: Attempt, *, include_shell_tools: bool = False) -> None:
+    async def _run_attempt(
+        self,
+        session: Session,
+        attempt: Attempt,
+        *,
+        include_shell_tools: bool = False,
+        llm_runtime_config: Optional[Dict[str, Any]] = None,
+    ) -> None:
         """Execute an Attempt in the background."""
         attempt.mark_running()
         self.store.update_attempt(attempt)
@@ -156,6 +173,7 @@ class SessionService:
                 messages=messages,
                 include_shell_tools=include_shell_tools,
                 session_config=dict(session.config),
+                llm_runtime_config=llm_runtime_config,
             )
             if result.get("status") == "success":
                 attempt.mark_completed(summary=result.get("content", ""))
@@ -198,6 +216,7 @@ class SessionService:
         *,
         include_shell_tools: bool = False,
         session_config: Optional[Dict[str, Any]] = None,
+        llm_runtime_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Execute an attempt with the V5 AgentLoop.
 
@@ -209,6 +228,8 @@ class SessionService:
                 definitions under the ``mcpServers`` key are merged on top of
                 the user config file via ``load_runtime_agent_config`` so each
                 session can extend or override the global MCP server list.
+            llm_runtime_config: Optional per-request model/provider/API-key
+                override used only for this attempt.
 
         Returns:
             Result dictionary containing status, run_dir, run_id, metrics, and related fields.
@@ -219,7 +240,7 @@ class SessionService:
         from src.memory.persistent import PersistentMemory
         from src.config.loader import load_runtime_agent_config, sanitize_session_overrides
 
-        llm = ChatLLM()
+        llm = ChatLLM(runtime_config=llm_runtime_config)
         pm = PersistentMemory()
 
         session_id = attempt.session_id

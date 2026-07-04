@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Security, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from rich.console import Console
 
@@ -209,7 +209,7 @@ class BerkshireRunRequest(BaseModel):
 
     feature_id: str = Field(..., min_length=1)
     user_vars: Dict[str, str] = Field(default_factory=dict)
-    llm_config: UserLLMRunConfig
+    llm_config: Optional[UserLLMRunConfig] = None
 
 
 class DataSourceSettingsResponse(BaseModel):
@@ -251,6 +251,7 @@ class SessionResponse(BaseModel):
 class SendMessageRequest(BaseModel):
     """Send chat message: natural-language strategy description."""
     content: str = Field(..., description="Natural language strategy description", min_length=1, max_length=5000)
+    llm_config: Optional[UserLLMRunConfig] = None
 
 
 class MessageResponse(BaseModel):
@@ -692,6 +693,22 @@ def _configured_api_key() -> str:
     return os.getenv("API_AUTH_KEY") or _API_KEY or ""
 
 
+def _token_matches_configured_api_key(token: str) -> bool:
+    """Return whether the submitted token is the administrator API key."""
+    api_key = _configured_api_key()
+    return bool(api_key and token and hmac.compare_digest(token, api_key))
+
+
+def _token_matches_owner_passcode(token: str) -> bool:
+    """Return whether the submitted token is today's owner passcode."""
+    return bool(token and _is_berkshire_owner_passcode(token))
+
+
+def _api_auth_configured() -> bool:
+    """Return whether remote API auth has at least one accepted credential path."""
+    return bool(_configured_api_key() or _berkshire_owner_passcode_for_today())
+
+
 async def require_auth(
     request: Request,
     cred: Optional[HTTPAuthorizationCredentials] = Security(_security),
@@ -847,15 +864,14 @@ def _validate_api_auth(
     if _is_local_client(request):
         return
 
-    api_key = _configured_api_key()
-    if not api_key:
+    if not _api_auth_configured():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="API_AUTH_KEY is required for non-local API access",
         )
 
     token = _auth_credential_from_header_or_query(cred, query_api_key, allow_query=allow_query)
-    if not token or not hmac.compare_digest(token, api_key):
+    if not (_token_matches_configured_api_key(token) or _token_matches_owner_passcode(token)):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
@@ -938,7 +954,7 @@ async def require_local_or_auth(
     loopback clients so an API server bound to 0.0.0.0 cannot accept remote
     credential reads or writes in dev mode.
     """
-    if _configured_api_key():
+    if _api_auth_configured():
         await require_auth(request, cred)
         return
     if not _is_local_client(request):
@@ -962,7 +978,7 @@ async def require_settings_write_auth(
     api_key = _configured_api_key()
     if api_key:
         token = _auth_credential_from_header_or_query(cred, None, allow_query=False)
-        if not token or not hmac.compare_digest(token, api_key):
+        if not _token_matches_configured_api_key(token):
             raise HTTPException(status_code=401, detail="Invalid or missing API key")
         return
 
@@ -2252,10 +2268,12 @@ async def send_message(session_id: str, payload: SendMessageRequest, http_reques
     if not svc:
         raise HTTPException(status_code=501, detail="Session runtime not enabled")
     try:
+        llm_runtime_config = _build_user_llm_runtime_config(payload.llm_config) if payload.llm_config else None
         result = await svc.send_message(
             session_id=session_id,
             content=payload.content,
             include_shell_tools=_shell_tools_enabled_for_request(http_request),
+            llm_runtime_config=llm_runtime_config,
         )
         return result
     except ValueError as exc:
@@ -2402,7 +2420,7 @@ def _berkshire_owner_passcode_timezone() -> ZoneInfo:
 
 
 def _berkshire_owner_passcode_for_today(now: Optional[datetime] = None) -> str:
-    """Build today's owner passcode, for example mfm20260704."""
+    """Build the current owner passcode."""
     prefix = _berkshire_owner_passcode_prefix()
     if not prefix:
         return ""
@@ -2438,7 +2456,7 @@ def _validate_user_supplied_api_key(api_key: str) -> None:
     """Reject obvious placeholders while avoiding provider-specific overfitting."""
     normalized = api_key.strip()
     if not _is_configured_secret(normalized, LLM_API_KEY_PLACEHOLDERS):
-        raise HTTPException(status_code=400, detail="请填写真实模型 API Key，或输入当天授权访问码")
+        raise HTTPException(status_code=400, detail="请填写真实模型 API Key，或输入管理员提供的授权访问码")
     if len(normalized) < 8 or any(ch.isspace() for ch in normalized):
         raise HTTPException(status_code=400, detail="模型 API Key 格式不完整，请检查后重新填写")
 
@@ -2471,10 +2489,10 @@ def _build_user_llm_runtime_config(config: UserLLMRunConfig) -> Dict[str, Any]:
         api_key = server_api_key
         credential_source = "server_owner_passcode"
     elif api_key and _is_berkshire_owner_passcode_candidate(api_key):
-        raise HTTPException(status_code=400, detail="授权访问码已过期或不正确，请确认是否为当前北京时间日期")
+        raise HTTPException(status_code=400, detail="授权访问码不正确或已失效，请联系管理员确认")
     elif provider.api_key_required:
         if not api_key:
-            raise HTTPException(status_code=400, detail="请先填写该模型服务商的 API Key，或输入当天授权访问码")
+            raise HTTPException(status_code=400, detail="请先填写该模型服务商的 API Key，或输入管理员提供的授权访问码")
         _validate_user_supplied_api_key(api_key)
     else:
         credential_source = "none"
@@ -2518,7 +2536,7 @@ async def create_berkshire_run(payload: BerkshireRunRequest, http_request: Reque
     if missing:
         raise HTTPException(status_code=400, detail="请填写必填项：" + "、".join(missing))
 
-    llm_runtime_config = _build_user_llm_runtime_config(payload.llm_config)
+    llm_runtime_config = _build_user_llm_runtime_config(payload.llm_config) if payload.llm_config else None
     runtime = _get_swarm_runtime()
     try:
         run = runtime.start_run(
@@ -2576,11 +2594,19 @@ async def create_swarm_run(payload: dict, http_request: Request):
     runtime = _get_swarm_runtime()
     preset_name = payload.get("preset_name", "")
     user_vars = payload.get("user_vars", {})
+    llm_config_payload = payload.get("llm_config")
+    llm_runtime_config = None
+    if llm_config_payload:
+        try:
+            llm_runtime_config = _build_user_llm_runtime_config(UserLLMRunConfig(**llm_config_payload))
+        except (TypeError, ValidationError) as exc:
+            raise HTTPException(status_code=400, detail="llm_config 格式不正确") from exc
     try:
         run = runtime.start_run(
             preset_name,
             user_vars,
             include_shell_tools=_shell_tools_enabled_for_request(http_request),
+            llm_runtime_config=llm_runtime_config,
         )
         return {"id": run.id, "status": run.status.value, "preset_name": run.preset_name}
     except FileNotFoundError as e:

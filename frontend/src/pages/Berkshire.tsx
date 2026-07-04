@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import { toast } from "sonner";
@@ -18,7 +18,6 @@ import {
   Network,
   Play,
   RefreshCw,
-  Save,
   ShieldCheck,
   Square,
   Target,
@@ -28,17 +27,9 @@ import {
 import { SwarmStatusCard } from "@/components/chat/SwarmStatusCard";
 import {
   api,
-  isAuthRequiredError,
   type BerkshireFeature,
-  type LLMProviderOption,
-  type UserLLMRunConfig,
 } from "@/lib/api";
-import {
-  defaultBerkshireLLMSettings,
-  loadBerkshireLLMSettings,
-  saveBerkshireLLMSettings,
-  type BerkshireLLMSettings,
-} from "@/lib/berkshireSettings";
+import { loadSavedBrowserModelConfig } from "@/lib/browserModelSettings";
 import { buildSwarmStatusFromStarted } from "@/lib/swarmStatus";
 import { cn } from "@/lib/utils";
 import type { SwarmRunStatus } from "@/types/agent";
@@ -126,41 +117,11 @@ function terminalStatus(status: string | undefined): boolean {
   return ["completed", "failed", "cancelled"].includes(status || "");
 }
 
-function providerByName(providers: LLMProviderOption[], name: string): LLMProviderOption | undefined {
-  return providers.find((provider) => provider.name === name);
-}
-
-function normalizeLLMConfig(settings: BerkshireLLMSettings): UserLLMRunConfig {
-  return {
-    provider: settings.provider.trim(),
-    model_name: settings.model_name.trim(),
-    base_url: settings.base_url?.trim() || undefined,
-    api_key: settings.api_key?.trim() || undefined,
-    temperature: Number(settings.temperature) || 0,
-    timeout_seconds: Number(settings.timeout_seconds) || 120,
-    max_retries: Number(settings.max_retries) || 2,
-    reasoning_effort: settings.reasoning_effort?.trim() || undefined,
-  };
-}
-
-function ownerPasscodeExample(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || "";
-  return `mfm${value("year")}${value("month")}${value("day")}`;
-}
-
 export function Berkshire() {
   const location = useLocation();
   const [features, setFeatures] = useState<BerkshireFeature[]>([]);
-  const [providers, setProviders] = useState<LLMProviderOption[]>([]);
   const [selectedId, setSelectedId] = useState(routeFeatureId(location.pathname));
   const [vars, setVars] = useState<Record<string, string>>({});
-  const [llm, setLlm] = useState<BerkshireLLMSettings>(() => loadBerkshireLLMSettings());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -175,46 +136,30 @@ export function Berkshire() {
     () => orderedFeatures.find((feature) => feature.id === selectedId) || orderedFeatures[0],
     [orderedFeatures, selectedId],
   );
-  const selectedProvider = providerByName(providers, llm.provider);
   const status = asString(runDetail?.status, "");
   const finalReport = asString(runDetail?.final_report, "");
-  const passcodeExample = useMemo(() => ownerPasscodeExample(), []);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setLoadError(null);
 
-    Promise.allSettled([api.listBerkshireFeatures(), api.getLLMSettings()])
-      .then(([featuresResult, settingsResult]) => {
+    api.listBerkshireFeatures()
+      .then((nextFeatures) => {
         if (!alive) return;
-
-        if (featuresResult.status === "fulfilled") {
-          const nextFeatures = sortFeatures(featuresResult.value);
-          setFeatures(nextFeatures);
-          const fromRoute = routeFeatureId(location.pathname);
-          setSelectedId((current) => (
-            nextFeatures.some((feature) => feature.id === fromRoute)
-              ? fromRoute
-              : current || firstFeatureId(nextFeatures)
-          ));
-        } else {
-          const message = featuresResult.reason instanceof Error ? featuresResult.reason.message : "加载功能入口失败";
-          setLoadError(message);
-          toast.error(message);
-        }
-
-        if (settingsResult.status === "fulfilled") {
-          const nextProviders = settingsResult.value.providers || [];
-          setProviders(nextProviders);
-          const saved = loadBerkshireLLMSettings(providerByName(nextProviders, "openai") || nextProviders[0]);
-          const provider = providerByName(nextProviders, saved.provider) || providerByName(nextProviders, "openai") || nextProviders[0];
-          setLlm(provider ? { ...defaultBerkshireLLMSettings(provider), ...saved, provider: provider.name } : saved);
-        } else if (isAuthRequiredError(settingsResult.reason)) {
-          const message = settingsResult.reason instanceof Error ? settingsResult.reason.message : "需要 API 认证";
-          setLoadError(message);
-          toast.error(message);
-        }
+        const sorted = sortFeatures(nextFeatures);
+        setFeatures(sorted);
+        const fromRoute = routeFeatureId(location.pathname);
+        setSelectedId((current) => (
+          sorted.some((feature) => feature.id === fromRoute)
+            ? fromRoute
+            : current || firstFeatureId(sorted)
+        ));
+      })
+      .catch((error) => {
+        const message = error instanceof Error ? error.message : "加载功能入口失败";
+        setLoadError(message);
+        toast.error(message);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -267,20 +212,6 @@ export function Berkshire() {
     return () => window.clearInterval(timer);
   }, [activeRunId, refreshRun, status]);
 
-  const changeProvider = (name: string) => {
-    const provider = providerByName(providers, name);
-    if (!provider) return;
-    setLlm({
-      ...defaultBerkshireLLMSettings(provider),
-      api_key: "",
-    });
-  };
-
-  const saveModelSettings = () => {
-    saveBerkshireLLMSettings(llm);
-    toast.success("模型 API 配置已保存到本浏览器");
-  };
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!selected) return;
@@ -292,18 +223,13 @@ export function Berkshire() {
       toast.error(`请填写必填项：${missing.join("、")}`);
       return;
     }
-    if (selectedProvider?.api_key_required && !llm.api_key?.trim()) {
-      toast.error("请先填写该模型服务商的 API Key");
-      return;
-    }
-
     setSubmitting(true);
     try {
-      saveBerkshireLLMSettings(llm);
+      const llmConfig = loadSavedBrowserModelConfig();
       const response = await api.createBerkshireRun({
         feature_id: selected.id,
         user_vars: vars,
-        llm_config: normalizeLLMConfig(llm),
+        ...(llmConfig ? { llm_config: llmConfig } : {}),
       });
       setActiveRunId(response.id);
       toast.success("报告任务已提交");
@@ -363,13 +289,13 @@ export function Berkshire() {
             </div>
             <h1 className="mt-3 text-3xl font-bold tracking-tight">AI Berkshire</h1>
             <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-              选择投研入口，填写研究目标，可使用自己的模型 API Key，或输入授权访问码调用管理员模型额度。
+              选择投研入口并填写研究目标；模型和访问授权统一在设置页维护，方便多人各自使用自己的浏览器配置。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Key 或访问码仅保存在本浏览器
+              Key 或授权码仅保存在本浏览器
             </span>
             <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1">
               <BarChart3 className="h-3.5 w-3.5" />
@@ -446,124 +372,23 @@ export function Berkshire() {
               </section>
 
               <section className="rounded-md border p-5">
-                <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div>
                     <div className="flex items-center gap-2">
                       <KeyRound className="h-4 w-4 text-primary" />
-                      <h2 className="text-lg font-semibold">模型 API 配置</h2>
+                      <h2 className="text-lg font-semibold">模型与访问配置</h2>
                     </div>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      这里保存的是你的浏览器本地配置，不会写入服务器全局 `.env`。授权访问码正确时，后端会临时使用管理员配置的模型 Key。
+                    <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+                      统一在设置页维护。没有当前浏览器模型配置时，任务会使用服务器默认模型；填写自己的模型 Key 后，只影响你当前浏览器发起的任务。
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={saveModelSettings}
+                  <Link
+                    to="/settings"
                     className="inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition hover:bg-muted"
                   >
-                    <Save className="h-4 w-4" />
-                    保存配置
-                  </button>
-                </div>
-
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <label className="grid gap-2">
-                    <span className={labelClass}>服务商</span>
-                    <select value={llm.provider} onChange={(event) => changeProvider(event.target.value)} className={fieldClass}>
-                      {providers.map((provider) => (
-                        <option key={provider.name} value={provider.name}>{provider.label}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="grid gap-2">
-                    <span className={labelClass}>模型</span>
-                    <input
-                      value={llm.model_name}
-                      onChange={(event) => setLlm((current) => ({ ...current, model_name: event.target.value }))}
-                      className={fieldClass}
-                      placeholder={selectedProvider?.default_model}
-                    />
-                  </label>
-
-                  <label className="grid gap-2">
-                    <span className={labelClass}>Base URL</span>
-                    <input
-                      value={llm.base_url || ""}
-                      onChange={(event) => setLlm((current) => ({ ...current, base_url: event.target.value }))}
-                      className={fieldClass}
-                      placeholder={selectedProvider?.default_base_url}
-                    />
-                  </label>
-
-                  <label className="grid gap-2">
-                    <span className={labelClass}>{selectedProvider?.auth_type === "oauth" ? "OAuth" : "API Key / 授权访问码"}</span>
-                    <input
-                      type="password"
-                      value={llm.api_key || ""}
-                      onChange={(event) => setLlm((current) => ({ ...current, api_key: event.target.value }))}
-                      className={fieldClass}
-                      placeholder={selectedProvider?.api_key_required ? `填写模型 API Key，或 ${passcodeExample}` : "该服务商不需要 API Key"}
-                      disabled={!selectedProvider?.api_key_required}
-                      autoComplete="current-password"
-                    />
-                    <span className={hintClass}>
-                      {selectedProvider?.api_key_required
-                        ? `授权访问码示例：${passcodeExample}。真实模型 Key 或访问码都只保存在本浏览器；正式多人访问前必须配置 HTTPS。`
-                        : "该服务商不使用 API Key。"}
-                    </span>
-                  </label>
-                </div>
-
-                <div className="mt-4 grid gap-4 md:grid-cols-4">
-                  <label className="grid gap-2">
-                    <span className={labelClass}>温度</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={2}
-                      step={0.1}
-                      value={llm.temperature}
-                      onChange={(event) => setLlm((current) => ({ ...current, temperature: Number(event.target.value) }))}
-                      className={fieldClass}
-                    />
-                  </label>
-                  <label className="grid gap-2">
-                    <span className={labelClass}>超时秒数</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={3600}
-                      value={llm.timeout_seconds}
-                      onChange={(event) => setLlm((current) => ({ ...current, timeout_seconds: Number(event.target.value) }))}
-                      className={fieldClass}
-                    />
-                  </label>
-                  <label className="grid gap-2">
-                    <span className={labelClass}>重试次数</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={llm.max_retries}
-                      onChange={(event) => setLlm((current) => ({ ...current, max_retries: Number(event.target.value) }))}
-                      className={fieldClass}
-                    />
-                  </label>
-                  <label className="grid gap-2">
-                    <span className={labelClass}>推理强度</span>
-                    <select
-                      value={llm.reasoning_effort || ""}
-                      onChange={(event) => setLlm((current) => ({ ...current, reasoning_effort: event.target.value }))}
-                      className={fieldClass}
-                    >
-                      <option value="">关闭</option>
-                      <option value="low">低</option>
-                      <option value="medium">中</option>
-                      <option value="high">高</option>
-                      <option value="max">最高</option>
-                    </select>
-                  </label>
+                    <KeyRound className="h-4 w-4" />
+                    打开设置
+                  </Link>
                 </div>
               </section>
 
