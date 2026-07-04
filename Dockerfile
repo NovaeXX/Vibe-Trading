@@ -24,6 +24,7 @@ WORKDIR /app
 
 ARG DEBIAN_MIRROR=
 ARG DEBIAN_SECURITY_MIRROR=
+ARG PIP_INDEX_URL=
 
 # System deps
 #   build-essential — compile any wheels without prebuilt manylinux artifacts.
@@ -50,7 +51,11 @@ RUN if [ -n "$DEBIAN_MIRROR" ]; then \
 
 # Python deps (install before copying code for layer caching)
 COPY agent/requirements.txt agent/requirements.txt
-RUN pip install --no-cache-dir -r agent/requirements.txt
+RUN if [ -n "$PIP_INDEX_URL" ]; then \
+        pip install --no-cache-dir -i "$PIP_INDEX_URL" -r agent/requirements.txt; \
+    else \
+        pip install --no-cache-dir -r agent/requirements.txt; \
+    fi
 
 # Copy project
 COPY pyproject.toml LICENSE README.md ./

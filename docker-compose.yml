@@ -5,6 +5,7 @@ services:
       args:
         DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
         DEBIAN_SECURITY_MIRROR: ${DEBIAN_SECURITY_MIRROR:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
     ports:
       - "127.0.0.1:8899:8899"
     env_file:
