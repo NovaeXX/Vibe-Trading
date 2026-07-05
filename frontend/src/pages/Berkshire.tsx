@@ -58,6 +58,64 @@ const FEATURE_ORDER = [
   "news-pulse",
 ];
 
+const TASK_GROUPS = [
+  {
+    title: "研究一家公司",
+    desc: "适合判断一家公司是否值得继续跟踪、建仓或复盘。",
+    ids: ["investment-research", "earnings-review", "thesis-tracker"],
+  },
+  {
+    title: "研究一个行业",
+    desc: "适合梳理行业格局、筛选机会和建立观察清单。",
+    ids: ["industry-research", "industry-funnel"],
+  },
+  {
+    title: "管理组合与团队",
+    desc: "适合复盘持仓、分工协作和统一投资观点。",
+    ids: ["portfolio-review", "investment-team"],
+  },
+  {
+    title: "捕捉新闻机会",
+    desc: "适合把新闻事件转成可判断、可追踪的投资线索。",
+    ids: ["news-pulse"],
+  },
+];
+
+const FEATURE_GUIDE: Record<string, { example: string; output: string }> = {
+  "investment-research": {
+    example: "例如：贵州茅台、腾讯控股、英伟达",
+    output: "公司基本面、关键假设、风险点和投资结论。",
+  },
+  "investment-team": {
+    example: "例如：让不同角色分别评估同一家公司",
+    output: "多角色观点、分歧点、最终汇总和后续行动。",
+  },
+  "earnings-review": {
+    example: "例如：腾讯 2026Q2 财报、宁德时代年报",
+    output: "财报亮点、异常项、经营趋势和后续关注点。",
+  },
+  "industry-research": {
+    example: "例如：半导体、创新药、机器人产业链",
+    output: "行业结构、竞争格局、核心变量和重点公司。",
+  },
+  "industry-funnel": {
+    example: "例如：从新能源产业链里筛选候选公司",
+    output: "筛选逻辑、候选清单、淘汰原因和下一步验证。",
+  },
+  "portfolio-review": {
+    example: "例如：当前持仓组合、观察名单、调仓计划",
+    output: "组合暴露、风险集中度、调仓建议和跟踪事项。",
+  },
+  "thesis-tracker": {
+    example: "例如：跟踪某家公司投资假设是否被验证",
+    output: "投资假设、证据变化、偏离信号和处理建议。",
+  },
+  "news-pulse": {
+    example: "例如：政策、财报、突发事件或行业新闻",
+    output: "新闻摘要、相关资产、影响路径和跟踪优先级。",
+  },
+};
+
 const STATUS_LABEL: Record<string, string> = {
   pending: "等待中",
   running: "生成中",
@@ -138,6 +196,7 @@ export function Berkshire() {
   );
   const status = asString(runDetail?.status, "");
   const finalReport = asString(runDetail?.final_report, "");
+  const selectedGuide = selected ? FEATURE_GUIDE[selected.id] : undefined;
 
   useEffect(() => {
     let alive = true;
@@ -287,9 +346,9 @@ export function Berkshire() {
               <Network className="h-3.5 w-3.5" />
               中文投研工作台
             </div>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight">AI Berkshire</h1>
+            <h1 className="mt-3 text-3xl font-bold tracking-tight">投研报告向导</h1>
             <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-              选择投研入口并填写研究目标；模型和访问授权统一在设置页维护，方便多人各自使用自己的浏览器配置。
+              按“选择任务、填写目标、生成报告、阅读输出”四步完成。新用户不需要理解所有工作流，先从当前最接近的研究目标开始。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -308,49 +367,88 @@ export function Berkshire() {
           <div className="space-y-6">
             <section>
               <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold">选择功能入口</h2>
-                <span className="text-xs text-muted-foreground">{orderedFeatures.length} 个入口</span>
+                <div>
+                  <h2 className="text-lg font-semibold">第 1 步：选择你要完成的任务</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">按用户目标分组，保留原有 8 个投研工作流。</p>
+                </div>
+                <span className="text-xs text-muted-foreground">{orderedFeatures.length} 个工作流</span>
               </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                {orderedFeatures.map((feature) => {
-                  const Icon = FEATURE_ICONS[feature.id] || FileSearch;
-                  const active = selected?.id === feature.id;
+              <div className="space-y-5">
+                {TASK_GROUPS.map((group) => {
+                  const groupFeatures = group.ids
+                    .map((id) => orderedFeatures.find((feature) => feature.id === id))
+                    .filter((feature): feature is BerkshireFeature => Boolean(feature));
+                  if (groupFeatures.length === 0) return null;
+
                   return (
-                    <button
-                      key={feature.id}
-                      type="button"
-                      onClick={() => setSelectedId(feature.id)}
-                      className={cn(
-                        "rounded-md border p-4 text-left transition hover:border-primary/50 hover:bg-muted/30",
-                        active && "border-primary bg-primary/5",
-                      )}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className={cn(
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-md border",
-                          active ? "border-primary/30 bg-primary/10 text-primary" : "bg-background text-muted-foreground",
-                        )}>
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-semibold">{feature.title}</h3>
-                            {active ? <CheckCircle2 className="h-4 w-4 text-primary" /> : null}
-                          </div>
-                          <p className="mt-1 text-sm leading-6 text-muted-foreground">{feature.description}</p>
-                        </div>
+                    <div key={group.title} className="space-y-3">
+                      <div>
+                        <h3 className="text-sm font-semibold">{group.title}</h3>
+                        <p className="mt-1 text-xs text-muted-foreground">{group.desc}</p>
                       </div>
-                    </button>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {groupFeatures.map((feature) => {
+                          const Icon = FEATURE_ICONS[feature.id] || FileSearch;
+                          const active = selected?.id === feature.id;
+                          return (
+                            <button
+                              key={feature.id}
+                              type="button"
+                              onClick={() => setSelectedId(feature.id)}
+                              className={cn(
+                                "rounded-md border bg-card p-4 text-left transition hover:border-primary/50 hover:bg-muted/30",
+                                active && "border-primary bg-primary/5",
+                              )}
+                            >
+                              <div className="flex items-start gap-3">
+                                <div className={cn(
+                                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-md border",
+                                  active ? "border-primary/30 bg-primary/10 text-primary" : "bg-background text-muted-foreground",
+                                )}>
+                                  <Icon className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <h4 className="font-semibold">{feature.title}</h4>
+                                    {active ? <CheckCircle2 className="h-4 w-4 text-primary" /> : null}
+                                  </div>
+                                  <p className="mt-1 text-sm leading-6 text-muted-foreground">{feature.description}</p>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             </section>
 
+            <section className="grid gap-3 md:grid-cols-4">
+              {["选择任务", "填写目标", "生成报告", "阅读输出"].map((step, index) => (
+                <div key={step} className="rounded-md border bg-card px-3 py-2">
+                  <div className="text-xs text-muted-foreground">第 {index + 1} 步</div>
+                  <div className="mt-1 text-sm font-medium">{step}</div>
+                </div>
+              ))}
+            </section>
+
             <form onSubmit={submit} className="space-y-6">
               <section className="rounded-md border p-5">
-                <div className="mb-5 flex items-center gap-2">
-                  <Target className="h-4 w-4 text-primary" />
-                  <h2 className="text-lg font-semibold">{selected?.title || "投研任务"}</h2>
+                <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Target className="h-4 w-4 text-primary" />
+                      <h2 className="text-lg font-semibold">第 2 步：填写 {selected?.title || "投研任务"}</h2>
+                    </div>
+                    {selectedGuide ? (
+                      <p className="mt-2 text-sm text-muted-foreground">{selectedGuide.example}</p>
+                    ) : null}
+                  </div>
+                  <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+                    {selected?.variables.filter((variable) => variable.required).length || 0} 个必填项
+                  </span>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   {selected?.variables.map((variable) => (
@@ -379,7 +477,7 @@ export function Berkshire() {
                       <h2 className="text-lg font-semibold">模型与访问配置</h2>
                     </div>
                     <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-                      统一在设置页维护。没有当前浏览器模型配置时，任务会使用服务器默认模型；填写自己的模型 Key 后，只影响你当前浏览器发起的任务。
+                      默认使用服务器模型；需要使用自己的额度时，再到设置页填写个人 API Key。授权和 Key 都只保存在当前浏览器。
                     </p>
                   </div>
                   <Link
@@ -399,7 +497,7 @@ export function Berkshire() {
                   className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                  {submitting ? "提交中" : "生成报告"}
+                  {submitting ? "提交中" : "第 3 步：生成报告"}
                 </button>
                 <span className="text-xs text-muted-foreground">任务会在后台运行，完成后报告显示在右侧。</span>
               </div>
@@ -407,6 +505,31 @@ export function Berkshire() {
           </div>
 
           <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+            <section className="rounded-md border bg-card p-4">
+              <div className="flex items-center gap-2">
+                <Target className="h-4 w-4 text-primary" />
+                <h2 className="font-semibold">当前任务会产出什么</h2>
+              </div>
+              <div className="mt-3 space-y-3 text-sm">
+                <div>
+                  <div className="text-xs text-muted-foreground">已选择</div>
+                  <div className="mt-1 font-medium">{selected?.title || "投研任务"}</div>
+                </div>
+                {selectedGuide ? (
+                  <>
+                    <div>
+                      <div className="text-xs text-muted-foreground">输出内容</div>
+                      <div className="mt-1 leading-6">{selectedGuide.output}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-muted-foreground">输入示例</div>
+                      <div className="mt-1 text-muted-foreground">{selectedGuide.example}</div>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </section>
+
             <section className="rounded-md border p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -465,7 +588,7 @@ export function Berkshire() {
 
         <section className="rounded-md border p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">报告结果</h2>
+            <h2 className="text-lg font-semibold">第 4 步：阅读报告结果</h2>
             {finalReport ? (
               <span className="rounded-md bg-success/10 px-2 py-1 text-xs font-medium text-success">已完成</span>
             ) : (

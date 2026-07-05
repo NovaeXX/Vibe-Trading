@@ -1,6 +1,6 @@
 import i18n from "@/i18n";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Database, KeyRound, Loader2, MessageSquareMore, Play, RefreshCw, RotateCcw, Save, Server, SlidersHorizontal, Square } from "lucide-react";
+import { Database, KeyRound, Loader2, MessageSquareMore, Play, RefreshCw, RotateCcw, Save, Server, ShieldCheck, SlidersHorizontal, Square, UserCircle2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { api, isAuthRequiredError, type ChannelRuntimeStatus, type DataSourceSettings, type LLMProviderOption, type LLMSettings } from "@/lib/api";
@@ -22,6 +22,8 @@ interface LLMFormState {
   max_retries: number;
   reasoning_effort: string;
 }
+
+type SettingsView = "user" | "advanced" | "admin";
 
 const fieldClass =
   "w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60";
@@ -59,6 +61,7 @@ export function Settings() {
   const [channelRefreshing, setChannelRefreshing] = useState(false);
   const [channelAction, setChannelAction] = useState<"start" | "stop" | null>(null);
   const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<SettingsView>("user");
 
   useEffect(() => {
     let alive = true;
@@ -264,14 +267,20 @@ export function Settings() {
     }
   };
 
+  const hasLocalAuth = Boolean(localApiKey.trim());
+
   const localApiAccessSection = (
     <form onSubmit={submitLocalApiKey} className="rounded-lg border bg-card p-5 shadow-sm">
       <div className="mb-4 space-y-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <KeyRound className="h-4 w-4 text-primary" />
           <h2 className="text-base font-semibold">{"访问授权"}</h2>
+          <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">普通用户必填</span>
+          <span className={hasLocalAuth ? "rounded-md bg-success/10 px-2 py-0.5 text-xs font-medium text-success" : "rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning"}>
+            {hasLocalAuth ? "已保存在本浏览器" : "未设置"}
+          </span>
         </div>
-        <p className="text-sm text-muted-foreground">{"远程部署时，在这个浏览器里保存一次管理员提供的授权码，或服务器 API Key。本机 localhost 访问可以留空。"}</p>
+        <p className="text-sm text-muted-foreground">{"远程访问时，在这个浏览器里保存一次管理员提供的授权码，或服务器 API Key。它只解决“你能不能用这个系统”的问题。"}</p>
       </div>
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
         <label className="grid gap-2">
@@ -346,6 +355,62 @@ export function Settings() {
       ? `该服务商使用登录授权，请在服务器环境运行：${selectedBrowserProvider.login_command}`
       : "该服务商不需要 API Key。";
   const browserModelApiKeyDisabled = !selectedBrowserProvider?.api_key_required;
+  const hasBrowserModelKey = Boolean(browserModel.api_key?.trim());
+
+  const roleTabs: Array<{ id: SettingsView; title: string; desc: string }> = [
+    { id: "user", title: "普通使用者", desc: "只配置能不能访问、用谁的模型" },
+    { id: "advanced", title: "高级设置", desc: "使用自己的模型 API 或接口地址" },
+    { id: "admin", title: "管理员设置", desc: "影响服务器默认能力和数据源" },
+  ];
+
+  const userModelChoiceSection = (
+    <section className="rounded-lg border bg-card p-5 shadow-sm">
+      <div className="mb-5 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <UserCircle2 className="h-4 w-4 text-primary" />
+          <h2 className="text-base font-semibold">{"模型使用方式"}</h2>
+          <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">可用默认值</span>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {"普通用户可以直接使用管理员配置好的服务器模型；只有想用自己额度时，才需要填写个人 API Key。"}
+        </p>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-md border bg-muted/20 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="font-medium">{"使用服务器默认模型"}</div>
+            <span className={!hasBrowserModelKey ? "rounded-md bg-success/10 px-2 py-1 text-xs font-medium text-success" : "rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground"}>
+              {!hasBrowserModelKey ? "当前使用" : "备用"}
+            </span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            {"适合第一次使用。管理员已经在服务器上配置模型时，你不需要再填写模型、Base URL 或温度参数。"}
+          </p>
+        </div>
+
+        <div className="rounded-md border bg-muted/20 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="font-medium">{"使用我的模型 API"}</div>
+            <span className={hasBrowserModelKey ? "rounded-md bg-success/10 px-2 py-1 text-xs font-medium text-success" : "rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground"}>
+              {hasBrowserModelKey ? "已配置" : "可选"}
+            </span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            {"适合多人访问时各自使用自己的额度。这个 Key 只保存在当前浏览器，不会写入服务器。"}
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveView("advanced")}
+            className="mt-3 inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition hover:bg-muted"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            打开高级设置
+          </button>
+        </div>
+      </div>
+    </section>
+  );
 
   const browserModelSection = (
     <form onSubmit={submitBrowserModelSettings} className="rounded-lg border bg-card p-5 shadow-sm">
@@ -353,10 +418,10 @@ export function Settings() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">{"当前浏览器模型配置"}</h2>
+            <h2 className="text-base font-semibold">{"我的模型 API（高级）"}</h2>
           </div>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            {"可选。留空时使用服务器默认模型；填写你的模型 API Key 时，Agent、Swarm 和 AI Berkshire 会优先使用本浏览器配置。"}
+            {"可选。填写后，Agent、Swarm 和 AI Berkshire 会优先使用本浏览器配置；留空时继续使用服务器默认模型。"}
           </p>
         </div>
         <button
@@ -435,58 +500,61 @@ export function Settings() {
         </label>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-4">
-        <label className="grid gap-2">
-          <span className={labelClass}>{"温度"}</span>
-          <input
-            type="number"
-            min={0}
-            max={2}
-            step={0.1}
-            value={browserModel.temperature}
-            onChange={(event) => setBrowserModel((current) => ({ ...current, temperature: Number(event.target.value) }))}
-            className={fieldClass}
-          />
-        </label>
-        <label className="grid gap-2">
-          <span className={labelClass}>{"超时秒数"}</span>
-          <input
-            type="number"
-            min={1}
-            max={3600}
-            step={1}
-            value={browserModel.timeout_seconds}
-            onChange={(event) => setBrowserModel((current) => ({ ...current, timeout_seconds: Number(event.target.value) }))}
-            className={fieldClass}
-          />
-        </label>
-        <label className="grid gap-2">
-          <span className={labelClass}>{"重试次数"}</span>
-          <input
-            type="number"
-            min={0}
-            max={20}
-            step={1}
-            value={browserModel.max_retries}
-            onChange={(event) => setBrowserModel((current) => ({ ...current, max_retries: Number(event.target.value) }))}
-            className={fieldClass}
-          />
-        </label>
-        <label className="grid gap-2">
-          <span className={labelClass}>{"推理强度"}</span>
-          <select
-            value={browserModel.reasoning_effort || ""}
-            onChange={(event) => setBrowserModel((current) => ({ ...current, reasoning_effort: event.target.value }))}
-            className={fieldClass}
-          >
-            <option value="">{"关闭"}</option>
-            <option value="low">{"低"}</option>
-            <option value="medium">{"中"}</option>
-            <option value="high">{"高"}</option>
-            <option value="max">{"最高"}</option>
-          </select>
-        </label>
-      </div>
+      <details className="mt-4 rounded-md border bg-muted/20 p-4">
+        <summary className="cursor-pointer text-sm font-medium">{"高级生成参数（一般不用改）"}</summary>
+        <div className="mt-4 grid gap-4 md:grid-cols-4">
+          <label className="grid gap-2">
+            <span className={labelClass}>{"温度"}</span>
+            <input
+              type="number"
+              min={0}
+              max={2}
+              step={0.1}
+              value={browserModel.temperature}
+              onChange={(event) => setBrowserModel((current) => ({ ...current, temperature: Number(event.target.value) }))}
+              className={fieldClass}
+            />
+          </label>
+          <label className="grid gap-2">
+            <span className={labelClass}>{"超时秒数"}</span>
+            <input
+              type="number"
+              min={1}
+              max={3600}
+              step={1}
+              value={browserModel.timeout_seconds}
+              onChange={(event) => setBrowserModel((current) => ({ ...current, timeout_seconds: Number(event.target.value) }))}
+              className={fieldClass}
+            />
+          </label>
+          <label className="grid gap-2">
+            <span className={labelClass}>{"重试次数"}</span>
+            <input
+              type="number"
+              min={0}
+              max={20}
+              step={1}
+              value={browserModel.max_retries}
+              onChange={(event) => setBrowserModel((current) => ({ ...current, max_retries: Number(event.target.value) }))}
+              className={fieldClass}
+            />
+          </label>
+          <label className="grid gap-2">
+            <span className={labelClass}>{"推理强度"}</span>
+            <select
+              value={browserModel.reasoning_effort || ""}
+              onChange={(event) => setBrowserModel((current) => ({ ...current, reasoning_effort: event.target.value }))}
+              className={fieldClass}
+            >
+              <option value="">{"关闭"}</option>
+              <option value="low">{"低"}</option>
+              <option value="medium">{"中"}</option>
+              <option value="high">{"高"}</option>
+              <option value="max">{"最高"}</option>
+            </select>
+          </label>
+        </div>
+      </details>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
@@ -614,16 +682,64 @@ export function Settings() {
     <div className="mx-auto max-w-5xl space-y-6 p-6">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">{"设置"}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">{"配置访问授权、当前浏览器模型凭证和管理员级服务器设置。"}</p>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          {"先选择你的身份。普通用户只需要完成访问授权；高级和管理员配置默认收起，避免误改影响多人使用。"}
+        </p>
       </div>
 
-      {localApiAccessSection}
+      <section className="grid gap-3 md:grid-cols-3">
+        {roleTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveView(tab.id)}
+            className={`rounded-md border bg-card p-4 text-left transition hover:border-primary/50 hover:bg-muted/20 ${
+              activeView === tab.id ? "border-primary bg-primary/5" : ""
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-medium">{tab.title}</span>
+              {activeView === tab.id ? <ShieldCheck className="h-4 w-4 text-primary" /> : null}
+            </div>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{tab.desc}</p>
+          </button>
+        ))}
+      </section>
 
-      {browserModelSection}
+      {activeView === "user" ? (
+        <>
+          {localApiAccessSection}
+          {userModelChoiceSection}
+          <section className="rounded-lg border bg-card p-5 shadow-sm">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <h2 className="text-base font-semibold">{"下一步"}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {"授权可用后，直接回到投研报告向导开始生成报告。只有遇到模型额度或连接问题时，再进入高级设置。"}
+                </p>
+              </div>
+              <a
+                href="/berkshire"
+                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+              >
+                去生成投研报告
+              </a>
+            </div>
+          </section>
+        </>
+      ) : null}
 
-      {channelsSection}
+      {activeView === "advanced" ? (
+        <>
+          {browserModelSection}
+        </>
+      ) : null}
 
-      <div className="space-y-2">
+      {activeView === "admin" ? (
+        <>
+          {channelsSection}
+
+          <div className="space-y-2">
         <h2 className="text-lg font-semibold tracking-tight">{"服务器全局 LLM 设置（管理员）"}</h2>
         <p className="max-w-3xl text-sm text-muted-foreground">{"只建议管理员使用；会写入服务器 agent/.env，影响所有没有本地模型配置的用户。"}</p>
       </div>
@@ -874,6 +990,8 @@ export function Settings() {
           </div>
         </div>
       </form>
+        </>
+      ) : null}
     </div>
   );
 }

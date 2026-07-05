@@ -110,21 +110,25 @@ describe("Settings IM channels panel", () => {
   it("renders channel runtime status and refreshes it", async () => {
     render(<Settings />);
 
-    expect(await screen.findByText("IM Channels")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /管理员设置/ }));
+
+    expect(await screen.findByText("IM 通道")).toBeInTheDocument();
     expect(screen.getByText("websocket")).toBeInTheDocument();
     expect(screen.getByText("telegram")).toBeInTheDocument();
     expect(screen.getByText("pip install 'vibe-trading-ai[telegram]'")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
 
     await waitFor(() => expect(apiMock.getChannelStatus).toHaveBeenCalledTimes(2));
   });
 
   it("starts channels from the settings control surface", async () => {
     render(<Settings />);
-    await screen.findByText("IM Channels");
+    fireEvent.click(await screen.findByRole("button", { name: /管理员设置/ }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Start channels" }));
+    await screen.findByText("IM 通道");
+
+    fireEvent.click(screen.getByRole("button", { name: "启动通道" }));
 
     await waitFor(() => expect(apiMock.startChannels).toHaveBeenCalledTimes(1));
   });
@@ -136,10 +140,12 @@ describe("Settings IM channels panel", () => {
 
     render(<Settings />);
 
-    expect(await screen.findByText("LLM Settings")).toBeInTheDocument();
-    expect(screen.getByText("Data Source Settings")).toBeInTheDocument();
-    expect(screen.getByText("IM Channels")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start channels" })).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: /管理员设置/ }));
+
+    expect(await screen.findByText("服务器全局 LLM 设置（管理员）")).toBeInTheDocument();
+    expect(screen.getByText("数据源设置")).toBeInTheDocument();
+    expect(screen.getByText("IM 通道")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "启动通道" })).toBeDisabled();
   });
 });

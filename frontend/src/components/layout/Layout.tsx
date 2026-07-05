@@ -15,15 +15,36 @@ import { SUPPORTED_LANGUAGES } from "@/i18n";
 export function Layout() {
   const { t } = useTranslation();
 
-  const NAV = [
-    { to: "/", icon: BarChart3, label: t('layout.home') },
-    { to: "/agent", icon: Bot, label: t('layout.agent') },
-    { to: "/berkshire", icon: Network, label: "AI Berkshire" },
-    { to: "/runtime", icon: Activity, label: t('layout.runtime') },
-    { to: "/reports", icon: FileText, label: t('layout.reports') },
-    { to: "/alpha-zoo", icon: Layers, label: t('layout.alphaZoo') },
-    { to: "/settings", icon: Settings, label: t('layout.settings') },
-    { to: "/correlation", icon: BarChart3, label: t('layout.correlation') },
+  const NAV_GROUPS = [
+    {
+      label: "开始",
+      items: [
+        { to: "/", icon: BarChart3, label: "工作台" },
+      ],
+    },
+    {
+      label: "投研",
+      items: [
+        { to: "/berkshire", icon: Network, label: "投研报告" },
+        { to: "/agent", icon: Bot, label: "智能对话" },
+        { to: "/reports", icon: FileText, label: "报告库" },
+      ],
+    },
+    {
+      label: "数据分析",
+      items: [
+        { to: "/compare", icon: BarChart3, label: "报告对比" },
+        { to: "/correlation", icon: BarChart3, label: t('layout.correlation') },
+        { to: "/alpha-zoo", icon: Layers, label: t('layout.alphaZoo') },
+      ],
+    },
+    {
+      label: "系统",
+      items: [
+        { to: "/settings", icon: Settings, label: t('layout.settings') },
+        { to: "/runtime", icon: Activity, label: t('layout.runtime') },
+      ],
+    },
   ];
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
@@ -90,27 +111,36 @@ export function Layout() {
         </div>
 
         {/* Nav */}
-        <nav className={cn("space-y-0.5", collapsed ? "p-1" : "p-2")}>
-          {NAV.map(({ to, icon: Icon, label }) => {
-            const text = label;
-            return (
-              <Link
-                key={to}
-                to={to}
-                className={cn(
-                  "flex items-center rounded-md text-sm transition-colors",
-                  collapsed ? "justify-center p-2" : "gap-3 px-3 py-2",
-                  (to === "/" ? pathname === "/" : pathname.startsWith(to))
-                    ? "bg-primary/10 text-primary font-medium"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-                title={collapsed ? text : undefined}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && text}
-              </Link>
-            );
-          })}
+        <nav className={cn("space-y-3", collapsed ? "p-1" : "p-2")}>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label} className="space-y-0.5">
+              {!collapsed && (
+                <div className="px-3 pb-1 pt-1 text-[11px] font-medium text-muted-foreground/70">
+                  {group.label}
+                </div>
+              )}
+              {group.items.map(({ to, icon: Icon, label }) => {
+                const text = label;
+                return (
+                  <Link
+                    key={to}
+                    to={to}
+                    className={cn(
+                      "flex items-center rounded-md text-sm transition-colors",
+                      collapsed ? "justify-center p-2" : "gap-3 px-3 py-2",
+                      (to === "/" ? pathname === "/" : pathname.startsWith(to))
+                        ? "bg-primary/10 text-primary font-medium"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                    )}
+                    title={collapsed ? text : undefined}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!collapsed && text}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         {/* Sessions — hidden when collapsed */}
