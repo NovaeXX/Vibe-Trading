@@ -29,6 +29,10 @@ import {
   api,
   type BerkshireFeature,
 } from "@/lib/api";
+import {
+  defaultBerkshireVariableValue,
+  rememberBerkshireVariableValues,
+} from "@/lib/berkshireFormDefaults";
 import { loadSavedBrowserModelConfig } from "@/lib/browserModelSettings";
 import { buildSwarmStatusFromStarted } from "@/lib/swarmStatus";
 import { cn } from "@/lib/utils";
@@ -241,7 +245,7 @@ export function Berkshire() {
     setVars((current) => {
       const next: Record<string, string> = {};
       for (const variable of selected.variables) {
-        next[variable.name] = current[variable.name] || "";
+        next[variable.name] = current[variable.name] || defaultBerkshireVariableValue(selected.id, variable.name);
       }
       return next;
     });
@@ -282,6 +286,7 @@ export function Berkshire() {
       toast.error(`请填写必填项：${missing.join("、")}`);
       return;
     }
+    rememberBerkshireVariableValues(selected.id, vars);
     setSubmitting(true);
     try {
       const llmConfig = loadSavedBrowserModelConfig();

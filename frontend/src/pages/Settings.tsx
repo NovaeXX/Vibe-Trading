@@ -199,7 +199,10 @@ export function Settings() {
   const onBrowserProviderChange = (name: string) => {
     const provider = providers.find((item) => item.name === name);
     if (!provider) return;
-    setBrowserModel(defaultBrowserModelSettings(provider));
+    setBrowserModel((current) => ({
+      ...defaultBrowserModelSettings(provider),
+      enabled: current.enabled,
+    }));
   };
 
   const submitLocalApiKey = (event: FormEvent) => {
@@ -433,6 +436,21 @@ export function Settings() {
           {"清除本地配置"}
         </button>
       </div>
+
+      <label className="mb-5 flex items-start gap-3 rounded-md border bg-muted/20 p-4">
+        <input
+          type="checkbox"
+          checked={browserModel.enabled}
+          onChange={(event) => setBrowserModel((current) => ({ ...current, enabled: event.target.checked }))}
+          className="mt-1 h-4 w-4 rounded border"
+        />
+        <span>
+          <span className="block text-sm font-medium">启用我的模型配置</span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            关闭时，新任务使用服务器默认模型；开启后，当前浏览器发起的 Agent、Swarm 和 AI Berkshire 任务才会使用下面的配置。
+          </span>
+        </span>
+      </label>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <label className="grid gap-2">

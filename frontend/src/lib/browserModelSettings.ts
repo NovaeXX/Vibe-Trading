@@ -4,6 +4,7 @@ const STORAGE_KEY = "vibe_trading_browser_llm_config";
 const LEGACY_BERKSHIRE_STORAGE_KEY = "berkshire_user_llm_config";
 
 export type BrowserModelSettings = UserLLMRunConfig & {
+  enabled: boolean;
   base_url: string;
   api_key: string;
   reasoning_effort: string;
@@ -11,6 +12,7 @@ export type BrowserModelSettings = UserLLMRunConfig & {
 
 export function defaultBrowserModelSettings(provider?: LLMProviderOption): BrowserModelSettings {
   return {
+    enabled: false,
     provider: provider?.name || "openrouter",
     model_name: provider?.default_model || "deepseek/deepseek-v4-pro",
     base_url: provider?.default_base_url || "https://openrouter.ai/api/v1",
@@ -49,6 +51,7 @@ export function loadBrowserModelSettings(provider?: LLMProviderOption): BrowserM
   return {
     ...fallback,
     ...parsed,
+    enabled: parsed.enabled === true,
     provider: typeof parsed.provider === "string" ? parsed.provider : fallback.provider,
     model_name: typeof parsed.model_name === "string" ? parsed.model_name : fallback.model_name,
     base_url: typeof parsed.base_url === "string" ? parsed.base_url : fallback.base_url,
@@ -80,8 +83,8 @@ export function normalizeBrowserModelConfig(settings: BrowserModelSettings): Use
 }
 
 export function loadSavedBrowserModelConfig(): UserLLMRunConfig | null {
-  if (!hasBrowserModelSettings()) return null;
   const settings = loadBrowserModelSettings();
+  if (!settings.enabled) return null;
   const provider = settings.provider.trim().toLowerCase();
   const apiKey = settings.api_key.trim();
   if (!apiKey && !["openai-codex", "openai_codex", "ollama"].includes(provider)) {

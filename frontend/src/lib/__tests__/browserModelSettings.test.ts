@@ -33,9 +33,38 @@ describe("browserModelSettings", () => {
     expect(loadSavedBrowserModelConfig()).toBeNull();
   });
 
+  it("does not send old browser model settings unless explicitly enabled", () => {
+    saveBrowserModelSettings({
+      ...defaultBrowserModelSettings(),
+      provider: "openai",
+      model_name: "gpt-5.5",
+      base_url: "https://api.openai.com/v1",
+      api_key: "looks-like-a-key",
+    });
+
+    expect(loadSavedBrowserModelConfig()).toBeNull();
+  });
+
+  it("sends browser model settings after the user enables them", () => {
+    saveBrowserModelSettings({
+      ...defaultBrowserModelSettings(),
+      enabled: true,
+      provider: "openai",
+      model_name: "gpt-5.5",
+      base_url: "https://api.openai.com/v1",
+      api_key: "looks-like-a-key",
+    });
+
+    expect(loadSavedBrowserModelConfig()).toMatchObject({
+      provider: "openai",
+      model_name: "gpt-5.5",
+    });
+  });
+
   it("allows Codex login provider without a browser API key", () => {
     saveBrowserModelSettings({
       ...defaultBrowserModelSettings(),
+      enabled: true,
       provider: "openai-codex",
       model_name: "openai-codex/gpt-5.3-codex",
       base_url: "https://chatgpt.com/backend-api/codex/responses",
