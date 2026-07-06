@@ -18,7 +18,7 @@ from src.providers.openai_codex import (
 )
 
 
-DEFAULT_CODEX_MODEL = "openai-codex/gpt-5.3-codex"
+DEFAULT_CODEX_MODEL = "gpt-5.5"
 
 
 def test_provider_default_model_matches_live_codex_account_path() -> None:
@@ -68,8 +68,8 @@ def test_codex_body_strips_provider_prefix_and_converts_tools() -> None:
         stream=True,
     )
 
-    assert _strip_model_prefix(DEFAULT_CODEX_MODEL) == "gpt-5.3-codex"
-    assert body["model"] == "gpt-5.3-codex"
+    assert _strip_model_prefix(DEFAULT_CODEX_MODEL) == "gpt-5.5"
+    assert body["model"] == "gpt-5.5"
     assert body["instructions"] == "You are careful."
     assert body["tools"][0]["name"] == "bash"
     assert body["input"][0]["content"][0]["text"] == "Say hi."
@@ -81,7 +81,7 @@ def test_missing_codex_token_raises_login_hint(monkeypatch: pytest.MonkeyPatch) 
         reason="oauth-cli-kit is declared in requirements.txt but optional at runtime",
     )
 
-    def _missing_token() -> None:
+    def _missing_token(**kwargs: object) -> None:
         raise RuntimeError("missing")
 
     monkeypatch.setattr(oauth_cli_kit, "get_token", _missing_token)
@@ -89,6 +89,31 @@ def test_missing_codex_token_raises_login_hint(monkeypatch: pytest.MonkeyPatch) 
 
     with pytest.raises(RuntimeError, match="vibe-trading provider login openai-codex"):
         adapter._headers()
+
+
+def test_codex_token_refresh_uses_provider_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Token:
+        access = "access"
+        account_id = "account"
+
+    captured = {}
+
+    def _token(**kwargs: object) -> _Token:
+        captured.update(kwargs)
+        return _Token()
+
+    import src.providers.openai_codex as codex_mod
+
+    oauth_cli_kit = pytest.importorskip(
+        "oauth_cli_kit",
+        reason="oauth-cli-kit is declared in requirements.txt but optional at runtime",
+    )
+    monkeypatch.setenv("OPENAI_CODEX_PROXY", "http://host.docker.internal:7899")
+    monkeypatch.setattr(oauth_cli_kit, "get_token", _token)
+
+    assert codex_mod.get_openai_codex_login_status() is not None
+
+    assert captured["proxy"] == "http://host.docker.internal:7899"
 
 
 def test_sse_events_parse_text_and_function_calls() -> None:

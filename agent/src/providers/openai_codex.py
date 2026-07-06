@@ -25,6 +25,10 @@ DEFAULT_CODEX_URL = "https://chatgpt.com/backend-api/codex/responses"
 DEFAULT_ORIGINATOR = "vibe-trading"
 
 
+def _codex_proxy() -> str | None:
+    return os.getenv("OPENAI_CODEX_PROXY", "").strip() or None
+
+
 @dataclass
 class CodexToolCall:
     """Internal tool-call representation compatible with ChatLLM parsing."""
@@ -75,12 +79,16 @@ def login_openai_codex(
 
     token = None
     try:
-        token = get_token()
+        token = get_token(proxy=_codex_proxy())
     except Exception:
         pass
     if token and getattr(token, "access", None):
         return token
-    return login_oauth_interactive(print_fn=print_fn or print, prompt_fn=prompt_fn or input)
+    return login_oauth_interactive(
+        print_fn=print_fn or print,
+        prompt_fn=prompt_fn or input,
+        proxy=_codex_proxy(),
+    )
 
 
 def get_openai_codex_login_status() -> Any | None:
@@ -90,7 +98,7 @@ def get_openai_codex_login_status() -> Any | None:
     except ImportError:
         return None
     try:
-        token = get_token()
+        token = get_token(proxy=_codex_proxy())
     except Exception:
         return None
     if token and getattr(token, "access", None):
@@ -107,7 +115,7 @@ def _get_codex_token() -> Any:
             "vibe-trading provider login openai-codex"
         ) from exc
     try:
-        token = get_token()
+        token = get_token(proxy=_codex_proxy())
     except Exception as exc:
         raise RuntimeError("OpenAI Codex is not logged in. Run: vibe-trading provider login openai-codex") from exc
     if not (token and getattr(token, "access", None) and getattr(token, "account_id", None)):
@@ -356,7 +364,7 @@ class OpenAICodexLLM:
         self.timeout = timeout
         self.tools = tools or []
         self.reasoning_effort = reasoning_effort
-        self.proxy = (proxy or os.getenv("OPENAI_CODEX_PROXY", "")).strip() or None
+        self.proxy = (proxy or _codex_proxy() or "").strip() or None
         self.codex_url = validate_codex_base_url(
             codex_url or os.getenv("OPENAI_CODEX_BASE_URL", DEFAULT_CODEX_URL)
         )
