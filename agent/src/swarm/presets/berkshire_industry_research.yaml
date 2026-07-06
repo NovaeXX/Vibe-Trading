@@ -11,7 +11,8 @@ agents:
       研究重点：{focus}
 
       输出要求：中文，覆盖需求、供给、价格、政策、产业链、竞争格局。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行业行情、行业研报、板块、资金流、新闻和公告证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [sector-rotation, macro-analysis, fundamental-filter, web-reader, tushare, yfinance]
     max_iterations: 35
     timeout_seconds: 1200
@@ -25,7 +26,8 @@ agents:
       {upstream_context}
 
       输出要求：中文，列出产业链环节、代表公司、受益逻辑、风险暴露和需要继续研究的优先级。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取候选公司行情、研报、板块、资金流、财报、新闻和公告证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [fundamental-filter, valuation-model, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200

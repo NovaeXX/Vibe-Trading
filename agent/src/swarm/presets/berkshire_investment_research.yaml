@@ -18,7 +18,8 @@ agents:
       3. 覆盖商业模式、行业地位、增长驱动、管理层/治理、关键风险。
       4. 必须写入 report.md。
       5. 不要把结论写成确定性投资承诺。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行情、研报、新闻、板块、资金流、财报、公告等证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [fundamental-filter, financial-statement, valuation-model, web-reader, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200
@@ -37,7 +38,8 @@ agents:
       3. 标明哪些数字来自工具或上游，哪些是估算。
       4. 输出核心风险清单和需要继续跟踪的数据。
       5. 必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行情、研报、新闻、板块、资金流、财报、公告等证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [valuation-model, risk-analysis, financial-statement, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200

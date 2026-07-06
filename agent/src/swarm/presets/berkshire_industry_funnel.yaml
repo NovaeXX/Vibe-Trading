@@ -12,7 +12,8 @@ agents:
       筛选标准：{criteria}
 
       输出要求：中文，设计 3-5 层筛选漏斗，并给出每层保留/淘汰理由。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行业板块、资金流、研报、行情、新闻和公告证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [sector-rotation, multi-factor, macro-analysis, tushare, yfinance]
     max_iterations: 35
     timeout_seconds: 1200
@@ -26,7 +27,8 @@ agents:
       {upstream_context}
 
       输出要求：中文，给出优先级、核心理由、主要风险、下一步要查的数据。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 补充行业、资金流、新闻、研报和公告证据；web_search 只作为外部信息补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, web_search, read_url]
     skills: [risk-analysis, report-generate, web-reader]
     max_iterations: 30
     timeout_seconds: 1000

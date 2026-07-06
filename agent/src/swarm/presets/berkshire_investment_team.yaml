@@ -12,7 +12,8 @@ agents:
       市场范围：{market}
 
       输出要求：中文、证据优先、列出最强的 3-5 条多头理由、需要验证的数据、可能的催化剂。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行情、研报、新闻、板块、资金流、财报、公告等证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [fundamental-filter, valuation-model, sentiment-analysis, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200
@@ -27,7 +28,8 @@ agents:
       市场范围：{market}
 
       输出要求：中文、事实和假设分开、列出 3-5 条最强反方理由、估值/经营/流动性/政策风险。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行情、研报、新闻、板块、资金流、财报、公告等证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [risk-analysis, financial-statement, regulatory-knowledge, web-reader, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200

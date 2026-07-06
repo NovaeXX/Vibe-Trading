@@ -147,3 +147,43 @@ def test_stream_non_200_response_raises_http_error(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(RuntimeError, match="OpenAI Codex HTTP 401"):
         list(adapter.stream([{"role": "user", "content": "hello"}]))
+
+
+def test_stream_uses_codex_specific_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured = {}
+
+    class _FakeResponse:
+        status_code = 200
+
+        def __enter__(self) -> "_FakeResponse":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def iter_lines(self) -> list[str]:
+            return ["data: [DONE]", ""]
+
+    class _FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            captured.update(kwargs)
+
+        def __enter__(self) -> "_FakeClient":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def stream(self, *args: object, **kwargs: object) -> _FakeResponse:
+            return _FakeResponse()
+
+    import src.providers.openai_codex as codex_mod
+
+    monkeypatch.setattr(codex_mod.httpx, "Client", _FakeClient)
+    adapter = OpenAICodexLLM(model=DEFAULT_CODEX_MODEL, proxy="http://host.docker.internal:7890")
+    adapter._headers = lambda: {}
+
+    list(adapter.stream([{"role": "user", "content": "hello"}]))
+
+    assert captured["proxy"] == "http://host.docker.internal:7890"
+    assert captured["trust_env"] is False

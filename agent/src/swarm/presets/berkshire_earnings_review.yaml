@@ -11,7 +11,8 @@ agents:
       重点：{focus}
 
       输出要求：中文，覆盖收入、利润、毛利率、费用率、现金流、资产负债表变化、一次性因素。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取财报、公告、研报、行情和资金流证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [financial-statement, earnings-forecast, edgar-sec-filings, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200
@@ -25,7 +26,8 @@ agents:
       {upstream_context}
 
       输出要求：中文，说明市场反应是否合理，哪些预期被上修/下修，哪些风险被重新定价。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行情、新闻、资金流、研报和公告证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [earnings-revision, sentiment-analysis, valuation-model, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200

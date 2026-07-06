@@ -11,7 +11,8 @@ agents:
       关注角度：{focus}
 
       输出要求：中文，按重要性排序，列出来源、事件、影响方向、可信度。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取个股新闻、公告、板块和舆情证据；web_search 只作为外部信息补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, web_search, read_url]
     skills: [web-reader, sentiment-analysis, social-media-intelligence]
     max_iterations: 35
     timeout_seconds: 1200
@@ -25,7 +26,8 @@ agents:
       {upstream_context}
 
       输出要求：中文，区分短期价格影响和中长期基本面影响，标注不确定性。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 获取行情、新闻、板块、资金流、研报和公告证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [event-driven, risk-analysis, sentiment-analysis, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200

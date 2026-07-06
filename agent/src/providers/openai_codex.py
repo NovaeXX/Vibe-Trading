@@ -347,6 +347,7 @@ class OpenAICodexLLM:
         tools: list[dict[str, Any]] | None = None,
         reasoning_effort: str | None = None,
         codex_url: str | None = None,
+        proxy: str | None = None,
     ) -> None:
         if httpx is None:
             raise RuntimeError("OpenAI Codex OAuth requires httpx. Install dependencies first.")
@@ -355,6 +356,7 @@ class OpenAICodexLLM:
         self.timeout = timeout
         self.tools = tools or []
         self.reasoning_effort = reasoning_effort
+        self.proxy = (proxy or os.getenv("OPENAI_CODEX_PROXY", "")).strip() or None
         self.codex_url = validate_codex_base_url(
             codex_url or os.getenv("OPENAI_CODEX_BASE_URL", DEFAULT_CODEX_URL)
         )
@@ -367,6 +369,7 @@ class OpenAICodexLLM:
             tools=tools,
             reasoning_effort=self.reasoning_effort,
             codex_url=self.codex_url,
+            proxy=self.proxy,
         )
 
     def _body(self, messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
@@ -396,7 +399,14 @@ class OpenAICodexLLM:
 
     def stream(self, messages: list[dict[str, Any]], config: Optional[dict[str, Any]] = None) -> Iterable[CodexAIMessage]:
         timeout = (config or {}).get("timeout") or self.timeout
-        with httpx.Client(timeout=timeout, follow_redirects=True, trust_env=True) as client:
+        client_kwargs: dict[str, Any] = {
+            "timeout": timeout,
+            "follow_redirects": True,
+            "trust_env": False if self.proxy else True,
+        }
+        if self.proxy:
+            client_kwargs["proxy"] = self.proxy
+        with httpx.Client(**client_kwargs) as client:
             with client.stream("POST", self.codex_url, headers=self._headers(), json=self._body(messages, stream=True)) as response:
                 if response.status_code != 200:
                     raw = response.read().decode("utf-8", "ignore")

@@ -27,7 +27,8 @@ agents:
       {upstream_context}
 
       输出要求：中文，按指标逐条判断“增强 / 不变 / 减弱 / 无数据”，并标明证据来源。必须写入 report.md。
-    tools: [bash, read_file, write_file, load_skill, get_market_data, web_search, read_url]
+      A 股或中国市场任务必须优先使用 a_stock_data 检查行情、研报、新闻、资金流、财报和公告证据；get_market_data 只作为行情补充。
+    tools: [bash, read_file, write_file, load_skill, a_stock_data, get_market_data, web_search, read_url]
     skills: [web-reader, financial-statement, earnings-revision, yfinance, tushare]
     max_iterations: 35
     timeout_seconds: 1200

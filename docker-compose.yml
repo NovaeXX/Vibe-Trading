@@ -12,6 +12,7 @@ services:
       - agent/.env
     environment:
       - VIBE_TRADING_TRUST_DOCKER_LOOPBACK=1
+      - OPENAI_CODEX_PROXY=${OPENAI_CODEX_PROXY:-}
       # Ollama runs on the host; from inside the container "localhost" is the
       # container itself, so default to reaching the host via host.docker.internal.
       # Override by exporting OLLAMA_BASE_URL (or setting it in a top-level .env)
@@ -29,6 +30,8 @@ services:
       # registry, broker connector config, agent.json. Without this volume a
       # rebuild/recreate wipes it all (#197).
       - vibe-home:/home/vibe/.vibe-trading
+      - vibe-codex:/home/vibe/.codex
+      - vibe-oauth:/home/vibe/.local/share/oauth-cli-kit
       - vibe-swarm-runs:/app/agent/.swarm/runs
       - vibe-uploads:/app/agent/uploads
     restart: unless-stopped
@@ -53,5 +56,7 @@ volumes:
   vibe-runs:
   vibe-sessions:
   vibe-home:
+  vibe-codex:
+  vibe-oauth:
   vibe-swarm-runs:
   vibe-uploads:

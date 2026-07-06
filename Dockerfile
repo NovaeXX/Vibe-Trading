@@ -57,6 +57,17 @@ RUN if [ -n "$PIP_INDEX_URL" ]; then \
         pip install --no-cache-dir -r agent/requirements.txt; \
     fi
 
+# mootdx declares httpx<0.26, while this app requires httpx>=0.28 for the
+# backend/Codex path. The package only needs basic httpx APIs, so install it
+# without dependencies and keep the app-level httpx version intact.
+RUN if [ -n "$PIP_INDEX_URL" ]; then \
+        pip install --no-cache-dir -i "$PIP_INDEX_URL" tdxpy==0.2.7 prettytable tenacity \
+        && pip install --no-cache-dir --no-deps -i "$PIP_INDEX_URL" mootdx==0.11.7; \
+    else \
+        pip install --no-cache-dir tdxpy==0.2.7 prettytable tenacity \
+        && pip install --no-cache-dir --no-deps mootdx==0.11.7; \
+    fi
+
 # Copy project
 COPY pyproject.toml LICENSE README.md ./
 COPY agent/ agent/
