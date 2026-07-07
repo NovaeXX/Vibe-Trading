@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
-import { Activity, BarChart3, Bot, Check, ChevronDown, FileText, Languages, Moon, Sun, Plus, Trash2, Pencil, MessageSquare, ChevronsLeft, ChevronsRight, Settings, Layers, Loader2, Network } from "lucide-react";
+import { Activity, BarChart3, Bot, Check, ChevronDown, FileText, Languages, Moon, Sun, Plus, Trash2, Pencil, MessageSquare, ChevronsLeft, ChevronsRight, Settings, Layers, Loader2, Network, Newspaper } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { api, type SessionItem } from "@/lib/api";
@@ -41,6 +41,7 @@ export function Layout() {
     {
       label: "系统",
       items: [
+        { to: "/catdesk/", icon: Newspaper, label: "九点猫研", external: true },
         { to: "/settings", icon: Settings, label: t('layout.settings') },
         { to: "/runtime", icon: Activity, label: t('layout.runtime') },
       ],
@@ -119,23 +120,34 @@ export function Layout() {
                   {group.label}
                 </div>
               )}
-              {group.items.map(({ to, icon: Icon, label }) => {
+              {group.items.map(({ to, icon: Icon, label, external }) => {
                 const text = label;
-                return (
+                const active = to === "/" ? pathname === "/" : pathname.startsWith(to);
+                const className = cn(
+                  "flex items-center rounded-md text-sm transition-colors",
+                  collapsed ? "justify-center p-2" : "gap-3 px-3 py-2",
+                  active
+                    ? "bg-primary/10 text-primary font-medium"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                );
+                const content = (
+                  <>
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!collapsed && text}
+                  </>
+                );
+                return external ? (
+                  <a key={to} href={to} className={className} title={collapsed ? text : undefined}>
+                    {content}
+                  </a>
+                ) : (
                   <Link
                     key={to}
                     to={to}
-                    className={cn(
-                      "flex items-center rounded-md text-sm transition-colors",
-                      collapsed ? "justify-center p-2" : "gap-3 px-3 py-2",
-                      (to === "/" ? pathname === "/" : pathname.startsWith(to))
-                        ? "bg-primary/10 text-primary font-medium"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
+                    className={className}
                     title={collapsed ? text : undefined}
                   >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {!collapsed && text}
+                    {content}
                   </Link>
                 );
               })}

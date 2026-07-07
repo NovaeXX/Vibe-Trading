@@ -28,6 +28,9 @@ const AlphaZoo = lazy(() =>
 const Berkshire = lazy(() =>
   import("@/pages/Berkshire").then((m) => ({ default: m.Berkshire })),
 );
+const BerkshireReport = lazy(() =>
+  import("@/pages/BerkshireReport").then((m) => ({ default: m.BerkshireReport })),
+);
 
 function PageLoader() {
   return (
@@ -52,6 +55,7 @@ export const router = createBrowserRouter([
       { path: "/", element: wrap(Home) },
       { path: "/agent", element: wrap(Agent) },
       { path: "/berkshire", element: wrap(Berkshire) },
+      { path: "/berkshire/reports/:runId", element: wrap(BerkshireReport) },
       { path: "/investment-research", element: wrap(Berkshire) },
       { path: "/investment-team", element: wrap(Berkshire) },
       { path: "/earnings-review", element: wrap(Berkshire) },

@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { api, type BacktestMetrics, type RunCard, type RunData } from "@/lib/api";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { CandlestickChart } from "@/components/charts/CandlestickChart";
 import { EquityChart } from "@/components/charts/EquityChart";
@@ -28,6 +29,7 @@ import { ValidationPanel } from "@/components/charts/ValidationPanel";
 import { Skeleton, SkeletonMetrics, SkeletonChart } from "@/components/common/Skeleton";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 
+const remarkPlugins = [remarkGfm];
 const rehypePlugins = [rehypeHighlight];
 
 type Tab = "chart" | "trades" | "runCard" | "code" | "validation";
@@ -655,7 +657,7 @@ function CodeTab({ code }: { code: Record<string, string> }) {
         ))}
       </div>
       <div className="flex-1 overflow-auto p-3 text-[11px] leading-relaxed bg-muted/20 [&_pre]:m-0 [&_pre]:bg-transparent [&_code]:text-[11px]">
-        <ReactMarkdown rehypePlugins={rehypePlugins}>
+        <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins}>
           {`\`\`\`python\n${code[active] || ""}\n\`\`\``}
         </ReactMarkdown>
       </div>

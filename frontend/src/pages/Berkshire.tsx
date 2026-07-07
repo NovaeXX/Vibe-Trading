@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { toast } from "sonner";
 import {
@@ -38,6 +39,7 @@ import { buildSwarmStatusFromStarted } from "@/lib/swarmStatus";
 import { cn } from "@/lib/utils";
 import type { SwarmRunStatus } from "@/types/agent";
 
+const remarkPlugins = [remarkGfm];
 const rehypePlugins = [rehypeHighlight];
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
@@ -619,7 +621,7 @@ export function Berkshire() {
           </div>
           {finalReport ? (
             <div className="prose prose-sm max-w-none dark:prose-invert">
-              <ReactMarkdown rehypePlugins={rehypePlugins}>{finalReport}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins}>{finalReport}</ReactMarkdown>
             </div>
           ) : (
             <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">

@@ -73,11 +73,11 @@ describe("Reports page", () => {
     expect(screen.queryByText("chat-only")).not.toBeInTheDocument();
     expect(screen.queryByText("non-berkshire-swarm")).not.toBeInTheDocument();
     const reportRunLinks = screen.getAllByRole("link", { name: /(?:-report|berkshire-industry)$/ });
-    expect(reportRunLinks[0]).toHaveAttribute("href", "/berkshire?run=berkshire-industry");
+    expect(reportRunLinks[0]).toHaveAttribute("href", "/berkshire/reports/berkshire-industry");
     expect(reportRunLinks[1]).toHaveAttribute("href", "/runs/new-report");
     expect(reportRunLinks[2]).toHaveAttribute("href", "/runs/old-report");
     const fullReportLinks = screen.getAllByRole("link", { name: "完整报告" });
-    expect(fullReportLinks[0]).toHaveAttribute("href", "/berkshire?run=berkshire-industry");
+    expect(fullReportLinks[0]).toHaveAttribute("href", "/berkshire/reports/berkshire-industry");
     expect(fullReportLinks[1]).toHaveAttribute("href", "/runs/new-report");
     expect(fullReportLinks[2]).toHaveAttribute("href", "/runs/old-report");
   });

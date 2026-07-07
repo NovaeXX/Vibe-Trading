@@ -378,7 +378,7 @@ function toBerkshireReportItem(run: SwarmRunSummary): ReportListItem {
 }
 
 function reportHref(run: ReportListItem): string {
-  return run.kind === "berkshire" ? `/berkshire?run=${encodeURIComponent(run.id)}` : `/runs/${run.id}`;
+  return run.kind === "berkshire" ? `/berkshire/reports/${encodeURIComponent(run.id)}` : `/runs/${run.id}`;
 }
 
 function compareRuns(left: ReportListItem, right: ReportListItem, mode: SortMode): number {
