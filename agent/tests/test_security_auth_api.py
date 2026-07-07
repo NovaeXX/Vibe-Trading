@@ -26,6 +26,7 @@ def clear_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every auth test from dev-mode auth."""
     monkeypatch.delenv("API_AUTH_KEY", raising=False)
     monkeypatch.delenv("VIBE_TRADING_TRUST_DOCKER_LOOPBACK", raising=False)
+    monkeypatch.delenv("VIBE_TRADING_TRUST_PROXY_HEADERS", raising=False)
     monkeypatch.delenv("VIBE_TRADING_ENABLE_SHELL_TOOLS", raising=False)
     monkeypatch.setattr(api_server, "_API_KEY", "")
 
@@ -94,6 +95,55 @@ def test_docker_network_peer_is_not_local_even_with_compose_trust_flag(
     )
 
     assert not api_server._is_local_client(request)
+
+
+def test_reverse_proxy_public_client_is_not_local_when_proxy_headers_trusted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"host": "36.151.146.124", "x-forwarded-for": "203.0.113.10"},
+    )
+    monkeypatch.setenv("VIBE_TRADING_TRUST_PROXY_HEADERS", "1")
+
+    assert not api_server._is_local_client(request)
+
+
+def test_reverse_proxy_missing_forwarded_ip_fails_closed_for_public_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"host": "36.151.146.124"},
+    )
+    monkeypatch.setenv("VIBE_TRADING_TRUST_PROXY_HEADERS", "1")
+
+    assert not api_server._is_local_client(request)
+
+
+def test_reverse_proxy_public_extra_loopback_host_still_requires_forwarded_ip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"host": "36.151.146.124"},
+    )
+    monkeypatch.setattr(api_server, "_EXTRA_LOOPBACK_HOSTS", {"36.151.146.124"})
+    monkeypatch.setenv("VIBE_TRADING_TRUST_PROXY_HEADERS", "1")
+
+    assert not api_server._is_local_client(request)
+
+
+def test_loopback_host_remains_local_when_proxy_header_trust_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"host": "127.0.0.1:8899"},
+    )
+    monkeypatch.setenv("VIBE_TRADING_TRUST_PROXY_HEADERS", "1")
+
+    assert api_server._is_local_client(request)
 
 
 def test_configured_api_key_required_for_sensitive_reads(

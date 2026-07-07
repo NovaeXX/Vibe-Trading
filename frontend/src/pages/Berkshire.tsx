@@ -152,6 +152,11 @@ function firstFeatureId(features: BerkshireFeature[]): string {
   return features[0]?.id || "investment-research";
 }
 
+function featureIdForPreset(features: BerkshireFeature[], presetName: string | undefined): string {
+  if (!presetName) return "";
+  return features.find((feature) => feature.preset_name === presetName)?.id || "";
+}
+
 function sortFeatures(features: BerkshireFeature[]): BerkshireFeature[] {
   return [...features].sort((a, b) => {
     const ai = FEATURE_ORDER.indexOf(a.id);
@@ -181,6 +186,7 @@ function terminalStatus(status: string | undefined): boolean {
 
 export function Berkshire() {
   const location = useLocation();
+  const queryRunId = useMemo(() => new URLSearchParams(location.search).get("run") || "", [location.search]);
   const [features, setFeatures] = useState<BerkshireFeature[]>([]);
   const [selectedId, setSelectedId] = useState(routeFeatureId(location.pathname));
   const [vars, setVars] = useState<Record<string, string>>({});
@@ -241,6 +247,11 @@ export function Berkshire() {
   }, [features, location.pathname]);
 
   useEffect(() => {
+    const fromPreset = featureIdForPreset(features, runDetail?.preset_name);
+    if (fromPreset) setSelectedId(fromPreset);
+  }, [features, runDetail?.preset_name]);
+
+  useEffect(() => {
     if (!selected) return;
     setVars((current) => {
       const next: Record<string, string> = {};
@@ -266,6 +277,12 @@ export function Berkshire() {
       if (mode === "manual") setRefreshingRun(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!queryRunId || queryRunId === activeRunId) return;
+    setActiveRunId(queryRunId);
+    void refreshRun(queryRunId, "poll");
+  }, [activeRunId, queryRunId, refreshRun]);
 
   useEffect(() => {
     if (!activeRunId || terminalStatus(status)) return;

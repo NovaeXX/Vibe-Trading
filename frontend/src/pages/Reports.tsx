@@ -12,17 +12,46 @@ import {
   Search,
   XCircle,
 } from "lucide-react";
-import { api, type RunListItem } from "@/lib/api";
+import { api, type RunListItem, type SwarmRunSummary } from "@/lib/api";
 import { formatMetricVal } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 const REPORT_SCAN_LIMIT = 100;
 
 type SortMode = "created_desc" | "created_asc" | "return_desc" | "sharpe_desc";
+type ReportKind = "backtest" | "berkshire";
+
+type ReportListItem = {
+  id: string;
+  kind: ReportKind;
+  status: string;
+  created_at: string;
+  title: string;
+  prompt?: string;
+  codes?: string[];
+  start_date?: string;
+  end_date?: string;
+  total_return?: number;
+  sharpe?: number;
+  preset_name?: string;
+  task_count?: number;
+  completed_count?: number;
+};
+
+const BERKSHIRE_PRESET_LABELS: Record<string, string> = {
+  berkshire_investment_research: "投资研究",
+  berkshire_investment_team: "投研团队",
+  berkshire_earnings_review: "财报复盘",
+  berkshire_industry_research: "行业研究",
+  berkshire_industry_funnel: "行业漏斗",
+  berkshire_portfolio_review: "组合复盘",
+  berkshire_thesis_tracker: "投资假设跟踪",
+  berkshire_news_pulse: "新闻脉冲",
+};
 
 export function Reports() {
   const { t } = useTranslation();
-  const [runs, setRuns] = useState<RunListItem[]>([]);
+  const [runs, setRuns] = useState<ReportListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
@@ -37,8 +66,17 @@ export function Reports() {
     else setRefreshing(true);
     setError(null);
     try {
-      const list = await api.listRuns(REPORT_SCAN_LIMIT);
-      setRuns(Array.isArray(list) ? list.filter(isBacktestReportRun) : []);
+      const [backtestList, swarmList] = await Promise.all([
+        api.listRuns(REPORT_SCAN_LIMIT),
+        api.listSwarmRuns(),
+      ]);
+      const backtestReports = Array.isArray(backtestList)
+        ? backtestList.filter(isBacktestReportRun).map(toBacktestReportItem)
+        : [];
+      const berkshireReports = Array.isArray(swarmList)
+        ? swarmList.filter(isBerkshireReportRun).map(toBerkshireReportItem)
+        : [];
+      setRuns([...backtestReports, ...berkshireReports]);
     } catch (err) {
       setRuns([]);
       setError(err instanceof Error ? err.message : t("reports.loadError"));
@@ -69,9 +107,12 @@ export function Reports() {
         if (Number.isFinite(created) && (created < startMs || created > endMs)) return false;
         if (!needle) return true;
         const haystack = [
-          run.run_id,
+          run.id,
+          run.kind,
           run.status,
+          run.title,
           run.prompt,
+          run.preset_name,
           ...(run.codes || []),
           run.start_date,
           run.end_date,
@@ -189,7 +230,7 @@ export function Reports() {
         {!loading && !error && filtered.length > 0 ? (
           <section className="grid gap-3">
             {filtered.map((run) => (
-              <ReportRow key={run.run_id} run={run} />
+              <ReportRow key={`${run.kind}:${run.id}`} run={run} />
             ))}
           </section>
         ) : null}
@@ -198,26 +239,35 @@ export function Reports() {
   );
 }
 
-function ReportRow({ run }: { run: RunListItem }) {
+function ReportRow({ run }: { run: ReportListItem }) {
   const { t } = useTranslation();
+  const detailHref = reportHref(run);
   return (
     <article className="rounded-md border p-4 transition hover:border-primary/40 hover:bg-muted/30">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={run.status} />
-            <Link to={`/runs/${run.run_id}`} className="truncate font-mono text-sm font-medium hover:text-primary">
-              {run.run_id}
+            <span className="rounded border px-2 py-0.5 text-xs text-muted-foreground">
+              {run.kind === "berkshire" ? "投研向导" : "回测"}
+            </span>
+            <Link to={detailHref} className="truncate font-mono text-sm font-medium hover:text-primary">
+              {run.id}
             </Link>
             <span className="text-xs text-muted-foreground">{formatRunDate(run.created_at)}</span>
           </div>
-          <p className="line-clamp-2 text-sm text-muted-foreground">{run.prompt || t("reports.noPrompt")}</p>
+          <p className="line-clamp-2 text-sm text-muted-foreground">{run.prompt || run.title || t("reports.noPrompt")}</p>
           <div className="flex flex-wrap gap-1.5">
             {(run.codes || []).slice(0, 6).map((code) => (
               <span key={code} className="rounded border px-2 py-0.5 font-mono text-xs text-muted-foreground">
                 {code}
               </span>
             ))}
+            {run.preset_name ? (
+              <span className="rounded border px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                {run.preset_name}
+              </span>
+            ) : null}
             {run.start_date || run.end_date ? (
               <span className="rounded border px-2 py-0.5 text-xs text-muted-foreground">
                 {run.start_date || "?"} {t("reports.to")} {run.end_date || "?"}
@@ -228,23 +278,34 @@ function ReportRow({ run }: { run: RunListItem }) {
 
         <div className="flex flex-col gap-3 lg:items-end">
           <div className="grid grid-cols-2 gap-2 text-right sm:flex sm:flex-wrap sm:justify-end">
-            <MetricPill label={t("reports.return")} value={formatOptionalMetric("total_return", run.total_return)} />
-            <MetricPill label={t("reports.sharpe")} value={formatOptionalMetric("sharpe", run.sharpe)} />
+            {run.kind === "berkshire" ? (
+              <>
+                <MetricPill label="任务" value={formatTaskProgress(run)} />
+                <MetricPill label="类型" value="投研" />
+              </>
+            ) : (
+              <>
+                <MetricPill label={t("reports.return")} value={formatOptionalMetric("total_return", run.total_return)} />
+                <MetricPill label={t("reports.sharpe")} value={formatOptionalMetric("sharpe", run.sharpe)} />
+              </>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 lg:justify-end">
             <Link
-              to={`/runs/${run.run_id}`}
+              to={detailHref}
               className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:opacity-90"
             >
               {t("reports.fullReport")} <ArrowRight className="h-3.5 w-3.5" />
             </Link>
-            <Link
-              to="/compare"
-              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
-            >
-              <GitCompare className="h-3.5 w-3.5" />
-              {t("reports.compare")}
-            </Link>
+            {run.kind === "backtest" ? (
+              <Link
+                to="/compare"
+                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
+              >
+                <GitCompare className="h-3.5 w-3.5" />
+                {t("reports.compare")}
+              </Link>
+            ) : null}
           </div>
         </div>
       </div>
@@ -281,7 +342,46 @@ function isBacktestReportRun(run: RunListItem): boolean {
   return Number.isFinite(run.total_return) || Number.isFinite(run.sharpe);
 }
 
-function compareRuns(left: RunListItem, right: RunListItem, mode: SortMode): number {
+function isBerkshireReportRun(run: SwarmRunSummary): boolean {
+  return run.preset_name.startsWith("berkshire_");
+}
+
+function toBacktestReportItem(run: RunListItem): ReportListItem {
+  return {
+    id: run.run_id,
+    kind: "backtest",
+    status: run.status,
+    created_at: run.created_at,
+    title: run.prompt || run.run_id,
+    prompt: run.prompt,
+    codes: run.codes,
+    start_date: run.start_date,
+    end_date: run.end_date,
+    total_return: run.total_return,
+    sharpe: run.sharpe,
+  };
+}
+
+function toBerkshireReportItem(run: SwarmRunSummary): ReportListItem {
+  const label = BERKSHIRE_PRESET_LABELS[run.preset_name] || run.preset_name;
+  return {
+    id: run.id,
+    kind: "berkshire",
+    status: run.status,
+    created_at: run.created_at,
+    title: `${label}报告`,
+    prompt: `${label}报告`,
+    preset_name: run.preset_name,
+    task_count: run.task_count,
+    completed_count: run.completed_count,
+  };
+}
+
+function reportHref(run: ReportListItem): string {
+  return run.kind === "berkshire" ? `/berkshire?run=${encodeURIComponent(run.id)}` : `/runs/${run.id}`;
+}
+
+function compareRuns(left: ReportListItem, right: ReportListItem, mode: SortMode): number {
   if (mode === "created_asc") return dateMs(left.created_at) - dateMs(right.created_at);
   if (mode === "return_desc") return metric(right.total_return) - metric(left.total_return);
   if (mode === "sharpe_desc") return metric(right.sharpe) - metric(left.sharpe);
@@ -294,6 +394,11 @@ function metric(value: number | undefined): number {
 
 function formatOptionalMetric(key: string, value: number | undefined): string {
   return Number.isFinite(value) ? formatMetricVal(key, value as number) : "-";
+}
+
+function formatTaskProgress(run: ReportListItem): string {
+  if (typeof run.completed_count !== "number" || typeof run.task_count !== "number") return "-";
+  return `${run.completed_count}/${run.task_count}`;
 }
 
 function dateMs(value: string): number {

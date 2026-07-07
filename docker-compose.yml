@@ -12,6 +12,7 @@ services:
       - agent/.env
     environment:
       - VIBE_TRADING_TRUST_DOCKER_LOOPBACK=1
+      - VIBE_TRADING_TRUST_PROXY_HEADERS=1
       - OPENAI_CODEX_PROXY=${OPENAI_CODEX_PROXY:-}
       # Ollama runs on the host; from inside the container "localhost" is the
       # container itself, so default to reaching the host via host.docker.internal.

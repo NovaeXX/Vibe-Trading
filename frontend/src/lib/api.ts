@@ -250,6 +250,7 @@ export interface SwarmRunSummary {
   preset_name: string;
   status: string;
   created_at: string;
+  completed_at?: string | null;
   task_count: number;
   completed_count: number;
 }
@@ -291,6 +292,7 @@ export interface BerkshireRunResponse {
   status: string;
   preset_name: string;
   feature_id: string;
+  session_id?: string | null;
 }
 
 export interface LLMProviderOption {

@@ -574,6 +574,11 @@ def _is_allowed_loopback_host(host: str) -> bool:
     return normalized in _DEFAULT_LOOPBACK_HOSTS or normalized in _EXTRA_LOOPBACK_HOSTS
 
 
+def _is_default_loopback_host(host: str) -> bool:
+    """Return whether ``host`` is one of the built-in loopback hostnames."""
+    return _host_without_port(host) in _DEFAULT_LOOPBACK_HOSTS
+
+
 def _is_loopback_bind_host(host: str) -> bool:
     """Return whether ``host`` resolves to a loopback interface."""
     try:
@@ -686,6 +691,7 @@ _security = HTTPBearer(auto_error=False)
 _API_KEY = os.getenv("API_AUTH_KEY")
 _SHELL_TOOLS_ENV = "VIBE_TRADING_ENABLE_SHELL_TOOLS"
 _DOCKER_LOOPBACK_ENV = "VIBE_TRADING_TRUST_DOCKER_LOOPBACK"
+_TRUST_PROXY_HEADERS_ENV = "VIBE_TRADING_TRUST_PROXY_HEADERS"
 
 
 def _configured_api_key() -> str:
@@ -877,7 +883,7 @@ def _validate_api_auth(
 
 def _is_local_client(request: Request) -> bool:
     """Return whether the request originates from a loopback client."""
-    host = request.client.host if request.client else ""
+    host = _effective_client_host(request)
     if host in {"localhost", "testclient"}:
         return True
     try:
@@ -887,6 +893,58 @@ def _is_local_client(request: Request) -> bool:
     if ip.is_loopback:
         return True
     return _trusted_docker_loopback_ip(ip)
+
+
+def _effective_client_host(request: Request) -> str:
+    """Return the auth-relevant client host, honoring trusted reverse proxies."""
+    direct_host = request.client.host if request.client else ""
+    if not _env_flag_enabled(_TRUST_PROXY_HEADERS_ENV):
+        return direct_host
+
+    if not _is_trusted_proxy_peer(direct_host):
+        return direct_host
+
+    forwarded = _forwarded_client_host(request)
+    if forwarded:
+        return forwarded
+
+    # A loopback peer with a public Host header is almost certainly a reverse
+    # proxy. Without a forwarded client header, fail closed by treating it as
+    # non-local so protected API routes still require explicit auth.
+    if not _is_default_loopback_host(_request_header(request, "host")):
+        return ""
+    return direct_host
+
+
+def _request_header(request: Request, name: str) -> str:
+    headers = getattr(request, "headers", {}) or {}
+    getter = getattr(headers, "get", None)
+    if callable(getter):
+        return str(getter(name, "") or "")
+    return ""
+
+
+def _forwarded_client_host(request: Request) -> str:
+    raw = _request_header(request, "x-forwarded-for") or _request_header(request, "x-real-ip")
+    candidate = raw.split(",", 1)[0].strip()
+    if not candidate:
+        return ""
+    host = _host_without_port(candidate)
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return "localhost" if host == "localhost" else ""
+    return host
+
+
+def _is_trusted_proxy_peer(host: str) -> bool:
+    if host in {"localhost", "testclient"}:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or _trusted_docker_loopback_ip(ip)
 
 
 def _env_flag_enabled(name: str) -> bool:
@@ -2461,6 +2519,93 @@ def _validate_user_supplied_api_key(api_key: str) -> None:
         raise HTTPException(status_code=400, detail="模型 API Key 格式不完整，请检查后重新填写")
 
 
+def _berkshire_feature_title(feature: Dict[str, Any]) -> str:
+    return str(feature.get("title") or feature.get("id") or "投研报告").strip()
+
+
+def _berkshire_variable_label(feature: Dict[str, Any], name: str) -> str:
+    for variable in feature.get("variables", []):
+        if str(variable.get("name", "")) == name:
+            return str(variable.get("label") or name)
+    return name
+
+
+def _berkshire_primary_input(feature: Dict[str, Any], user_vars: Dict[str, str]) -> str:
+    for variable in feature.get("variables", []):
+        value = user_vars.get(str(variable.get("name", "")), "").strip()
+        if value:
+            return value[:32]
+    for value in user_vars.values():
+        if value.strip():
+            return value.strip()[:32]
+    return ""
+
+
+def _format_berkshire_user_message(feature: Dict[str, Any], user_vars: Dict[str, str]) -> str:
+    lines = []
+    for name, value in user_vars.items():
+        if value.strip():
+            lines.append(f"- {_berkshire_variable_label(feature, name)}：{value.strip()}")
+    body = "\n".join(lines) if lines else "- 未记录输入"
+    return f"投研报告向导：{_berkshire_feature_title(feature)}\n\n输入：\n{body}"
+
+
+def _create_berkshire_session_record(feature: Dict[str, Any], user_vars: Dict[str, str], run: Any) -> Optional[str]:
+    """Create a lightweight chat-session record for a Berkshire run."""
+    svc = _get_session_service()
+    if not svc:
+        return None
+
+    from src.session.models import Message
+
+    title = _berkshire_feature_title(feature)
+    primary = _berkshire_primary_input(feature, user_vars)
+    session = svc.create_session(
+        title=f"{title} · {primary}" if primary else title,
+        config={
+            "source": "berkshire",
+            "berkshire_run_id": run.id,
+            "preset_name": run.preset_name,
+        },
+    )
+    user_message = Message(
+        session_id=session.session_id,
+        role="user",
+        content=_format_berkshire_user_message(feature, user_vars),
+        metadata={
+            "source": "berkshire",
+            "berkshire_run_id": run.id,
+            "feature_id": feature.get("id"),
+            "preset_name": run.preset_name,
+        },
+    )
+    assistant_message = Message(
+        session_id=session.session_id,
+        role="assistant",
+        content=(
+            "已创建投研报告任务。\n\n"
+            f"- 报告入口：/berkshire?run={run.id}\n"
+            f"- Run ID：{run.id}\n"
+            f"- 当前状态：{run.status.value}\n\n"
+            "任务完成后，可在报告库或投研报告向导中打开完整报告。"
+        ),
+        metadata={
+            "source": "berkshire",
+            "berkshire_run_id": run.id,
+            "feature_id": feature.get("id"),
+            "preset_name": run.preset_name,
+            "status": run.status.value,
+        },
+    )
+    svc.store.append_message(user_message)
+    svc.store.append_message(assistant_message)
+    svc._search_index.index_message(session.session_id, user_message.role, user_message.content)
+    svc._search_index.index_message(session.session_id, assistant_message.role, assistant_message.content)
+    session.updated_at = datetime.now().isoformat()
+    svc.store.update_session(session)
+    return session.session_id
+
+
 def _build_user_llm_runtime_config(config: UserLLMRunConfig) -> Dict[str, Any]:
     provider_name = config.provider.strip().lower()
     provider = LLM_PROVIDER_BY_NAME.get(provider_name)
@@ -2545,11 +2690,17 @@ async def create_berkshire_run(payload: BerkshireRunRequest, http_request: Reque
             include_shell_tools=_shell_tools_enabled_for_request(http_request),
             llm_runtime_config=llm_runtime_config,
         )
+        session_id = None
+        try:
+            session_id = _create_berkshire_session_record(feature, user_vars, run)
+        except Exception as exc:
+            logger.warning("Failed to create Berkshire session record for run %s: %s", run.id, exc)
         return {
             "id": run.id,
             "status": run.status.value,
             "preset_name": run.preset_name,
             "feature_id": payload.feature_id,
+            "session_id": session_id,
         }
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))

@@ -25,23 +25,27 @@ function writeHistory(history: FeatureHistory): void {
 }
 
 export function defaultBerkshireVariableValue(featureId: string, variableName: string): string {
+  const remembered = readHistory()[featureId]?.[variableName];
+  if (remembered) return remembered;
+
   if (featureId === "industry-research" && variableName === "market") {
     return "A股";
-  }
-  if (featureId === "industry-research" && variableName === "focus") {
-    return readHistory()[featureId]?.focus || "";
   }
   return "";
 }
 
 export function rememberBerkshireVariableValues(featureId: string, values: Record<string, string>): void {
-  if (featureId !== "industry-research") return;
-  const focus = values.focus?.trim();
-  if (!focus) return;
+  const nextValues = Object.fromEntries(
+    Object.entries(values)
+      .map(([key, value]) => [key, value.trim()] as const)
+      .filter(([, value]) => Boolean(value)),
+  );
+  if (Object.keys(nextValues).length === 0) return;
+
   const history = readHistory();
   history[featureId] = {
     ...(history[featureId] || {}),
-    focus,
+    ...nextValues,
   };
   writeHistory(history);
 }

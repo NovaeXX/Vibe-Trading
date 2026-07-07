@@ -4,6 +4,7 @@ import { Reports } from "../Reports";
 
 const apiMock = vi.hoisted(() => ({
   listRuns: vi.fn(),
+  listSwarmRuns: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -13,9 +14,11 @@ vi.mock("@/lib/api", () => ({
 describe("Reports page", () => {
   beforeEach(() => {
     apiMock.listRuns.mockReset();
+    apiMock.listSwarmRuns.mockReset();
+    apiMock.listSwarmRuns.mockResolvedValue([]);
   });
 
-  it("lists backtest reports newest first with Full Report links and skips non-report runs", async () => {
+  it("lists backtest and Berkshire reports newest first with detail links", async () => {
     apiMock.listRuns.mockResolvedValue([
       {
         run_id: "old-report",
@@ -43,18 +46,40 @@ describe("Reports page", () => {
         sharpe: 1.8,
       },
     ]);
+    apiMock.listSwarmRuns.mockResolvedValue([
+      {
+        id: "non-berkshire-swarm",
+        preset_name: "generic_research_team",
+        status: "completed",
+        created_at: "2026-06-05T00:00:00Z",
+        task_count: 2,
+        completed_count: 2,
+      },
+      {
+        id: "berkshire-industry",
+        preset_name: "berkshire_industry_research",
+        status: "completed",
+        created_at: "2026-06-06T00:00:00Z",
+        task_count: 3,
+        completed_count: 3,
+      },
+    ]);
 
     render(<Reports />, { wrapper: MemoryRouter });
 
-    expect(await screen.findByText("Backtest Report Library")).toBeInTheDocument();
+    expect(await screen.findByText("回测报告库")).toBeInTheDocument();
     expect(apiMock.listRuns).toHaveBeenCalledWith(100);
+    expect(apiMock.listSwarmRuns).toHaveBeenCalled();
     expect(screen.queryByText("chat-only")).not.toBeInTheDocument();
-    const reportRunLinks = screen.getAllByRole("link", { name: /-report$/ });
-    expect(reportRunLinks[0]).toHaveAttribute("href", "/runs/new-report");
-    expect(reportRunLinks[1]).toHaveAttribute("href", "/runs/old-report");
-    const fullReportLinks = screen.getAllByRole("link", { name: "Full Report" });
-    expect(fullReportLinks[0]).toHaveAttribute("href", "/runs/new-report");
-    expect(fullReportLinks[1]).toHaveAttribute("href", "/runs/old-report");
+    expect(screen.queryByText("non-berkshire-swarm")).not.toBeInTheDocument();
+    const reportRunLinks = screen.getAllByRole("link", { name: /(?:-report|berkshire-industry)$/ });
+    expect(reportRunLinks[0]).toHaveAttribute("href", "/berkshire?run=berkshire-industry");
+    expect(reportRunLinks[1]).toHaveAttribute("href", "/runs/new-report");
+    expect(reportRunLinks[2]).toHaveAttribute("href", "/runs/old-report");
+    const fullReportLinks = screen.getAllByRole("link", { name: "完整报告" });
+    expect(fullReportLinks[0]).toHaveAttribute("href", "/berkshire?run=berkshire-industry");
+    expect(fullReportLinks[1]).toHaveAttribute("href", "/runs/new-report");
+    expect(fullReportLinks[2]).toHaveAttribute("href", "/runs/old-report");
   });
 
   it("filters reports by search text", async () => {
@@ -80,7 +105,7 @@ describe("Reports page", () => {
     render(<Reports />, { wrapper: MemoryRouter });
     await screen.findByText("aapl-report");
 
-    fireEvent.change(screen.getByPlaceholderText("Search run id, prompt, symbol, status..."), {
+    fireEvent.change(screen.getByPlaceholderText("搜索运行 ID、提示词、标的、状态..."), {
       target: { value: "MSFT" },
     });
 
