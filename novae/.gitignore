@@ -1,0 +1,21 @@
+# Python
+backend/.venv/
+backend/.pytest_cache/
+backend/**/__pycache__/
+backend/**/*.py[cod]
+backend/.coverage
+backend/src/*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Runtime data and local secrets
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+*.env.local
+!.env.example
