@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from novae_api import __version__
@@ -21,6 +22,15 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/novae/v1"
     api_host: str = "127.0.0.1"
     api_port: int = 8770
+    database_path: Path = BACKEND_ROOT.parent / "data" / "novae.db"
+
+    @field_validator("database_path", mode="before")
+    @classmethod
+    def resolve_database_path(cls, value: str | Path) -> Path:
+        path = Path(value)
+        if path.is_absolute():
+            return path
+        return (BACKEND_ROOT / path).resolve()
 
 
 @lru_cache
