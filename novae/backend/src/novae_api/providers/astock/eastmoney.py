@@ -3,11 +3,16 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import httpx
 
-from novae_api.models.market import Quote
+from novae_api.models.market import (
+    BoardKind,
+    BoardSnapshot,
+    MarketSentiment,
+    Quote,
+)
 from novae_api.providers.astock.symbols import AStockSymbol
 from novae_api.providers.base import (
     MalformedProviderResponse,
@@ -19,6 +24,9 @@ from novae_api.providers.base import (
 )
 
 EASTMONEY_QUOTE_URL = "https://push2.eastmoney.com/api/qt/stock/get"
+EASTMONEY_BOARD_URL = "https://push2.eastmoney.com/api/qt/clist/get"
+EASTMONEY_LIMIT_POOL_BASE_URL = "https://push2ex.eastmoney.com"
+LIMIT_POOL_TOKEN = "7eea3edcaed734bea9cbfc24409ed989"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
@@ -291,4 +299,131 @@ class EastmoneyQuoteProvider:
             as_of=max(timestamps) if timestamps else datetime.now(timezone.utc),
             data=quotes,
             warnings=tuple(warnings),
+        )
+
+
+def _integer(value) -> int | None:
+    number = _number(value)
+    return int(number) if number is not None else None
+
+
+class EastmoneyMarketProvider:
+    name = "eastmoney"
+
+    def __init__(self, *, client: EastmoneyClient | None = None) -> None:
+        self._client = client or EastmoneyClient()
+        self._owns_client = client is None
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def fetch_boards(
+        self,
+        kind: BoardKind,
+        *,
+        limit: int = 12,
+    ) -> ProviderResult[list[BoardSnapshot]]:
+        if not 1 <= limit <= 100:
+            raise ValueError("board limit must be between 1 and 100")
+        board_type = "2" if kind is BoardKind.INDUSTRY else "3"
+        payload = self._client.get_json(
+            EASTMONEY_BOARD_URL,
+            params={
+                "pn": "1",
+                "pz": "100",
+                "po": "1",
+                "np": "1",
+                "fltt": "2",
+                "invt": "2",
+                "fid": "f3",
+                "fs": f"m:90+t:{board_type}+f:!50",
+                "fields": "f3,f12,f14,f104,f105,f136,f140",
+            },
+        )
+        data = payload.get("data")
+        raw_rows = data.get("diff") if isinstance(data, dict) else None
+        if not isinstance(raw_rows, list) or not raw_rows:
+            raise SourceUnavailable(f"eastmoney returned no {kind.value} boards")
+
+        rows: list[BoardSnapshot] = []
+        for raw in raw_rows:
+            if not isinstance(raw, dict):
+                continue
+            code = str(raw.get("f12") or "").strip()
+            name = str(raw.get("f14") or "").strip()
+            if not code or not name:
+                continue
+            rows.append(
+                BoardSnapshot(
+                    rank=len(rows) + 1,
+                    kind=kind,
+                    code=code,
+                    name=name,
+                    pct=_number(raw.get("f3")),
+                    up_count=_integer(raw.get("f104")),
+                    down_count=_integer(raw.get("f105")),
+                    leader=str(raw.get("f140") or "").strip() or None,
+                    leader_pct=_number(raw.get("f136")),
+                )
+            )
+            if len(rows) >= limit:
+                break
+        if not rows:
+            raise SourceUnavailable(f"eastmoney returned malformed {kind.value} boards")
+        return ProviderResult(
+            source=self.name,
+            as_of=datetime.now(timezone.utc),
+            data=rows,
+        )
+
+    def _fetch_limit_pool(self, endpoint: str, sort: str, trade_date: date) -> list[dict]:
+        payload = self._client.get_json(
+            f"{EASTMONEY_LIMIT_POOL_BASE_URL}/{endpoint}",
+            params={
+                "ut": LIMIT_POOL_TOKEN,
+                "dpt": "wz.ztzt",
+                "Pageindex": "0",
+                "pagesize": "10000",
+                "sort": sort,
+                "date": trade_date.strftime("%Y%m%d"),
+            },
+        )
+        data = payload.get("data")
+        if data is None:
+            raise SourceUnavailable(f"eastmoney limit pool {endpoint} has no data")
+        pool = data.get("pool") if isinstance(data, dict) else None
+        if not isinstance(pool, list):
+            raise MalformedProviderResponse(
+                f"eastmoney limit pool {endpoint} has invalid shape"
+            )
+        return [row for row in pool if isinstance(row, dict)]
+
+    def fetch_sentiment(
+        self,
+        trade_date: date,
+    ) -> ProviderResult[MarketSentiment]:
+        limit_up = self._fetch_limit_pool("getTopicZTPool", "fbt:asc", trade_date)
+        broken = self._fetch_limit_pool("getTopicZBPool", "fbt:asc", trade_date)
+        limit_down = self._fetch_limit_pool("getTopicDTPool", "fund:asc", trade_date)
+
+        ladder: dict[int, int] = {}
+        for row in limit_up:
+            streak = _integer(row.get("lbc"))
+            if streak is None or streak < 1:
+                continue
+            ladder[streak] = ladder.get(streak, 0) + 1
+        attempts = len(limit_up) + len(broken)
+        return ProviderResult(
+            source=self.name,
+            as_of=datetime.now(timezone.utc),
+            data=MarketSentiment(
+                trade_date=trade_date,
+                limit_up_count=len(limit_up),
+                broken_limit_count=len(broken),
+                limit_down_count=len(limit_down),
+                break_rate=(round(len(broken) / attempts * 100, 1) if attempts else None),
+                max_streak=max(ladder) if ladder else None,
+                streak_ladder=dict(sorted(ladder.items())),
+            ),
         )

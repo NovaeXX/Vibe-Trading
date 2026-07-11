@@ -9,8 +9,12 @@ import {
   Settings,
   Star,
   Telescope,
+  X,
   type LucideProps,
 } from "lucide-react";
+
+import { MarketOverview, type RadarBoardFilter } from "../pages/MarketOverview";
+import type { MarketOverviewLoader } from "../lib/api";
 
 type WorkspaceId = "overview" | "radar" | "potential" | "watchlist" | "daily";
 
@@ -28,9 +32,44 @@ const navigation: NavigationItem[] = [
   { id: "daily", label: "每日日报", icon: Newspaper },
 ];
 
-export function App() {
+const RADAR_FILTER_KEY = "novae:radar-board-filter";
+
+function loadRadarFilter(): RadarBoardFilter | null {
+  try {
+    const value = window.sessionStorage.getItem(RADAR_FILTER_KEY);
+    return value ? (JSON.parse(value) as RadarBoardFilter) : null;
+  } catch {
+    return null;
+  }
+}
+
+interface AppProps {
+  marketOverviewLoader?: MarketOverviewLoader;
+}
+
+export function App({ marketOverviewLoader }: AppProps) {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>("overview");
+  const [radarFilter, setRadarFilter] = useState<RadarBoardFilter | null>(loadRadarFilter);
   const activeItem = navigation.find((item) => item.id === activeWorkspace) ?? navigation[0];
+
+  const openRadar = (filter: RadarBoardFilter) => {
+    setRadarFilter(filter);
+    try {
+      window.sessionStorage.setItem(RADAR_FILTER_KEY, JSON.stringify(filter));
+    } catch {
+      // Session persistence is optional; in-memory navigation still works.
+    }
+    setActiveWorkspace("radar");
+  };
+
+  const clearRadarFilter = () => {
+    setRadarFilter(null);
+    try {
+      window.sessionStorage.removeItem(RADAR_FILTER_KEY);
+    } catch {
+      // Session persistence is optional.
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -73,53 +112,83 @@ export function App() {
       </aside>
 
       <div className="workspace">
-        <header className="topbar">
-          <section className="market-status" aria-label="市场状态">
-            <div className="market-identity">
-              <span className="market-badge">A股</span>
-              <span className="connection-state">
-                <Database aria-hidden="true" size={15} />
-                数据待连接
-              </span>
-            </div>
-            <dl className="status-metadata">
-              <div>
-                <dt>市场阶段</dt>
-                <dd>待判断</dd>
+        {activeWorkspace === "overview" ? (
+          <MarketOverview loadOverview={marketOverviewLoader} onOpenRadar={openRadar} />
+        ) : (
+          <>
+            <header className="topbar">
+              <section className="market-status" aria-label="市场状态">
+                <div className="market-identity">
+                  <span className="market-badge">A股</span>
+                  <span className="connection-state">
+                    <Database aria-hidden="true" size={15} />
+                    数据待连接
+                  </span>
+                </div>
+                <dl className="status-metadata">
+                  <div>
+                    <dt>市场阶段</dt>
+                    <dd>待判断</dd>
+                  </div>
+                  <div>
+                    <dt>数据时间</dt>
+                    <dd>--</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <div className="topbar-actions">
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="刷新数据"
+                  title="刷新数据"
+                  disabled
+                >
+                  <RefreshCw aria-hidden="true" size={18} />
+                </button>
+                <button className="icon-button" type="button" aria-label="打开设置" title="打开设置">
+                  <Settings aria-hidden="true" size={18} />
+                </button>
               </div>
-              <div>
-                <dt>数据时间</dt>
-                <dd>--</dd>
-              </div>
-            </dl>
-          </section>
+            </header>
 
-          <div className="topbar-actions">
-            <button className="icon-button" type="button" aria-label="刷新数据" title="刷新数据" disabled>
-              <RefreshCw aria-hidden="true" size={18} />
-            </button>
-            <button className="icon-button" type="button" aria-label="打开设置" title="打开设置">
-              <Settings aria-hidden="true" size={18} />
-            </button>
-          </div>
-        </header>
+            <main className="workspace-content">
+              <header className="page-heading">
+                <p>当前位置</p>
+                <h1>{activeItem.label}</h1>
+              </header>
 
-        <main className="workspace-content">
-          <header className="page-heading">
-            <p>当前位置</p>
-            <h1>{activeItem.label}</h1>
-          </header>
+              {activeWorkspace === "radar" && radarFilter ? (
+                <div className="active-filter" aria-label="当前雷达筛选">
+                  <div>
+                    <span>当前板块</span>
+                    <strong>{radarFilter.name}</strong>
+                  </div>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label="清除板块筛选"
+                    title="清除板块筛选"
+                    onClick={clearRadarFilter}
+                  >
+                    <X aria-hidden="true" size={17} />
+                  </button>
+                </div>
+              ) : null}
 
-          <section className="empty-workspace" aria-label={`${activeItem.label}数据状态`}>
-            <span className="empty-workspace-icon" aria-hidden="true">
-              <activeItem.icon size={24} strokeWidth={1.7} />
-            </span>
-            <div>
-              <h2>数据服务尚未启动</h2>
-              <p>连接建立后将在此显示最新的 A股市场数据。</p>
-            </div>
-          </section>
-        </main>
+              <section className="empty-workspace" aria-label={`${activeItem.label}数据状态`}>
+                <span className="empty-workspace-icon" aria-hidden="true">
+                  <activeItem.icon size={24} strokeWidth={1.7} />
+                </span>
+                <div>
+                  <h2>数据准备中</h2>
+                  <p>该工作区将在后续阶段接入真实数据。</p>
+                </div>
+              </section>
+            </main>
+          </>
+        )}
       </div>
     </div>
   );

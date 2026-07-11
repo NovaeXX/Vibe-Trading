@@ -1,8 +1,27 @@
-from datetime import datetime
+from datetime import date, datetime
+from enum import Enum
 
 from pydantic import Field, field_validator, model_validator
 
-from novae_api.models.common import ContractModel, require_timezone
+from novae_api.models.common import ContractModel, DataMeta, require_timezone
+
+
+class BoardKind(str, Enum):
+    INDUSTRY = "industry"
+    CONCEPT = "concept"
+
+
+class DataMode(str, Enum):
+    LIVE = "live"
+    PREVIOUS_CLOSE = "previous_close"
+    OFFICIAL_CLOSE = "official_close"
+
+
+class SectionState(str, Enum):
+    FRESH = "fresh"
+    CACHED = "cached"
+    STALE = "stale"
+    UNAVAILABLE = "unavailable"
 
 
 class Quote(ContractModel):
@@ -52,3 +71,35 @@ class KlineBar(ContractModel):
         if self.low > min(self.open, self.high, self.close):
             raise ValueError("low must cover open, high and close")
         return self
+
+
+class BoardSnapshot(ContractModel):
+    rank: int = Field(ge=1)
+    kind: BoardKind
+    code: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    pct: float | None = None
+    up_count: int | None = Field(default=None, ge=0)
+    down_count: int | None = Field(default=None, ge=0)
+    leader: str | None = None
+    leader_pct: float | None = None
+
+
+class MarketSentiment(ContractModel):
+    trade_date: date
+    limit_up_count: int | None = Field(default=None, ge=0)
+    broken_limit_count: int | None = Field(default=None, ge=0)
+    limit_down_count: int | None = Field(default=None, ge=0)
+    break_rate: float | None = Field(default=None, ge=0, le=100)
+    max_streak: int | None = Field(default=None, ge=1)
+    streak_ladder: dict[int, int] = Field(default_factory=dict)
+
+
+class MarketOverview(ContractModel):
+    meta: DataMeta
+    data_mode: DataMode
+    indices: list[Quote]
+    industries: list[BoardSnapshot]
+    concepts: list[BoardSnapshot]
+    sentiment: MarketSentiment | None
+    sections: dict[str, SectionState]

@@ -5,10 +5,11 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 
 const primaryEntries = ["市场总览", "实时雷达", "高倍潜力", "自选股", "每日日报"];
+const idleMarketLoader = () => new Promise<never>(() => undefined);
 
 describe("NOVAE application shell", () => {
   it("shows the brand, market status and five primary entries", () => {
-    render(<App />);
+    render(<App marketOverviewLoader={idleMarketLoader} />);
 
     expect(screen.getByRole("heading", { name: "NOVAE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "市场状态" })).toBeInTheDocument();
@@ -20,7 +21,7 @@ describe("NOVAE application shell", () => {
 
   it("switches the current workspace without changing the page shell", async () => {
     const user = userEvent.setup();
-    render(<App />);
+    render(<App marketOverviewLoader={idleMarketLoader} />);
 
     await user.click(screen.getByRole("button", { name: "实时雷达" }));
 

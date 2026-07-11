@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from novae_api.api.routes.health import router as health_router
+from novae_api.api.routes.market import router as market_router
 from novae_api.config import get_settings
 
 settings = get_settings()
@@ -12,3 +13,4 @@ app = FastAPI(
     openapi_url=f"{settings.api_prefix}/openapi.json",
 )
 app.include_router(health_router, prefix=settings.api_prefix)
+app.include_router(market_router, prefix=settings.api_prefix)

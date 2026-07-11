@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -94,5 +94,11 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             updated_at TEXT NOT NULL
         )
         """,
-    )
+    ),
+    2: (
+        """
+        ALTER TABLE cache_meta
+        ADD COLUMN payload_json TEXT
+        """,
+    ),
 }
