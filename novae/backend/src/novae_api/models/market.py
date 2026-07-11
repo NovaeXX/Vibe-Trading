@@ -7,12 +7,31 @@ from novae_api.models.common import ContractModel, require_timezone
 
 class Quote(ContractModel):
     code: str = Field(min_length=1, max_length=20)
+    exchange: str | None = Field(default=None, max_length=8)
     name: str = Field(min_length=1, max_length=80)
     price: float | None = Field(default=None, ge=0)
     pct: float | None = None
     volume: float | None = Field(default=None, ge=0)
     amount: float | None = Field(default=None, ge=0)
     turnover: float | None = Field(default=None, ge=0)
+    previous_close: float | None = Field(default=None, ge=0)
+    open: float | None = Field(default=None, ge=0)
+    high: float | None = Field(default=None, ge=0)
+    low: float | None = Field(default=None, ge=0)
+    pe_ttm: float | None = None
+    pe_static: float | None = None
+    pb: float | None = None
+    market_cap: float | None = Field(default=None, ge=0)
+    float_market_cap: float | None = Field(default=None, ge=0)
+    limit_up: float | None = Field(default=None, ge=0)
+    limit_down: float | None = Field(default=None, ge=0)
+    volume_ratio: float | None = Field(default=None, ge=0)
+    amplitude: float | None = Field(default=None, ge=0)
+    timestamp: datetime | None = None
+
+    _validate_timestamp = field_validator("timestamp")(
+        lambda value: require_timezone(value) if value is not None else value
+    )
 
 
 class KlineBar(ContractModel):

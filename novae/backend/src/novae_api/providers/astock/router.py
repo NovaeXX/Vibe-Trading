@@ -1,0 +1,108 @@
+from collections.abc import Sequence
+from datetime import datetime, timezone
+
+from novae_api.models.market import Quote
+from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
+from novae_api.providers.base import (
+    AllProvidersFailed,
+    ProviderError,
+    ProviderResult,
+    QuoteProvider,
+)
+
+
+class AStockRouter:
+    def __init__(
+        self,
+        *,
+        primary_quote_providers: Sequence[QuoteProvider],
+        eastmoney: QuoteProvider | None,
+    ) -> None:
+        self._primary_quote_providers = tuple(primary_quote_providers)
+        self._eastmoney = eastmoney
+
+    def fetch_quotes(
+        self,
+        raw_symbols: Sequence[str | AStockSymbol],
+    ) -> ProviderResult[dict[str, Quote]]:
+        symbols: dict[str, AStockSymbol] = {}
+        for raw in raw_symbols:
+            symbol = normalize_symbol(raw)
+            symbols.setdefault(symbol.qualified, symbol)
+        if not symbols:
+            return ProviderResult(
+                source="none",
+                as_of=datetime.now(timezone.utc),
+                data={},
+            )
+
+        unresolved = dict(symbols)
+        quotes: dict[str, Quote] = {}
+        warnings: list[str] = []
+        used_sources: list[str] = []
+        timestamps: list[datetime] = []
+
+        for provider in self._primary_quote_providers:
+            if not unresolved:
+                break
+            self._collect(
+                provider,
+                unresolved,
+                quotes,
+                warnings,
+                used_sources,
+                timestamps,
+            )
+
+        if unresolved and self._eastmoney is not None:
+            self._collect(
+                self._eastmoney,
+                unresolved,
+                quotes,
+                warnings,
+                used_sources,
+                timestamps,
+            )
+
+        if not quotes:
+            detail = "; ".join(warnings) or "no provider returned data"
+            raise AllProvidersFailed(detail)
+        if unresolved:
+            warnings.append(f"unresolved quotes: {', '.join(sorted(unresolved))}")
+        return ProviderResult(
+            source="+".join(used_sources),
+            as_of=max(timestamps) if timestamps else datetime.now(timezone.utc),
+            data=quotes,
+            warnings=tuple(warnings),
+        )
+
+    @staticmethod
+    def _collect(
+        provider: QuoteProvider,
+        unresolved: dict[str, AStockSymbol],
+        quotes: dict[str, Quote],
+        warnings: list[str],
+        used_sources: list[str],
+        timestamps: list[datetime],
+    ) -> None:
+        try:
+            result = provider.fetch_quotes(list(unresolved.values()))
+        except ProviderError as error:
+            warnings.append(f"{provider.name}: {error}")
+            return
+        except Exception as error:
+            warnings.append(f"{provider.name}: unexpected failure: {error}")
+            return
+
+        accepted = False
+        for key, quote in result.data.items():
+            if key not in unresolved:
+                continue
+            quotes[key] = quote
+            unresolved.pop(key)
+            accepted = True
+        warnings.extend(result.warnings)
+        if accepted:
+            if result.source not in used_sources:
+                used_sources.append(result.source)
+            timestamps.append(result.as_of)

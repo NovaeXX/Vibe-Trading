@@ -1,0 +1,74 @@
+from datetime import date
+
+import httpx
+
+from novae_api.providers.astock.cninfo import CninfoProvider
+from novae_api.providers.astock.symbols import normalize_symbol
+from novae_api.providers.astock.ths import ThsProvider
+
+
+def test_ths_hot_reason_is_normalized() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "zx.10jqka.com.cn"
+        return httpx.Response(
+            200,
+            json={
+                "errocode": 0,
+                "data": [
+                    {
+                        "code": "300750",
+                        "name": "宁德时代",
+                        "reason": "固态电池+储能",
+                        "close": "268.50",
+                        "zhangfu": "3.20",
+                        "huanshou": "1.50",
+                        "chengjiaoe": "4500000000",
+                        "ddejingliang": "2.3",
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = ThsProvider(client=client).fetch_hot_reasons(date(2026, 7, 10))
+
+    assert result.source == "ths"
+    assert result.data[0].code == "300750"
+    assert result.data[0].reason == "固态电池+储能"
+    assert result.data[0].pct == 3.2
+
+
+def test_cninfo_uses_dynamic_org_id_and_returns_timezone() -> None:
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={"stockList": [{"code": "600519", "orgId": "gssh0600519"}]},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "announcements": [
+                    {
+                        "announcementId": "12345",
+                        "announcementTitle": "2026年半年度业绩预告",
+                        "announcementTypeName": "业绩预告",
+                        "announcementTime": 1783699200000,
+                    }
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = CninfoProvider(client=client).fetch_announcements(
+            normalize_symbol("600519"), page_size=3
+        )
+
+    assert len(requests) == 2
+    assert b"gssh0600519" in requests[1].content
+    assert result.source == "cninfo"
+    assert result.data[0].title == "2026年半年度业绩预告"
+    assert result.data[0].published_at.tzinfo is not None

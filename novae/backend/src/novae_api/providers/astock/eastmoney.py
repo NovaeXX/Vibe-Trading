@@ -1,0 +1,294 @@
+import random
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+import httpx
+
+from novae_api.models.market import Quote
+from novae_api.providers.astock.symbols import AStockSymbol
+from novae_api.providers.base import (
+    MalformedProviderResponse,
+    ProviderCircuitOpen,
+    ProviderResult,
+    SourceRateLimited,
+    SourceTimeout,
+    SourceUnavailable,
+)
+
+EASTMONEY_QUOTE_URL = "https://push2.eastmoney.com/api/qt/stock/get"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
+)
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+class EastmoneyThrottle:
+    def __init__(
+        self,
+        *,
+        min_interval: float = 1.0,
+        jitter: Callable[[], float] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        if min_interval < 0:
+            raise ValueError("min_interval cannot be negative")
+        self.min_interval = min_interval
+        self._jitter = jitter or (lambda: random.uniform(0.1, 0.5))
+        self._clock = clock
+        self._sleep = sleep
+        self._lock = threading.Lock()
+        self._last_completed_at: float | None = None
+
+    @contextmanager
+    def slot(self) -> Iterator[None]:
+        with self._lock:
+            if self._last_completed_at is not None:
+                elapsed = self._clock() - self._last_completed_at
+                wait = self.min_interval - elapsed
+                if wait > 0:
+                    self._sleep(wait + max(0.0, self._jitter()))
+            try:
+                yield
+            finally:
+                self._last_completed_at = self._clock()
+
+
+class CircuitBreaker:
+    def __init__(
+        self,
+        *,
+        failure_threshold: int = 3,
+        reset_after: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if failure_threshold < 1:
+            raise ValueError("failure_threshold must be positive")
+        self.failure_threshold = failure_threshold
+        self.reset_after = reset_after
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._opened_at: float | None = None
+
+    def before_call(self) -> None:
+        with self._lock:
+            if self._opened_at is None:
+                return
+            if self._clock() - self._opened_at >= self.reset_after:
+                self._opened_at = None
+                self._failures = 0
+                return
+            raise ProviderCircuitOpen("eastmoney circuit is open")
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._opened_at = None
+
+    def record_failure(self) -> None:
+        with self._lock:
+            self._failures += 1
+            if self._failures >= self.failure_threshold:
+                self._opened_at = self._clock()
+
+
+_SHARED_THROTTLE = EastmoneyThrottle()
+_SHARED_CIRCUIT = CircuitBreaker()
+
+
+class EastmoneyClient:
+    def __init__(
+        self,
+        *,
+        client: httpx.Client | None = None,
+        throttle: EastmoneyThrottle = _SHARED_THROTTLE,
+        circuit_breaker: CircuitBreaker = _SHARED_CIRCUIT,
+        timeout: float = 15.0,
+        max_retries: int = 2,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        if max_retries < 0:
+            raise ValueError("max_retries cannot be negative")
+        self._client = client or httpx.Client(
+            headers={"User-Agent": USER_AGENT},
+            timeout=timeout,
+        )
+        self._owns_client = client is None
+        self._throttle = throttle
+        self._circuit = circuit_breaker
+        self._timeout = timeout
+        self._max_retries = max_retries
+        self._sleep = sleep
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def get_json(self, url: str, *, params: dict | None = None) -> dict:
+        host = (httpx.URL(url).host or "").lower()
+        if host != "eastmoney.com" and not host.endswith(".eastmoney.com"):
+            raise ValueError(f"not an Eastmoney URL: {url}")
+
+        self._circuit.before_call()
+        for attempt in range(self._max_retries + 1):
+            try:
+                with self._throttle.slot():
+                    response = self._client.get(url, params=params, timeout=self._timeout)
+            except httpx.TimeoutException as error:
+                if attempt < self._max_retries:
+                    self._sleep(0.6 * (2**attempt))
+                    continue
+                self._circuit.record_failure()
+                raise SourceTimeout("eastmoney request timed out") from error
+            except httpx.HTTPError as error:
+                if attempt < self._max_retries:
+                    self._sleep(0.6 * (2**attempt))
+                    continue
+                self._circuit.record_failure()
+                raise SourceUnavailable(f"eastmoney transport failed: {error}") from error
+
+            if response.status_code in RETRYABLE_STATUS and attempt < self._max_retries:
+                self._sleep(0.6 * (2**attempt))
+                continue
+            if response.status_code == 429:
+                self._circuit.record_failure()
+                raise SourceRateLimited("eastmoney rate limit reached")
+            if response.status_code == 403:
+                self._circuit.record_failure()
+                raise SourceUnavailable("eastmoney rejected this server IP")
+            if response.is_error:
+                self._circuit.record_failure()
+                raise SourceUnavailable(
+                    f"eastmoney returned HTTP {response.status_code}"
+                )
+
+            try:
+                payload = response.json()
+            except ValueError as error:
+                self._circuit.record_failure()
+                raise MalformedProviderResponse("eastmoney returned invalid JSON") from error
+            if not isinstance(payload, dict):
+                self._circuit.record_failure()
+                raise MalformedProviderResponse("eastmoney JSON root must be an object")
+            self._circuit.record_success()
+            return payload
+
+        raise SourceUnavailable("eastmoney request exhausted retries")
+
+
+def _number(value) -> float | None:
+    if value in (None, "", "-", "--"):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _positive(value) -> float | None:
+    number = _number(value)
+    return number if number is not None and number > 0 else None
+
+
+def _timestamp(value) -> datetime | None:
+    number = _number(value)
+    if number is None or number <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(number, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+class EastmoneyQuoteProvider:
+    name = "eastmoney"
+
+    def __init__(self, *, client: EastmoneyClient | None = None) -> None:
+        self._client = client or EastmoneyClient()
+        self._owns_client = client is None
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def fetch_quotes(
+        self,
+        symbols: list[AStockSymbol],
+    ) -> ProviderResult[dict[str, Quote]]:
+        quotes: dict[str, Quote] = {}
+        timestamps: list[datetime] = []
+        warnings: list[str] = []
+        fields = ",".join(
+            (
+                "f43",
+                "f44",
+                "f45",
+                "f46",
+                "f47",
+                "f48",
+                "f51",
+                "f52",
+                "f57",
+                "f58",
+                "f60",
+                "f86",
+                "f116",
+                "f117",
+                "f162",
+                "f167",
+                "f168",
+                "f170",
+            )
+        )
+        for symbol in symbols:
+            payload = self._client.get_json(
+                EASTMONEY_QUOTE_URL,
+                params={
+                    "secid": symbol.eastmoney_secid,
+                    "fltt": "2",
+                    "invt": "2",
+                    "fields": fields,
+                },
+            )
+            data = payload.get("data")
+            if not isinstance(data, dict) or not str(data.get("f58") or "").strip():
+                warnings.append(f"eastmoney missing quote: {symbol.qualified}")
+                continue
+            timestamp = _timestamp(data.get("f86"))
+            if timestamp is not None:
+                timestamps.append(timestamp)
+            quotes[symbol.qualified] = Quote(
+                code=symbol.code,
+                exchange=symbol.exchange.value,
+                name=str(data["f58"]).strip(),
+                price=_positive(data.get("f43")),
+                high=_positive(data.get("f44")),
+                low=_positive(data.get("f45")),
+                open=_positive(data.get("f46")),
+                volume=_number(data.get("f47")),
+                amount=_number(data.get("f48")),
+                limit_up=_positive(data.get("f51")),
+                limit_down=_positive(data.get("f52")),
+                previous_close=_positive(data.get("f60")),
+                market_cap=_number(data.get("f116")),
+                float_market_cap=_number(data.get("f117")),
+                pe_ttm=_number(data.get("f162")),
+                pb=_number(data.get("f167")),
+                turnover=_number(data.get("f168")),
+                pct=_number(data.get("f170")),
+                timestamp=timestamp,
+            )
+
+        if not quotes:
+            raise SourceUnavailable("eastmoney returned no usable quotes")
+        return ProviderResult(
+            source=self.name,
+            as_of=max(timestamps) if timestamps else datetime.now(timezone.utc),
+            data=quotes,
+            warnings=tuple(warnings),
+        )

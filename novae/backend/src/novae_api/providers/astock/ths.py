@@ -1,0 +1,106 @@
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
+
+import httpx
+from pydantic import Field
+
+from novae_api.models.common import ContractModel
+from novae_api.providers.astock.symbols import normalize_symbol
+from novae_api.providers.base import ProviderResult, SourceTimeout, SourceUnavailable
+
+THS_HOT_URL = "http://zx.10jqka.com.cn/event/api/getharden/date/{date}/orderby/date/orderway/desc/charset/GBK/"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
+)
+SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+
+
+class HotReason(ContractModel):
+    code: str = Field(min_length=6, max_length=6)
+    exchange: str
+    name: str = Field(min_length=1)
+    reason: str | None = None
+    price: float | None = None
+    pct: float | None = None
+    turnover: float | None = None
+    amount: float | None = None
+    large_order_net: float | None = None
+
+
+def _number(value) -> float | None:
+    if value in (None, "", "-", "--"):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+class ThsProvider:
+    name = "ths"
+
+    def __init__(self, *, client: httpx.Client | None = None, timeout: float = 10.0) -> None:
+        self._client = client or httpx.Client(
+            headers={"User-Agent": USER_AGENT},
+            timeout=timeout,
+            follow_redirects=True,
+        )
+        self._owns_client = client is None
+        self._timeout = timeout
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def fetch_hot_reasons(
+        self,
+        trading_date: date | None = None,
+    ) -> ProviderResult[list[HotReason]]:
+        target_date = trading_date or datetime.now(SHANGHAI_TZ).date()
+        try:
+            response = self._client.get(
+                THS_HOT_URL.format(date=target_date.isoformat()),
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.TimeoutException as error:
+            raise SourceTimeout("ths hot-reason request timed out") from error
+        except (httpx.HTTPError, ValueError) as error:
+            raise SourceUnavailable(f"ths hot-reason request failed: {error}") from error
+
+        if str(payload.get("errocode", 0)) != "0":
+            raise SourceUnavailable(
+                f"ths hot-reason upstream error: {payload.get('errormsg', '')}"
+            )
+        rows: list[HotReason] = []
+        for raw in payload.get("data") or []:
+            if not isinstance(raw, dict):
+                continue
+            try:
+                symbol = normalize_symbol(str(raw.get("code") or ""))
+            except ValueError:
+                continue
+            name = str(raw.get("name") or "").strip()
+            if not name:
+                continue
+            reason = str(raw.get("reason") or "").strip() or None
+            rows.append(
+                HotReason(
+                    code=symbol.code,
+                    exchange=symbol.exchange.value,
+                    name=name,
+                    reason=reason,
+                    price=_number(raw.get("close")),
+                    pct=_number(raw.get("zhangfu")),
+                    turnover=_number(raw.get("huanshou")),
+                    amount=_number(raw.get("chengjiaoe")),
+                    large_order_net=_number(raw.get("ddejingliang")),
+                )
+            )
+        return ProviderResult(
+            source=self.name,
+            as_of=datetime.now(timezone.utc),
+            data=rows,
+        )
