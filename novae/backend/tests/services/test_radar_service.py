@@ -1,0 +1,126 @@
+from datetime import date, datetime, timedelta, timezone
+
+from novae_api.models.market import KlineBar, Quote
+from novae_api.models.universe import (
+    LiquidityBasis,
+    LiquidityMetric,
+    StockMaster,
+    UniverseMember,
+    UniverseSnapshot,
+)
+from novae_api.providers.base import ProviderResult
+from novae_api.scoring.risk_gate import RiskInputs
+from novae_api.services.radar_service import RadarEnrichment, RadarService
+
+
+NOW = datetime(2026, 7, 10, 7, 0, tzinfo=timezone.utc)
+
+
+def bars() -> list[KlineBar]:
+    return [
+        KlineBar(
+            timestamp=NOW - timedelta(days=90 - index),
+            open=10 + index * 0.05,
+            high=10.3 + index * 0.05,
+            low=9.8 + index * 0.05,
+            close=10.1 + index * 0.05,
+            volume=1_000_000 + index * 20_000,
+            amount=100_000_000 + index * 2_000_000,
+        )
+        for index in range(90)
+    ]
+
+
+class StaticUniverse:
+    def get_snapshot(self, *, force_refresh: bool = False) -> UniverseSnapshot:
+        members = []
+        for index in range(5):
+            code = f"60000{index}"
+            quote = Quote(
+                code=code,
+                exchange="SH",
+                name=f"样本{index}",
+                price=15 - index * 0.2,
+                pct=5 - index,
+                amount=1_000_000_000 - index * 100_000_000,
+                turnover=3,
+                volume_ratio=1.5,
+                limit_up=20,
+                timestamp=NOW,
+            )
+            members.append(
+                UniverseMember(
+                    security=StockMaster(
+                        code=code,
+                        exchange="SH",
+                        name=f"样本{index}",
+                        board="main",
+                        kind="equity",
+                        list_date=date(2020, 1, 1),
+                    ),
+                    quote=quote,
+                    liquidity=LiquidityMetric(
+                        amount=quote.amount,
+                        basis=LiquidityBasis.CURRENT_SESSION,
+                    ),
+                    eligible=True,
+                )
+            )
+        return UniverseSnapshot(
+            source="cninfo+tencent",
+            as_of=NOW,
+            total_count=5,
+            eligible_count=5,
+            members=members,
+        )
+
+
+class RecordingHistory:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def fetch_daily(self, symbol, *, limit: int):
+        self.calls.append(symbol.qualified)
+        return ProviderResult(source="mootdx", as_of=NOW, data=bars())
+
+
+class StaticEnrichment:
+    def fetch(self, securities, *, trade_date: date):
+        return ProviderResult(
+            source="ths",
+            as_of=NOW,
+            data={
+                security.qualified: RadarEnrichment(
+                    catalyst=70,
+                    catalyst_labels=("题材催化",),
+                    risk=RiskInputs(
+                        major_reduction=security.code == "600000",
+                        risk_data_complete=True,
+                    ),
+                )
+                for security in securities
+            },
+        )
+
+
+def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() -> None:
+    history = RecordingHistory()
+    service = RadarService(
+        universe=StaticUniverse(),
+        history=history,
+        enrichment=StaticEnrichment(),
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate(previous_ranks={"600001": 5})
+
+    assert history.calls == ["600000.SH", "600001.SH", "600002.SH"]
+    assert ranking.universe_count == 5
+    assert ranking.candidate_count == 3
+    assert ranking.blocked_count == 1
+    assert [row.code for row in ranking.rows] == ["600001", "600002"]
+    assert ranking.rows[0].rank_change == 4
+    assert ranking.score_version == "radar-v1.0.0"
+

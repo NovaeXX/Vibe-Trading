@@ -1,0 +1,368 @@
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timezone
+from typing import Protocol
+
+from novae_api.models.common import CacheState, DataMeta, RiskGate
+from novae_api.models.radar import RadarRanking, RadarRow
+from novae_api.models.universe import StockMaster, UniverseMember, UniverseSnapshot
+from novae_api.providers.astock.symbols import normalize_symbol
+from novae_api.providers.astock.ths import ThsProvider
+from novae_api.providers.base import ProviderError, ProviderResult
+from novae_api.scoring.confidence import (
+    confidence_score,
+    detect_signal_outcomes,
+    history_dimension_score,
+    summarize_history,
+)
+from novae_api.scoring.radar import (
+    RadarSignals,
+    build_entry_plan,
+    calculate_technical,
+    score_liquidity,
+    score_momentum,
+    score_radar,
+)
+from novae_api.scoring.risk_gate import RiskInputs, assess_risk
+from novae_api.services.trading_calendar import ChinaTradingCalendar
+
+SCORE_VERSION = "radar-v1.0.0"
+
+
+class UniverseProvider(Protocol):
+    def get_snapshot(self, *, force_refresh: bool = False) -> UniverseSnapshot: ...
+
+
+class HistoryProvider(Protocol):
+    def fetch_daily(self, symbol, *, limit: int): ...
+
+
+@dataclass(frozen=True, slots=True)
+class RadarEnrichment:
+    sector: str | None = None
+    sector_strength: float | None = None
+    fund_flow: float | None = None
+    catalyst: float | None = None
+    catalyst_labels: tuple[str, ...] = ()
+    risk: RiskInputs = field(default_factory=RiskInputs)
+
+
+class RadarEnrichmentProvider(Protocol):
+    def fetch(
+        self,
+        securities: Sequence[StockMaster],
+        *,
+        trade_date: date,
+    ) -> ProviderResult[dict[str, RadarEnrichment]]: ...
+
+
+class ThsRadarEnrichmentProvider:
+    def __init__(self, provider: ThsProvider) -> None:
+        self._provider = provider
+
+    def fetch(
+        self,
+        securities: Sequence[StockMaster],
+        *,
+        trade_date: date,
+    ) -> ProviderResult[dict[str, RadarEnrichment]]:
+        result = self._provider.fetch_hot_reasons(trade_date)
+        requested = {security.qualified for security in securities}
+        rows: dict[str, RadarEnrichment] = {}
+        for hot in result.data:
+            key = f"{hot.code}.{hot.exchange}"
+            if key not in requested:
+                continue
+            labels = tuple(
+                dict.fromkeys(
+                    part.strip()
+                    for part in re.split(r"[+、,/|]", hot.reason or "")
+                    if part.strip()
+                )
+            )
+            catalyst = None
+            if labels:
+                catalyst = min(85.0, 65.0 + max(0, len(labels) - 1) * 5.0)
+            rows[key] = RadarEnrichment(
+                sector=labels[0] if labels else None,
+                catalyst=catalyst,
+                catalyst_labels=labels[:4],
+                risk=RiskInputs(risk_data_complete=False),
+            )
+        return ProviderResult(
+            source=result.source,
+            as_of=result.as_of,
+            data=rows,
+            warnings=result.warnings,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _LightCandidate:
+    member: UniverseMember
+    enrichment: RadarEnrichment
+    momentum: float | None
+    liquidity: float | None
+    light_score: float
+
+
+class RadarService:
+    def __init__(
+        self,
+        *,
+        universe: UniverseProvider,
+        history: HistoryProvider,
+        enrichment: RadarEnrichmentProvider,
+        candidate_limit: int = 300,
+        top_n: int = 100,
+        history_limit: int = 260,
+        minimum_history_bars: int = 40,
+        calendar: ChinaTradingCalendar | None = None,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not 1 <= candidate_limit <= 1_000:
+            raise ValueError("candidate_limit must be between 1 and 1000")
+        if not 1 <= top_n <= 100:
+            raise ValueError("top_n must be between 1 and 100")
+        if top_n > candidate_limit:
+            raise ValueError("top_n cannot exceed candidate_limit")
+        if history_limit < minimum_history_bars or minimum_history_bars < 20:
+            raise ValueError("history limits are inconsistent")
+        self._universe = universe
+        self._history = history
+        self._enrichment = enrichment
+        self._candidate_limit = candidate_limit
+        self._top_n = top_n
+        self._history_limit = history_limit
+        self._minimum_history_bars = minimum_history_bars
+        self._calendar = calendar or ChinaTradingCalendar()
+        self._now = now or (lambda: datetime.now(timezone.utc))
+
+    def generate(
+        self,
+        *,
+        previous_ranks: Mapping[str, int] | None = None,
+        force_refresh: bool = False,
+    ) -> RadarRanking:
+        now = self._now()
+        moment = self._calendar.inspect(now)
+        universe = self._universe.get_snapshot(force_refresh=force_refresh)
+        eligible_members = [
+            member
+            for member in universe.members
+            if member.eligible and member.quote is not None and member.quote.price is not None
+        ]
+
+        warnings = list(universe.warnings)
+        sources = [universe.source]
+        enrichment_failed = False
+        try:
+            enrichment_result = self._enrichment.fetch(
+                [member.security for member in eligible_members],
+                trade_date=moment.trade_date,
+            )
+            enrichment_rows = enrichment_result.data
+            warnings.extend(enrichment_result.warnings)
+            sources.append(enrichment_result.source)
+            as_of_values = [universe.as_of, enrichment_result.as_of]
+        except ProviderError as error:
+            enrichment_rows = {}
+            warnings.append(f"题材补充数据不可用: {error}")
+            as_of_values = [universe.as_of]
+            enrichment_failed = True
+
+        light_candidates = self._light_candidates(eligible_members, enrichment_rows)
+        candidates = light_candidates[: self._candidate_limit]
+        rows: list[RadarRow] = []
+        blocked_count = 0
+        recent_or_short_history_count = 0
+        history_failures: list[str] = []
+
+        for candidate in candidates:
+            security = candidate.member.security
+            quote = candidate.member.quote
+            assert quote is not None
+            bars = []
+            technical = None
+            try:
+                history_result = self._history.fetch_daily(
+                    normalize_symbol(security.qualified),
+                    limit=self._history_limit,
+                )
+                bars = history_result.data
+                sources.append(history_result.source)
+                warnings.extend(history_result.warnings)
+                as_of_values.append(history_result.as_of)
+            except ProviderError as error:
+                history_failures.append(f"{security.code}: {error}")
+
+            if (
+                bars
+                and len(bars) < self._minimum_history_bars
+                and security.list_date is None
+            ):
+                recent_or_short_history_count += 1
+                continue
+            if len(bars) >= 20:
+                technical = calculate_technical(bars)
+
+            historical = summarize_history(detect_signal_outcomes(bars))
+            enrichment = candidate.enrichment
+            at_limit_up = bool(
+                quote.limit_up is not None
+                and quote.price is not None
+                and quote.price >= quote.limit_up * 0.995
+            )
+            extreme_volatility = bool(
+                (quote.amplitude is not None and quote.amplitude >= 15)
+                or (quote.pct is not None and abs(quote.pct) >= 12)
+            )
+            risk_inputs = replace(
+                enrichment.risk,
+                st_or_delisting=self._risk_name(security.name),
+                suspended=quote.price is None,
+                extreme_volatility=(
+                    enrichment.risk.extreme_volatility or extreme_volatility
+                ),
+                at_limit_up=enrichment.risk.at_limit_up or at_limit_up,
+            )
+            risk = assess_risk(risk_inputs)
+            signals = RadarSignals(
+                momentum=candidate.momentum,
+                sector_strength=enrichment.sector_strength,
+                fund_flow=enrichment.fund_flow,
+                trend_structure=technical.trend_score if technical else None,
+                historical_performance=history_dimension_score(historical),
+                catalyst=enrichment.catalyst,
+                liquidity=candidate.liquidity,
+            )
+            score = score_radar(signals)
+            confidence = confidence_score(
+                signals,
+                sample_count=historical.sample_count,
+            )
+            entry_plan = build_entry_plan(technical, bars, quote, risk)
+            if risk.gate is RiskGate.BLOCKED:
+                blocked_count += 1
+                continue
+
+            rows.append(
+                RadarRow(
+                    rank=1,
+                    code=security.code,
+                    exchange=security.exchange,
+                    name=security.name,
+                    score=score.score,
+                    confidence=confidence,
+                    risk_gate=risk.gate,
+                    risk_flags=risk.flags,
+                    dimension_scores=signals.as_dict(),
+                    contributions=score.contributions,
+                    missing_dimensions=score.missing_dimensions,
+                    quote=quote,
+                    sector=enrichment.sector,
+                    catalyst_labels=list(enrichment.catalyst_labels),
+                    historical=historical,
+                    technical=technical,
+                    entry_plan=entry_plan,
+                )
+            )
+
+        if history_failures:
+            warnings.extend(history_failures[:10])
+            if len(history_failures) > 10:
+                warnings.append(f"另有 {len(history_failures) - 10} 只股票日K获取失败")
+        if recent_or_short_history_count:
+            warnings.append(
+                f"{recent_or_short_history_count} 只股票历史不足，未进入最终榜单"
+            )
+
+        rows.sort(
+            key=lambda row: (
+                row.score,
+                row.confidence,
+                row.quote.amount or 0,
+                row.code,
+            ),
+            reverse=True,
+        )
+        previous = previous_ranks or {}
+        ranked_rows = [
+            row.model_copy(
+                update={
+                    "rank": rank,
+                    "rank_change": (
+                        previous[row.code] - rank if row.code in previous else None
+                    ),
+                }
+            )
+            for rank, row in enumerate(rows[: self._top_n], start=1)
+        ]
+        warnings = list(dict.fromkeys(warnings))
+        cache_state = (
+            CacheState.STALE if history_failures or enrichment_failed else CacheState.FRESH
+        )
+        return RadarRanking(
+            meta=DataMeta(
+                source="+".join(dict.fromkeys(sources)),
+                as_of=max(as_of_values),
+                trade_date=moment.trade_date,
+                market_phase=moment.phase,
+                cache_state=cache_state,
+                warnings=warnings,
+            ),
+            score_version=SCORE_VERSION,
+            universe_count=universe.total_count,
+            eligible_count=universe.eligible_count,
+            candidate_count=len(candidates),
+            blocked_count=blocked_count,
+            rows=ranked_rows,
+        )
+
+    @staticmethod
+    def _light_candidates(
+        members: Sequence[UniverseMember],
+        enrichment_rows: Mapping[str, RadarEnrichment],
+    ) -> list[_LightCandidate]:
+        rows: list[_LightCandidate] = []
+        for member in members:
+            quote = member.quote
+            if quote is None:
+                continue
+            enrichment = enrichment_rows.get(member.security.qualified, RadarEnrichment())
+            momentum = score_momentum(quote)
+            liquidity = score_liquidity(member.liquidity.amount, quote.turnover)
+            light = score_radar(
+                RadarSignals(
+                    momentum=momentum,
+                    catalyst=enrichment.catalyst,
+                    liquidity=liquidity,
+                )
+            )
+            rows.append(
+                _LightCandidate(
+                    member=member,
+                    enrichment=enrichment,
+                    momentum=momentum,
+                    liquidity=liquidity,
+                    light_score=light.score,
+                )
+            )
+        rows.sort(
+            key=lambda row: (
+                row.light_score,
+                row.member.liquidity.amount or 0,
+                row.member.security.code,
+            ),
+            reverse=True,
+        )
+        return rows
+
+    @staticmethod
+    def _risk_name(name: str) -> bool:
+        normalized = "".join(name.upper().split())
+        return "退" in normalized or normalized.startswith(
+            ("ST", "*ST", "S*ST", "SST", "PT")
+        )
+

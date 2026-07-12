@@ -8,16 +8,15 @@ from novae_api.providers.astock.symbols import AStockSymbol, Exchange
 from novae_api.providers.base import ProviderResult, SourceUnavailable
 
 TDX_SERVERS: tuple[tuple[str, int], ...] = (
-    ("119.97.185.59", 7709),
-    ("124.70.133.119", 7709),
-    ("116.205.183.150", 7709),
-    ("123.60.73.44", 7709),
-    ("116.205.163.254", 7709),
-    ("121.36.225.169", 7709),
-    ("123.60.70.228", 7709),
-    ("124.71.9.153", 7709),
-    ("110.41.147.114", 7709),
-    ("124.71.187.122", 7709),
+    ("180.153.18.170", 7709),
+    ("180.153.18.171", 7709),
+    ("218.85.139.19", 7709),
+    ("218.85.139.20", 7709),
+    ("58.23.131.163", 7709),
+    ("60.191.117.167", 7709),
+    ("115.238.56.198", 7709),
+    ("202.108.253.130", 7709),
+    ("124.160.88.183", 7709),
 )
 
 
@@ -34,6 +33,8 @@ def tdx_client(
     market: str = "std",
     factory: Callable[..., Any] | None = None,
     probe: Callable[[str, int], bool] = probe_server,
+    servers: Sequence[tuple[str, int]] = TDX_SERVERS,
+    allow_factory_fallback: bool = True,
 ):
     if factory is None:
         try:
@@ -42,23 +43,25 @@ def tdx_client(
             raise SourceUnavailable("mootdx is not installed") from error
         factory = Quotes.factory
 
-    for server in TDX_SERVERS:
+    for server in servers:
         if not probe(*server):
             continue
         try:
-            return factory(market=market, server=server)
+            candidate = factory(market=market, server=server)
         except Exception:
             continue
-    try:
-        return factory(market=market, bestip=True)
-    except Exception:
-        pass
-    try:
-        return factory(market=market)
-    except Exception as error:
-        raise SourceUnavailable(
-            "all mootdx quote servers are unreachable; TCP 7709 may be blocked"
-        ) from error
+        if _has_market_data(candidate):
+            return candidate
+    if allow_factory_fallback:
+        try:
+            candidate = factory(market=market)
+            if _has_market_data(candidate):
+                return candidate
+        except Exception:
+            pass
+    raise SourceUnavailable(
+        "all mootdx quote servers failed the real-market data probe"
+    )
 
 
 def _number(value) -> float | None:
@@ -88,6 +91,19 @@ def _records(raw) -> list[dict]:
     if isinstance(raw, dict):
         return [raw]
     return []
+
+
+def _has_market_data(client) -> bool:
+    try:
+        raw = client.bars(
+            symbol="600519",
+            frequency=9,
+            start=0,
+            offset=1,
+        )
+    except Exception:
+        return False
+    return bool(_records(raw))
 
 
 class MootdxQuoteProvider:

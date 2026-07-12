@@ -32,7 +32,7 @@ def get_ranking_job_service(request: Request) -> RankingJobService:
     return service
 
 
-async def _is_authorized(request: Request) -> bool:
+async def is_job_authorized(request: Request) -> bool:
     authorizer = getattr(request.app.state, "job_authorizer", None)
     if authorizer is None:
         return False
@@ -52,7 +52,7 @@ async def trigger_ranking_job(
     service: RankingJobService = Depends(get_ranking_job_service),
 ) -> JobState:
     try:
-        return service.trigger(kind, authorized=await _is_authorized(request))
+        return service.trigger(kind, authorized=await is_job_authorized(request))
     except JobAuthorizationRequired as error:
         raise HTTPException(status_code=403, detail="需要授权后才能重新计算排行") from error
     except RankingJobUnavailable as error:

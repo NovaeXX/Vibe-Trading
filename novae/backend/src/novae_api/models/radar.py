@@ -1,0 +1,83 @@
+from enum import Enum
+
+from pydantic import Field
+
+from novae_api.models.common import ContractModel, DataMeta, JobState, RiskGate
+from novae_api.models.market import Quote
+
+
+class EntryState(str, Enum):
+    READY = "ready"
+    WAIT_PULLBACK = "wait_pullback"
+    WAIT_CONFIRMATION = "wait_confirmation"
+    DO_NOT_CHASE = "do_not_chase"
+    BLOCKED = "blocked"
+    INSUFFICIENT_DATA = "insufficient_data"
+
+
+class TechnicalSnapshot(ContractModel):
+    ma5: float = Field(gt=0)
+    ma10: float = Field(gt=0)
+    ma20: float = Field(gt=0)
+    atr14: float = Field(gt=0)
+    support: float = Field(gt=0)
+    resistance: float = Field(gt=0)
+    trend_score: float = Field(ge=0, le=100)
+
+
+class EntryPlan(ContractModel):
+    state: EntryState
+    entry_low: float | None = Field(default=None, gt=0)
+    entry_high: float | None = Field(default=None, gt=0)
+    stop_loss: float | None = Field(default=None, gt=0)
+    trigger: str = Field(min_length=1)
+    rationale: str = Field(min_length=1)
+
+
+class HistoricalPerformance(ContractModel):
+    sample_count: int = Field(ge=0)
+    win_rate_1d: float | None = Field(default=None, ge=0, le=100)
+    win_rate_3d: float | None = Field(default=None, ge=0, le=100)
+    win_rate_5d: float | None = Field(default=None, ge=0, le=100)
+    avg_return_1d: float | None = None
+    avg_return_3d: float | None = None
+    avg_return_5d: float | None = None
+    note: str = Field(min_length=1)
+
+
+class RadarRow(ContractModel):
+    rank: int = Field(ge=1)
+    code: str = Field(pattern=r"^\d{6}$")
+    exchange: str = Field(pattern=r"^(SH|SZ)$")
+    name: str = Field(min_length=1, max_length=80)
+    score: float = Field(ge=0, le=100)
+    confidence: float = Field(ge=0, le=100)
+    risk_gate: RiskGate
+    risk_flags: list[str] = Field(default_factory=list)
+    dimension_scores: dict[str, float | None]
+    contributions: dict[str, float]
+    missing_dimensions: list[str] = Field(default_factory=list)
+    quote: Quote
+    sector: str | None = None
+    catalyst_labels: list[str] = Field(default_factory=list)
+    historical: HistoricalPerformance
+    technical: TechnicalSnapshot | None = None
+    entry_plan: EntryPlan
+    rank_change: int | None = None
+
+
+class RadarRanking(ContractModel):
+    meta: DataMeta
+    score_version: str = Field(min_length=1)
+    universe_count: int = Field(ge=0)
+    eligible_count: int = Field(ge=0)
+    candidate_count: int = Field(ge=0)
+    blocked_count: int = Field(ge=0)
+    rows: list[RadarRow]
+
+
+class RadarReadResponse(ContractModel):
+    data: RadarRanking | None = None
+    refresh_job: JobState | None = None
+    message: str | None = None
+
