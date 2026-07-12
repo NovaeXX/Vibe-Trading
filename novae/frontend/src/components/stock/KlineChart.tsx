@@ -63,39 +63,50 @@ export function KlineChart({ bars }: KlineChartProps) {
     chart.setOption(
       {
         animation: false,
+        backgroundColor: "transparent",
+        textStyle: {
+          color: "#f1f7f3",
+          fontFamily: '"Manrope Variable", "PingFang SC", "Microsoft YaHei", sans-serif',
+        },
         grid: [
           { left: 52, right: 16, top: 18, height: "63%" },
           { left: 52, right: 16, top: "76%", height: "14%" },
         ],
         tooltip: {
           trigger: "axis",
-          axisPointer: { type: "cross" },
-          borderColor: "#c7ccd4",
-          backgroundColor: "rgba(255,255,255,.98)",
-          textStyle: { color: "#343a44", fontSize: 12 },
+          axisPointer: {
+            type: "cross",
+            lineStyle: { color: "#a7ff3f", opacity: 0.55 },
+            crossStyle: { color: "#a7ff3f", opacity: 0.55 },
+            label: { color: "#153000", backgroundColor: "#a7ff3f" },
+          },
+          borderColor: "#2a5450",
+          backgroundColor: "rgba(8, 35, 36, 0.98)",
+          textStyle: { color: "#f1f7f3", fontSize: 12 },
         },
         xAxis: [
           {
             type: "category",
             data: labels,
             boundaryGap: true,
-            axisLine: { lineStyle: { color: "#c7ccd4" } },
-            axisLabel: { color: "#667085", fontSize: 10, interval: 39 },
+            axisLine: { lineStyle: { color: "#2a5450" } },
+            axisTick: { lineStyle: { color: "#2a5450" } },
+            axisLabel: { color: "#9aada8", fontSize: 10, interval: 39 },
           },
           {
             type: "category",
             gridIndex: 1,
             data: labels,
             boundaryGap: true,
-            axisLine: { lineStyle: { color: "#c7ccd4" } },
+            axisLine: { lineStyle: { color: "#2a5450" } },
             axisLabel: { show: false },
           },
         ],
         yAxis: [
           {
             scale: true,
-            splitLine: { lineStyle: { color: "#eceef1" } },
-            axisLabel: { color: "#667085", fontSize: 10 },
+            splitLine: { lineStyle: { color: "#173b3b" } },
+            axisLabel: { color: "#9aada8", fontSize: 10 },
           },
           {
             scale: true,
@@ -103,7 +114,7 @@ export function KlineChart({ bars }: KlineChartProps) {
             splitNumber: 2,
             splitLine: { show: false },
             axisLabel: {
-              color: "#8a919d",
+              color: "#68817c",
               fontSize: 9,
               formatter: (value: number) => `${Math.round(value / 10_000)}万`,
             },
@@ -118,10 +129,25 @@ export function KlineChart({ bars }: KlineChartProps) {
             height: 15,
             start: visibleStart,
             end: 100,
-            borderColor: "#dfe2e7",
-            fillerColor: "rgba(189,48,43,.08)",
-            handleStyle: { color: "#bd302b", borderColor: "#bd302b" },
-            textStyle: { color: "#667085", fontSize: 9 },
+            showDetail: false,
+            borderColor: "#173b3b",
+            backgroundColor: "#061b1c",
+            fillerColor: "rgba(167, 255, 63, 0.1)",
+            dataBackground: {
+              lineStyle: { color: "#2a5450" },
+              areaStyle: { color: "#0d3231" },
+            },
+            selectedDataBackground: {
+              lineStyle: { color: "#a7ff3f" },
+              areaStyle: { color: "rgba(167, 255, 63, 0.12)" },
+            },
+            handleStyle: { color: "#a7ff3f", borderColor: "#a7ff3f" },
+            moveHandleStyle: { color: "#2a5450" },
+            emphasis: {
+              handleStyle: { color: "#d5ff8a", borderColor: "#d5ff8a" },
+              moveHandleStyle: { color: "#a7ff3f" },
+            },
+            textStyle: { color: "#9aada8", fontSize: 9 },
           },
         ],
         series: [
@@ -130,10 +156,10 @@ export function KlineChart({ bars }: KlineChartProps) {
             type: "candlestick",
             data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high]),
             itemStyle: {
-              color: "#bd302b",
-              color0: "#167a55",
-              borderColor: "#bd302b",
-              borderColor0: "#167a55",
+              color: "#ff607d",
+              color0: "#35d3a1",
+              borderColor: "#ff607d",
+              borderColor0: "#35d3a1",
             },
           },
           {
@@ -144,7 +170,10 @@ export function KlineChart({ bars }: KlineChartProps) {
             data: bars.map((bar, index) => ({
               value: bar.volume,
               itemStyle: {
-                color: bar.close >= bar.open ? "rgba(189,48,43,.55)" : "rgba(22,122,85,.55)",
+                color:
+                  bar.close >= bar.open
+                    ? "rgba(255, 96, 125, 0.5)"
+                    : "rgba(53, 211, 161, 0.5)",
               },
               id: index,
             })),
