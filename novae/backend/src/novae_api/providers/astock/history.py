@@ -134,6 +134,70 @@ class MootdxKlineProvider:
         )
 
 
+class MootdxMinuteKlineProvider:
+    name = "mootdx"
+
+    def __init__(self, *, client_factory: Callable[[], object] = tdx_client) -> None:
+        self._client_factory = client_factory
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            self._client = self._client_factory()
+        return self._client
+
+    def fetch_many(
+        self,
+        symbols: Sequence[AStockSymbol],
+        *,
+        limit: int = 260,
+    ) -> ProviderResult[dict[str, list[KlineBar]]]:
+        if not 20 <= limit <= 800:
+            raise ValueError("minute kline limit must be between 20 and 800")
+        requested = list(dict.fromkeys(symbols))
+        if not requested:
+            return ProviderResult(
+                source=self.name,
+                as_of=datetime.now(timezone.utc),
+                data={},
+            )
+        rows: dict[str, list[KlineBar]] = {}
+        warnings: list[str] = []
+        times: list[datetime] = []
+        client = self._get_client()
+        for symbol in requested:
+            try:
+                raw = client.bars(
+                    symbol=symbol.code,
+                    frequency=8,
+                    start=0,
+                    offset=limit,
+                )
+            except Exception as error:
+                warnings.append(f"{symbol.qualified}: {error}")
+                continue
+            bars = [
+                bar
+                for item in _records(raw)
+                if (bar := _bar_from_mapping(item)) is not None
+            ]
+            bars.sort(key=lambda bar: bar.timestamp)
+            if not bars:
+                warnings.append(f"{symbol.qualified}: mootdx returned no minute kline")
+                continue
+            rows[symbol.qualified] = bars[-limit:]
+            times.append(bars[-1].timestamp)
+        if not rows:
+            detail = warnings[0] if warnings else "no usable minute kline"
+            raise SourceUnavailable(f"mootdx minute kline unavailable: {detail}")
+        return ProviderResult(
+            source=self.name,
+            as_of=max(times),
+            data=rows,
+            warnings=tuple(warnings),
+        )
+
+
 class BaiduKlineProvider:
     name = "baidu"
 
@@ -261,4 +325,3 @@ class AStockHistoryRouter:
                 self._cache[key] = (now, result)
                 return result
         raise AllProvidersFailed("; ".join(failures) or "daily kline providers failed")
-

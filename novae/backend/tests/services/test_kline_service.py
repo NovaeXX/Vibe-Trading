@@ -1,0 +1,113 @@
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from novae_api.models.market import KlineBar, KlineInterval
+from novae_api.providers.astock.symbols import normalize_symbol
+from novae_api.providers.base import ProviderResult
+from novae_api.services.kline_service import KlineService
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def bar(day: int, hour: int, minute: int, price: float) -> KlineBar:
+    return KlineBar(
+        timestamp=datetime(2026, 7, day, hour, minute, tzinfo=SHANGHAI),
+        open=price,
+        high=price + 0.1,
+        low=price - 0.1,
+        close=price,
+        volume=100,
+        amount=1_000,
+    )
+
+
+ALL_BARS = [
+    bar(10, 14, 59, 9.9),
+    bar(10, 15, 0, 10.0),
+    bar(13, 9, 30, 10.1),
+    bar(13, 10, 0, 10.2),
+    bar(13, 14, 0, 10.3),
+    bar(13, 15, 0, 10.4),
+]
+
+
+class RecordingMinuteProvider:
+    name = "mootdx"
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def fetch_many(self, symbols, *, limit: int):
+        self.calls.append(([symbol.qualified for symbol in symbols], limit))
+        return ProviderResult(
+            source=self.name,
+            as_of=ALL_BARS[-1].timestamp,
+            data={symbol.qualified: list(ALL_BARS) for symbol in symbols},
+        )
+
+
+class EmptyDailyProvider:
+    def fetch_daily(self, symbol, *, limit: int):
+        raise AssertionError("minute tests must not call daily provider")
+
+
+@pytest.mark.parametrize(
+    ("now", "expected_date", "expected_last_time"),
+    [
+        (
+            datetime(2026, 7, 13, 8, 30, tzinfo=SHANGHAI),
+            date(2026, 7, 10),
+            (15, 0),
+        ),
+        (
+            datetime(2026, 7, 13, 10, 0, tzinfo=SHANGHAI),
+            date(2026, 7, 13),
+            (10, 0),
+        ),
+        (
+            datetime(2026, 7, 13, 15, 1, tzinfo=SHANGHAI),
+            date(2026, 7, 13),
+            (15, 0),
+        ),
+    ],
+)
+def test_minute_kline_respects_market_phase_cutoff(
+    now,
+    expected_date,
+    expected_last_time,
+) -> None:
+    service = KlineService(
+        minute_provider=RecordingMinuteProvider(),
+        daily_provider=EmptyDailyProvider(),
+        now=lambda: now,
+        ttl_seconds=0,
+    )
+
+    result = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.MINUTE_1,
+        limit=240,
+    )
+
+    assert {item.timestamp.date() for item in result.bars} == {expected_date}
+    last = result.bars[-1].timestamp
+    assert (last.hour, last.minute) == expected_last_time
+
+
+def test_sparklines_fetch_visible_symbols_with_one_provider_call() -> None:
+    provider = RecordingMinuteProvider()
+    service = KlineService(
+        minute_provider=provider,
+        daily_provider=EmptyDailyProvider(),
+        now=lambda: datetime(2026, 7, 13, 10, 0, tzinfo=SHANGHAI),
+    )
+
+    result = service.get_sparklines(
+        [normalize_symbol("600519"), normalize_symbol("000001")]
+    )
+
+    assert len(provider.calls) == 1
+    assert [series.code for series in result.series] == ["600519", "000001"]
+    assert all(series.points[-1].timestamp.hour == 10 for series in result.series)

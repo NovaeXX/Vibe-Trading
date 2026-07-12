@@ -17,6 +17,11 @@ class DataMode(str, Enum):
     OFFICIAL_CLOSE = "official_close"
 
 
+class KlineInterval(str, Enum):
+    MINUTE_1 = "1m"
+    DAY_1 = "1d"
+
+
 class SectionState(str, Enum):
     FRESH = "fresh"
     CACHED = "cached"
@@ -71,6 +76,41 @@ class KlineBar(ContractModel):
         if self.low > min(self.open, self.high, self.close):
             raise ValueError("low must cover open, high and close")
         return self
+
+
+class LiveQuoteBatch(ContractModel):
+    meta: DataMeta
+    requested_count: int = Field(ge=0)
+    quotes: list[Quote]
+    missing_symbols: list[str] = Field(default_factory=list)
+
+
+class SparklinePoint(ContractModel):
+    timestamp: datetime
+    price: float = Field(gt=0)
+
+    _validate_timestamp = field_validator("timestamp")(require_timezone)
+
+
+class SparklineSeries(ContractModel):
+    code: str = Field(pattern=r"^\d{6}$")
+    exchange: str = Field(pattern=r"^(SH|SZ)$")
+    points: list[SparklinePoint]
+
+
+class SparklineBatch(ContractModel):
+    meta: DataMeta
+    requested_count: int = Field(ge=0)
+    series: list[SparklineSeries]
+    missing_symbols: list[str] = Field(default_factory=list)
+
+
+class KlineSeries(ContractModel):
+    meta: DataMeta
+    code: str = Field(pattern=r"^\d{6}$")
+    exchange: str = Field(pattern=r"^(SH|SZ)$")
+    interval: KlineInterval
+    bars: list[KlineBar]
 
 
 class BoardSnapshot(ContractModel):
