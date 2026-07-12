@@ -50,3 +50,16 @@ def test_failed_job_records_error_and_timezone(tmp_path) -> None:
     assert failed.status is JobStatus.FAILED
     assert failed.error == "upstream timeout"
     assert datetime.fromisoformat(failed.finished_at.isoformat()).tzinfo is not None
+
+
+def test_latest_job_can_be_read_by_kind_and_status(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    jobs = JobStore(database)
+    first = jobs.start("radar")
+    jobs.succeed(first.id)
+    second = jobs.start("radar")
+
+    assert jobs.latest("radar").id == second.id
+    assert jobs.latest("radar", status=JobStatus.SUCCEEDED).id == first.id
+    assert jobs.latest("potential") is None

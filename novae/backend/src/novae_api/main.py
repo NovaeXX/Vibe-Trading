@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from novae_api.api.routes.health import router as health_router
+from novae_api.api.routes.jobs import router as jobs_router
 from novae_api.api.routes.market import router as market_router
 from novae_api.config import get_settings
 
@@ -14,3 +15,4 @@ app = FastAPI(
 )
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
+app.include_router(jobs_router, prefix=settings.api_prefix)

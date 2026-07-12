@@ -72,3 +72,33 @@ def test_cninfo_uses_dynamic_org_id_and_returns_timezone() -> None:
     assert result.source == "cninfo"
     assert result.data[0].title == "2026年半年度业绩预告"
     assert result.data[0].published_at.tzinfo is not None
+
+
+def test_cninfo_stock_universe_preserves_market_classification() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "stockList": [
+                    {
+                        "code": "600519",
+                        "orgId": "gssh0600519",
+                        "zwjc": "贵州茅台",
+                        "listingDate": "2001-08-27",
+                    },
+                    {"code": "300750", "orgId": "gssz0300750", "zwjc": "宁德时代"},
+                    {"code": "832000", "orgId": "gsbj0832000", "zwjc": "北交样本"},
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = CninfoProvider(client=client).fetch_stock_universe()
+
+    assert [security.qualified for security in result.data] == [
+        "600519.SH",
+        "300750.SZ",
+        "832000.BJ",
+    ]
+    assert [security.board for security in result.data] == ["main", "chinext", "beijing"]
+    assert result.data[0].list_date == date(2001, 8, 27)

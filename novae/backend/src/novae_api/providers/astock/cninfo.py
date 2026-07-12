@@ -1,12 +1,13 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import Field, field_validator
 
 from novae_api.models.common import ContractModel, require_timezone
-from novae_api.providers.astock.symbols import AStockSymbol
-from novae_api.providers.base import ProviderResult, SourceTimeout, SourceUnavailable
+from novae_api.models.universe import StockMaster
+from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
+from novae_api.providers.base import ProviderError, ProviderResult, SourceTimeout, SourceUnavailable
 
 CNINFO_ORG_MAP_URL = "https://www.cninfo.com.cn/new/data/szse_stock.json"
 CNINFO_ANNOUNCEMENT_URL = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
@@ -46,6 +47,19 @@ def _published_at(value) -> datetime | None:
     return None
 
 
+def _listing_date(item: dict) -> date | None:
+    for key in ("listingDate", "listDate", "ssrq"):
+        raw = str(item.get(key) or "").strip()
+        if not raw:
+            continue
+        compact = raw.replace("-", "").replace("/", "")
+        try:
+            return datetime.strptime(compact, "%Y%m%d").date()
+        except ValueError:
+            continue
+    return None
+
+
 class CninfoProvider:
     name = "cninfo"
 
@@ -58,6 +72,7 @@ class CninfoProvider:
         self._owns_client = client is None
         self._timeout = timeout
         self._org_ids: dict[str, str] | None = None
+        self._stock_universe: ProviderResult[list[StockMaster]] | None = None
 
     def close(self) -> None:
         if self._owns_client:
@@ -67,17 +82,70 @@ class CninfoProvider:
         if self._org_ids is not None:
             return self._org_ids
         try:
+            universe = self.fetch_stock_universe()
+            self._org_ids = {
+                security.code: security.org_id
+                for security in universe.data
+                if security.org_id is not None
+            }
+        except ProviderError:
+            self._org_ids = {}
+        return self._org_ids
+
+    def fetch_stock_universe(self) -> ProviderResult[list[StockMaster]]:
+        if self._stock_universe is not None:
+            return self._stock_universe
+        try:
             response = self._client.get(CNINFO_ORG_MAP_URL, timeout=self._timeout)
             response.raise_for_status()
             payload = response.json()
-            self._org_ids = {
-                str(item["code"]): str(item["orgId"])
-                for item in payload.get("stockList", [])
-                if isinstance(item, dict) and item.get("code") and item.get("orgId")
-            }
-        except Exception:
-            self._org_ids = {}
-        return self._org_ids
+        except httpx.TimeoutException as error:
+            raise SourceTimeout("cninfo stock universe request timed out") from error
+        except (httpx.HTTPError, ValueError) as error:
+            raise SourceUnavailable(f"cninfo stock universe request failed: {error}") from error
+
+        securities: list[StockMaster] = []
+        warnings: list[str] = []
+        for item in payload.get("stockList") or []:
+            if not isinstance(item, dict):
+                continue
+            code = str(item.get("code") or "").strip()
+            name = str(item.get("zwjc") or item.get("name") or "").strip()
+            org_id = str(item.get("orgId") or "").strip() or None
+            try:
+                symbol = normalize_symbol(code)
+            except ValueError:
+                warnings.append("cninfo skipped invalid stock code")
+                continue
+            if not name:
+                warnings.append(f"cninfo skipped unnamed stock: {code}")
+                continue
+            securities.append(
+                StockMaster(
+                    code=symbol.code,
+                    exchange=symbol.exchange.value,
+                    name=name,
+                    board=symbol.board.value,
+                    kind=symbol.kind.value,
+                    list_date=_listing_date(item),
+                    org_id=org_id,
+                )
+            )
+
+        if not securities:
+            raise SourceUnavailable("cninfo returned no usable stock universe")
+        self._org_ids = {
+            security.code: security.org_id
+            for security in securities
+            if security.org_id is not None
+        }
+        self._stock_universe = ProviderResult(
+            source=self.name,
+            as_of=datetime.now(timezone.utc),
+            data=securities,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+        return self._stock_universe
 
     def _org_id(self, symbol: AStockSymbol) -> str:
         mapped = self._load_org_ids().get(symbol.code)

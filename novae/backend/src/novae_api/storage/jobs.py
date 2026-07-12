@@ -28,7 +28,7 @@ def utc_now() -> datetime:
 def to_storage_time(value: datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("timezone-aware datetime is required")
-    return value.isoformat()
+    return value.astimezone(timezone.utc).isoformat()
 
 
 def row_to_job(row: sqlite3.Row) -> JobState:
@@ -88,6 +88,46 @@ class JobStore:
         if row is None:
             raise JobNotFound(job_id)
         return row_to_job(row)
+
+    def latest(self, kind: str, *, status: JobStatus | None = None) -> JobState | None:
+        normalized_kind = kind.strip()
+        if not normalized_kind:
+            raise ValueError("job kind cannot be empty")
+        query = """
+            SELECT id, kind, status, started_at, finished_at, error, created_at, updated_at
+            FROM jobs
+            WHERE kind = ?
+        """
+        parameters: list[str] = [normalized_kind]
+        if status is not None:
+            query += " AND status = ?"
+            parameters.append(status.value)
+        query += " ORDER BY created_at DESC, rowid DESC LIMIT 1"
+        with self.database.connection() as connection:
+            row = connection.execute(query, parameters).fetchone()
+        return row_to_job(row) if row is not None else None
+
+    def fail_stale(
+        self,
+        *,
+        before: datetime,
+        error: str = "服务重启，任务已中断",
+    ) -> int:
+        cutoff = to_storage_time(before)
+        message = error.strip()
+        if not message:
+            raise ValueError("job error cannot be empty")
+        finished_at = to_storage_time(utc_now())
+        with self.database.transaction(immediate=True) as connection:
+            cursor = connection.execute(
+                """
+                UPDATE jobs
+                SET status = 'failed', finished_at = ?, error = ?, updated_at = ?
+                WHERE status = 'running' AND updated_at < ?
+                """,
+                (finished_at, message, finished_at, cutoff),
+            )
+        return cursor.rowcount
 
     def succeed(self, job_id: str) -> JobState:
         return self._finish(job_id, JobStatus.SUCCEEDED, error=None)
