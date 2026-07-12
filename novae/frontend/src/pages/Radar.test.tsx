@@ -1,0 +1,168 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  LiveQuoteBatch,
+  RadarReadResponse,
+  SparklineBatch,
+} from "../lib/api";
+import { RadarPage } from "./Radar";
+
+const response: RadarReadResponse = {
+  data: {
+    meta: {
+      source: "cninfo+tencent+mootdx",
+      as_of: "2026-07-10T15:00:00+08:00",
+      trade_date: "2026-07-10",
+      market_phase: "after_close",
+      cache_state: "fresh",
+      warnings: [],
+    },
+    score_version: "radar-v1.0.0",
+    universe_count: 6212,
+    eligible_count: 4118,
+    candidate_count: 300,
+    blocked_count: 2,
+    rows: [
+      {
+        rank: 1,
+        code: "600001",
+        exchange: "SH",
+        name: "甲公司",
+        score: 58,
+        confidence: 72,
+        risk_gate: "caution",
+        risk_flags: ["风险数据未完整核验"],
+        dimension_scores: { momentum: 70 },
+        contributions: { momentum: 14 },
+        missing_dimensions: ["fund_flow"],
+        quote: {
+          code: "600001",
+          exchange: "SH",
+          name: "甲公司",
+          price: 12,
+          pct: 2,
+          volume: null,
+          amount: 500000000,
+          turnover: 2,
+          market_cap: 10000000000,
+          timestamp: "2026-07-10T15:00:00+08:00",
+        },
+        sector: "半导体",
+        catalyst_labels: [],
+        historical: {
+          sample_count: 12,
+          win_rate_1d: null,
+          win_rate_3d: null,
+          win_rate_5d: null,
+          avg_return_1d: null,
+          avg_return_3d: null,
+          avg_return_5d: null,
+          note: "样本不足",
+        },
+        technical: null,
+        entry_plan: {
+          state: "wait_confirmation",
+          entry_low: null,
+          entry_high: null,
+          stop_loss: null,
+          trigger: "等待确认",
+          rationale: "趋势尚未确认",
+        },
+        rank_change: 2,
+      },
+      {
+        rank: 2,
+        code: "000001",
+        exchange: "SZ",
+        name: "乙公司",
+        score: 48,
+        confidence: 80,
+        risk_gate: "passed",
+        risk_flags: [],
+        dimension_scores: { momentum: 50 },
+        contributions: { momentum: 10 },
+        missing_dimensions: [],
+        quote: {
+          code: "000001",
+          exchange: "SZ",
+          name: "乙公司",
+          price: 10,
+          pct: -1,
+          volume: null,
+          amount: 400000000,
+          turnover: 1.5,
+          market_cap: 50000000000,
+          timestamp: "2026-07-10T15:00:00+08:00",
+        },
+        sector: "银行",
+        catalyst_labels: [],
+        historical: {
+          sample_count: 40,
+          win_rate_1d: 55,
+          win_rate_3d: 60,
+          win_rate_5d: 62,
+          avg_return_1d: 1,
+          avg_return_3d: 2,
+          avg_return_5d: 3,
+          note: "历史统计",
+        },
+        technical: null,
+        entry_plan: {
+          state: "ready",
+          entry_low: 9.8,
+          entry_high: 10.1,
+          stop_loss: 9.5,
+          trigger: "放量确认",
+          rationale: "趋势完整",
+        },
+        rank_change: -1,
+      },
+    ],
+  },
+  refresh_job: null,
+  message: null,
+};
+
+const emptyQuotes: LiveQuoteBatch = {
+  meta: response.data!.meta,
+  requested_count: 0,
+  quotes: [],
+  missing_symbols: [],
+};
+
+const emptySparklines: SparklineBatch = {
+  meta: response.data!.meta,
+  requested_count: 0,
+  series: [],
+  missing_symbols: [],
+};
+
+describe("RadarPage", () => {
+  it("filters by risk without inventing missing historical win rates", async () => {
+    const user = userEvent.setup();
+    const quoteLoader = vi.fn().mockResolvedValue(emptyQuotes);
+    const sparklineLoader = vi.fn().mockResolvedValue(emptySparklines);
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={quoteLoader}
+        loadSparklines={sparklineLoader}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    expect(await screen.findByText("甲公司")).toBeInTheDocument();
+    expect(screen.getByText("样本不足")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(quoteLoader).toHaveBeenCalledTimes(1);
+      expect(sparklineLoader).toHaveBeenCalledTimes(1);
+    });
+
+    await user.selectOptions(screen.getByLabelText("风险状态"), "passed");
+
+    expect(screen.queryByText("甲公司")).not.toBeInTheDocument();
+    expect(screen.getByText("乙公司")).toBeInTheDocument();
+  });
+});

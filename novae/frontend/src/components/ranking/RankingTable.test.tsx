@@ -1,0 +1,67 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, it } from "vitest";
+
+import {
+  RankingTable,
+  type RankingColumn,
+  type RankingSort,
+} from "./RankingTable";
+
+type Row = { code: string; name: string; score: number };
+
+const rows: Row[] = [
+  { code: "600001", name: "甲公司", score: 50 },
+  { code: "600002", name: "乙公司", score: 80 },
+  { code: "600003", name: "丙公司", score: 60 },
+];
+
+const columns: RankingColumn<Row>[] = [
+  {
+    id: "stock",
+    label: "股票",
+    width: 160,
+    render: (row) => row.name,
+  },
+  {
+    id: "score",
+    label: "综合评分",
+    width: 120,
+    sortValue: (row) => row.score,
+    render: (row) => row.score,
+  },
+];
+
+function Harness() {
+  const [sort, setSort] = useState<RankingSort | null>(null);
+  return (
+    <RankingTable
+      columns={columns}
+      rows={rows}
+      sort={sort}
+      onSortChange={setSort}
+      onSelect={() => undefined}
+    />
+  );
+}
+
+function renderedOrder(): string[] {
+  return screen.getAllByTestId("ranking-row").map((row) => row.textContent ?? "");
+}
+
+describe("RankingTable", () => {
+  it("cycles sortable headers through descending, ascending and default", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const header = screen.getByRole("button", { name: /综合评分/ });
+
+    expect(renderedOrder()[0]).toContain("甲公司");
+    await user.click(header);
+    expect(renderedOrder()[0]).toContain("乙公司");
+    await user.click(header);
+    expect(renderedOrder()[0]).toContain("甲公司");
+    await user.click(header);
+    expect(renderedOrder()[0]).toContain("甲公司");
+  });
+});

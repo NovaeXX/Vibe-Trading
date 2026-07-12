@@ -12,4 +12,13 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    port: 5173,
+    proxy: {
+      "/api/novae": {
+        target: "http://127.0.0.1:8770",
+        changeOrigin: true,
+      },
+    },
+  },
 });

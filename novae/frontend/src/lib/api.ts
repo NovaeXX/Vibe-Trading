@@ -9,6 +9,21 @@ export type CacheState = "fresh" | "cached" | "stale" | "unavailable";
 export type DataMode = "live" | "previous_close" | "official_close";
 export type SectionState = "fresh" | "cached" | "stale" | "unavailable";
 export type BoardKind = "industry" | "concept";
+export type RiskGate = "passed" | "caution" | "blocked";
+export type JobStatus = "queued" | "running" | "succeeded" | "failed";
+export type EntryState =
+  | "ready"
+  | "wait_pullback"
+  | "wait_confirmation"
+  | "do_not_chase"
+  | "blocked"
+  | "insufficient_data";
+export type GrowthStage =
+  | "accelerating"
+  | "expanding"
+  | "mature"
+  | "repair"
+  | "insufficient_data";
 
 export interface DataMeta {
   source: string;
@@ -76,6 +91,188 @@ export interface MarketOverviewPayload {
   sections: Record<"indices" | "industries" | "concepts" | "sentiment", SectionState>;
 }
 
+export interface JobState {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TechnicalSnapshot {
+  ma5: number;
+  ma10: number;
+  ma20: number;
+  atr14: number;
+  support: number;
+  resistance: number;
+  trend_score: number;
+}
+
+export interface HistoricalPerformance {
+  sample_count: number;
+  win_rate_1d: number | null;
+  win_rate_3d: number | null;
+  win_rate_5d: number | null;
+  avg_return_1d: number | null;
+  avg_return_3d: number | null;
+  avg_return_5d: number | null;
+  note: string;
+}
+
+export interface EntryPlan {
+  state: EntryState;
+  entry_low: number | null;
+  entry_high: number | null;
+  stop_loss: number | null;
+  trigger: string;
+  rationale: string;
+}
+
+export interface RadarRow {
+  rank: number;
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  score: number;
+  confidence: number;
+  risk_gate: RiskGate;
+  risk_flags: string[];
+  dimension_scores: Record<string, number | null>;
+  contributions: Record<string, number>;
+  missing_dimensions: string[];
+  quote: MarketQuote;
+  sector: string | null;
+  catalyst_labels: string[];
+  historical: HistoricalPerformance;
+  technical: TechnicalSnapshot | null;
+  entry_plan: EntryPlan;
+  rank_change: number | null;
+}
+
+export interface RadarRankingPayload {
+  meta: DataMeta;
+  score_version: string;
+  universe_count: number;
+  eligible_count: number;
+  candidate_count: number;
+  blocked_count: number;
+  rows: RadarRow[];
+}
+
+export interface RadarReadResponse {
+  data: RadarRankingPayload | null;
+  refresh_job: JobState | null;
+  message: string | null;
+}
+
+export interface FundamentalProfile {
+  report_period: string | null;
+  financial_periods: number;
+  revenue_yoy: number | null;
+  net_profit_yoy: number | null;
+  gross_margin: number | null;
+  net_margin: number | null;
+  debt_ratio: number | null;
+  current_ratio: number | null;
+  ocf_to_profit: number | null;
+  roe: number | null;
+  rd_ratio: number | null;
+  pe_ttm: number | null;
+  pb: number | null;
+  market_cap: number | null;
+  revenue: number | null;
+  net_profit: number | null;
+  operating_cash_flow: number | null;
+  missing_fields: string[];
+}
+
+export interface PotentialRow {
+  rank: number;
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  score: number;
+  confidence: number;
+  growth_stage: GrowthStage;
+  risk_gate: RiskGate;
+  risk_flags: string[];
+  dimension_scores: Record<string, number | null>;
+  contributions: Record<string, number>;
+  missing_dimensions: string[];
+  quote: MarketQuote;
+  fundamentals: FundamentalProfile;
+  technical: TechnicalSnapshot | null;
+  sector: string | null;
+  catalyst_labels: string[];
+  research_summary: string;
+  rank_change: number | null;
+}
+
+export interface PotentialRankingPayload {
+  meta: DataMeta;
+  score_version: string;
+  method_note: string;
+  universe_count: number;
+  eligible_count: number;
+  candidate_count: number;
+  deep_candidate_count: number;
+  blocked_count: number;
+  rows: PotentialRow[];
+}
+
+export interface PotentialReadResponse {
+  data: PotentialRankingPayload | null;
+  refresh_job: JobState | null;
+  message: string | null;
+}
+
+export interface LiveQuoteBatch {
+  meta: DataMeta;
+  requested_count: number;
+  quotes: MarketQuote[];
+  missing_symbols: string[];
+}
+
+export interface SparklinePoint {
+  timestamp: string;
+  price: number;
+}
+
+export interface SparklineSeries {
+  code: string;
+  exchange: "SH" | "SZ";
+  points: SparklinePoint[];
+}
+
+export interface SparklineBatch {
+  meta: DataMeta;
+  requested_count: number;
+  series: SparklineSeries[];
+  missing_symbols: string[];
+}
+
+export interface KlineBar {
+  timestamp: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  amount: number | null;
+}
+
+export interface KlineSeries {
+  meta: DataMeta;
+  code: string;
+  exchange: "SH" | "SZ";
+  interval: "1m" | "1d";
+  bars: KlineBar[];
+}
+
 export interface MarketOverviewRequest {
   force?: boolean;
   signal?: AbortSignal;
@@ -84,6 +281,41 @@ export interface MarketOverviewRequest {
 export type MarketOverviewLoader = (
   request?: MarketOverviewRequest,
 ) => Promise<MarketOverviewPayload>;
+
+export interface ApiRequest {
+  signal?: AbortSignal;
+}
+
+export type RadarLoader = (request?: ApiRequest) => Promise<RadarReadResponse>;
+export type PotentialLoader = (request?: ApiRequest) => Promise<PotentialReadResponse>;
+export type LiveQuoteLoader = (
+  symbols: string[],
+  request?: ApiRequest,
+) => Promise<LiveQuoteBatch>;
+export type SparklineLoader = (
+  symbols: string[],
+  request?: ApiRequest,
+) => Promise<SparklineBatch>;
+export type KlineLoader = (
+  code: string,
+  request?: ApiRequest,
+) => Promise<KlineSeries>;
+
+async function readJson<Response>(
+  url: string,
+  failureLabel: string,
+  request: ApiRequest = {},
+): Promise<Response> {
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal: request.signal,
+  });
+  if (!response.ok) {
+    throw new Error(`${failureLabel}（${response.status}）`);
+  }
+  return (await response.json()) as Response;
+}
 
 export async function getMarketOverview(
   request: MarketOverviewRequest = {},
@@ -98,4 +330,41 @@ export async function getMarketOverview(
     throw new Error(`市场数据请求失败（${response.status}）`);
   }
   return (await response.json()) as MarketOverviewPayload;
+}
+
+export function getRadarRanking(request: ApiRequest = {}): Promise<RadarReadResponse> {
+  return readJson("/api/novae/v1/radar", "实时雷达请求失败", request);
+}
+
+export function getPotentialRanking(
+  request: ApiRequest = {},
+): Promise<PotentialReadResponse> {
+  return readJson("/api/novae/v1/potential", "高倍潜力请求失败", request);
+}
+
+export function getLiveQuotes(
+  symbols: string[],
+  request: ApiRequest = {},
+): Promise<LiveQuoteBatch> {
+  const query = encodeURIComponent(symbols.join(","));
+  return readJson(`/api/novae/v1/quotes?symbols=${query}`, "实时行情请求失败", request);
+}
+
+export function getSparklines(
+  symbols: string[],
+  request: ApiRequest = {},
+): Promise<SparklineBatch> {
+  const query = encodeURIComponent(symbols.join(","));
+  return readJson(`/api/novae/v1/sparklines?symbols=${query}`, "分时走势请求失败", request);
+}
+
+export function getStockKline(
+  code: string,
+  request: ApiRequest = {},
+): Promise<KlineSeries> {
+  return readJson(
+    `/api/novae/v1/stocks/${encodeURIComponent(code)}/kline?interval=1m&limit=240`,
+    "K 线请求失败",
+    request,
+  );
 }
