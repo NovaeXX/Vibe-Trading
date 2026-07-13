@@ -11,6 +11,37 @@ from novae_api.providers.base import (
 )
 
 
+class AStockMarketRouter:
+    def __init__(self, *, board_providers: Sequence, sentiment_provider) -> None:
+        self._board_providers = tuple(board_providers)
+        self._sentiment_provider = sentiment_provider
+
+    def fetch_boards(self, kind, *, limit: int):
+        warnings: list[str] = []
+        for provider in self._board_providers:
+            try:
+                result = provider.fetch_boards(kind, limit=limit)
+            except ProviderError as error:
+                warnings.append(f"{provider.name}: {error}")
+                continue
+            except Exception as error:
+                warnings.append(f"{provider.name}: unexpected failure: {error}")
+                continue
+            if not result.data:
+                warnings.append(f"{provider.name}: returned no board rows")
+                continue
+            return ProviderResult(
+                source=result.source,
+                as_of=result.as_of,
+                data=result.data,
+                warnings=tuple([*warnings, *result.warnings]),
+            )
+        raise AllProvidersFailed("; ".join(warnings) or "no board provider returned data")
+
+    def fetch_sentiment(self, trade_date):
+        return self._sentiment_provider.fetch_sentiment(trade_date)
+
+
 class AStockRouter:
     def __init__(
         self,

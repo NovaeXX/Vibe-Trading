@@ -8,7 +8,8 @@ from novae_api.providers.astock.eastmoney import (
     EastmoneyQuoteProvider,
 )
 from novae_api.providers.astock.mootdx import MootdxQuoteProvider
-from novae_api.providers.astock.router import AStockRouter
+from novae_api.providers.astock.router import AStockMarketRouter, AStockRouter
+from novae_api.providers.astock.sina import SinaMarketProvider
 from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.services.market_overview import MarketOverviewService
 from novae_api.services.trading_calendar import ChinaTradingCalendar
@@ -27,9 +28,14 @@ def create_market_overview_service() -> MarketOverviewService:
         primary_quote_providers=[TencentQuoteProvider(), MootdxQuoteProvider()],
         eastmoney=EastmoneyQuoteProvider(client=eastmoney_client),
     )
+    eastmoney_market = EastmoneyMarketProvider(client=eastmoney_client)
+    market_router = AStockMarketRouter(
+        board_providers=[eastmoney_market, SinaMarketProvider()],
+        sentiment_provider=eastmoney_market,
+    )
     return MarketOverviewService(
         quote_provider=quote_router,
-        market_provider=EastmoneyMarketProvider(client=eastmoney_client),
+        market_provider=market_router,
         calendar=ChinaTradingCalendar(),
         persistent_cache=CacheStore(database),
     )
