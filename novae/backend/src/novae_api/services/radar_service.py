@@ -1,6 +1,6 @@
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from typing import Protocol
 
@@ -25,9 +25,13 @@ from novae_api.scoring.radar import (
     score_radar,
 )
 from novae_api.scoring.risk_gate import RiskInputs, assess_risk
+from novae_api.services.radar_enrichment import (
+    RadarEnrichment,
+    merge_risk_enrichment,
+)
 from novae_api.services.trading_calendar import ChinaTradingCalendar
 
-SCORE_VERSION = "radar-v1.0.0"
+SCORE_VERSION = "radar-v1.1.0"
 
 
 class UniverseProvider(Protocol):
@@ -36,16 +40,6 @@ class UniverseProvider(Protocol):
 
 class HistoryProvider(Protocol):
     def fetch_daily(self, symbol, *, limit: int): ...
-
-
-@dataclass(frozen=True, slots=True)
-class RadarEnrichment:
-    sector: str | None = None
-    sector_strength: float | None = None
-    fund_flow: float | None = None
-    catalyst: float | None = None
-    catalyst_labels: tuple[str, ...] = ()
-    risk: RiskInputs = field(default_factory=RiskInputs)
 
 
 class RadarEnrichmentProvider(Protocol):
@@ -114,6 +108,7 @@ class RadarService:
         universe: UniverseProvider,
         history: HistoryProvider,
         enrichment: RadarEnrichmentProvider,
+        risk_enrichment: RadarEnrichmentProvider | None = None,
         candidate_limit: int = 300,
         top_n: int = 100,
         history_limit: int = 260,
@@ -132,6 +127,7 @@ class RadarService:
         self._universe = universe
         self._history = history
         self._enrichment = enrichment
+        self._risk_enrichment = risk_enrichment
         self._candidate_limit = candidate_limit
         self._top_n = top_n
         self._history_limit = history_limit
@@ -174,6 +170,21 @@ class RadarService:
 
         light_candidates = self._light_candidates(eligible_members, enrichment_rows)
         candidates = light_candidates[: self._candidate_limit]
+        risk_rows: Mapping[str, RadarEnrichment] = {}
+        risk_enrichment_failed = False
+        if self._risk_enrichment is not None and candidates:
+            try:
+                risk_result = self._risk_enrichment.fetch(
+                    [candidate.member.security for candidate in candidates],
+                    trade_date=moment.trade_date,
+                )
+                risk_rows = risk_result.data
+                warnings.extend(risk_result.warnings)
+                sources.append(risk_result.source)
+                as_of_values.append(risk_result.as_of)
+            except ProviderError as error:
+                warnings.append(f"风险补充数据不可用: {error}")
+                risk_enrichment_failed = True
         rows: list[RadarRow] = []
         blocked_count = 0
         recent_or_short_history_count = 0
@@ -208,7 +219,10 @@ class RadarService:
                 technical = calculate_technical(bars)
 
             historical = summarize_history(detect_signal_outcomes(bars))
-            enrichment = candidate.enrichment
+            enrichment = merge_risk_enrichment(
+                candidate.enrichment,
+                risk_rows.get(security.qualified),
+            )
             at_limit_up = bool(
                 quote.limit_up is not None
                 and quote.price is not None
@@ -301,7 +315,9 @@ class RadarService:
         ]
         warnings = list(dict.fromkeys(warnings))
         cache_state = (
-            CacheState.STALE if history_failures or enrichment_failed else CacheState.FRESH
+            CacheState.STALE
+            if history_failures or enrichment_failed or risk_enrichment_failed
+            else CacheState.FRESH
         )
         return RadarRanking(
             meta=DataMeta(
@@ -365,4 +381,3 @@ class RadarService:
         return "退" in normalized or normalized.startswith(
             ("ST", "*ST", "S*ST", "SST", "PT")
         )
-

@@ -103,6 +103,24 @@ class StaticEnrichment:
         )
 
 
+class RecordingRiskEnrichment:
+    def __init__(self) -> None:
+        self.codes: list[str] = []
+
+    def fetch(self, securities, *, trade_date: date):
+        self.codes = [security.qualified for security in securities]
+        return ProviderResult(
+            source="risk-snapshot",
+            as_of=NOW,
+            data={
+                security.qualified: RadarEnrichment(
+                    risk=RiskInputs(risk_data_complete=True)
+                )
+                for security in securities
+            },
+        )
+
+
 def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() -> None:
     history = RecordingHistory()
     service = RadarService(
@@ -122,5 +140,21 @@ def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() ->
     assert ranking.blocked_count == 1
     assert [row.code for row in ranking.rows] == ["600001", "600002"]
     assert ranking.rows[0].rank_change == 4
-    assert ranking.score_version == "radar-v1.0.0"
+    assert ranking.score_version == "radar-v1.1.0"
 
+
+def test_radar_fetches_deep_risk_only_for_light_candidates() -> None:
+    risk = RecordingRiskEnrichment()
+    service = RadarService(
+        universe=StaticUniverse(),
+        history=RecordingHistory(),
+        enrichment=StaticEnrichment(),
+        risk_enrichment=risk,
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: NOW,
+    )
+
+    service.generate()
+
+    assert risk.codes == ["600000.SH", "600001.SH", "600002.SH"]
