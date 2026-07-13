@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew NOVAE IP address TLS certificate
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/novae/certbot-ip/bin/certbot renew --quiet --cert-name 36.151.146.124
