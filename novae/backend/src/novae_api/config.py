@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8770
     database_path: Path = BACKEND_ROOT.parent / "data" / "novae.db"
+    owner_passcode_prefix: str = "mfm"
+    session_cookie_name: str = "novae_session"
+    session_ttl_hours: int = 24
+    session_cookie_secure: bool = False
+    auth_max_failures: int = 5
+    auth_failure_window_seconds: int = 600
 
     @field_validator("database_path", mode="before")
     @classmethod

@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from novae_api.api.routes.auth import is_request_authorized, router as auth_router
 from novae_api.api.routes.health import router as health_router
 from novae_api.api.routes.announcements import router as announcements_router
 from novae_api.api.routes.jobs import router as jobs_router
@@ -7,6 +8,7 @@ from novae_api.api.routes.market import router as market_router
 from novae_api.api.routes.multibagger import router as multibagger_router
 from novae_api.api.routes.quotes import router as quotes_router
 from novae_api.api.routes.radar import router as radar_router
+from novae_api.api.routes.watchlists import router as watchlists_router
 from novae_api.config import get_settings
 
 settings = get_settings()
@@ -17,6 +19,8 @@ app = FastAPI(
     docs_url=f"{settings.api_prefix}/docs",
     openapi_url=f"{settings.api_prefix}/openapi.json",
 )
+app.state.job_authorizer = is_request_authorized
+app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(announcements_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
@@ -24,3 +28,4 @@ app.include_router(jobs_router, prefix=settings.api_prefix)
 app.include_router(radar_router, prefix=settings.api_prefix)
 app.include_router(multibagger_router, prefix=settings.api_prefix)
 app.include_router(quotes_router, prefix=settings.api_prefix)
+app.include_router(watchlists_router, prefix=settings.api_prefix)
