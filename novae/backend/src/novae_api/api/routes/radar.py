@@ -22,6 +22,9 @@ from novae_api.providers.astock.history import (
     BaiduKlineProvider,
     MootdxKlineProvider,
 )
+from novae_api.providers.astock.router import AStockMarketRouter, AStockSignalRouter
+from novae_api.providers.astock.sina import SinaMarketProvider
+from novae_api.providers.astock.sina_signals import SinaSignalSnapshotProvider
 from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.astock.ths import ThsProvider
 from novae_api.services.eligibility import EligibilityPolicy
@@ -51,8 +54,15 @@ def create_radar_service(
     tencent = TencentQuoteProvider()
     ths = ThsProvider()
     eastmoney_client = EastmoneyClient()
-    signals = EastmoneySignalSnapshotProvider(client=eastmoney_client)
-    market = EastmoneyMarketProvider(client=eastmoney_client)
+    eastmoney_signals = EastmoneySignalSnapshotProvider(client=eastmoney_client)
+    eastmoney_market = EastmoneyMarketProvider(client=eastmoney_client)
+    signals = AStockSignalRouter(
+        providers=[eastmoney_signals, SinaSignalSnapshotProvider()]
+    )
+    market = AStockMarketRouter(
+        board_providers=[eastmoney_market, SinaMarketProvider()],
+        sentiment_provider=eastmoney_market,
+    )
     risk_snapshots = EastmoneyRiskSnapshotProvider(client=eastmoney_client)
     announcements = announcement_service or create_announcement_service()
     signal_enrichment = AStockRadarEnrichmentProvider(

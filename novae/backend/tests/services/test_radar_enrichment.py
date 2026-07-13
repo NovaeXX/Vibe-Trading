@@ -114,6 +114,33 @@ def test_signal_enrichment_scores_sector_and_fund_flow_without_fabrication() -> 
     assert rows["600519.SH"].fund_flow is None
 
 
+def test_sector_strength_renormalizes_when_sina_has_no_breadth_counts() -> None:
+    signals = {
+        "600000.SH": signal(
+            "600000",
+            "SH",
+            industry="银行",
+            main_net_inflow=100,
+            main_net_ratio=5,
+        )
+    }
+    boards = [
+        BoardSnapshot(
+            rank=1,
+            kind=BoardKind.INDUSTRY,
+            code="hangye_ZJ66",
+            name="银行",
+            pct=1.4,
+            leader="浦发银行",
+            leader_pct=1.4,
+        )
+    ]
+
+    row = build_signal_enrichment(signals, boards)["600000.SH"]
+
+    assert row.sector_strength == 50.0
+
+
 def test_signal_enrichment_merges_ths_catalyst_without_replacing_industry() -> None:
     signals = {
         "600000.SH": signal(

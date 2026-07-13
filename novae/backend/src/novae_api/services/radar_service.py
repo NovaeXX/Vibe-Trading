@@ -69,7 +69,13 @@ class ThsRadarEnrichmentProvider:
     ) -> ProviderResult[dict[str, RadarEnrichment]]:
         result = self._provider.fetch_hot_reasons(trade_date)
         requested = {security.qualified for security in securities}
-        rows: dict[str, RadarEnrichment] = {}
+        rows: dict[str, RadarEnrichment] = {
+            key: RadarEnrichment(
+                catalyst=0.0,
+                risk=RiskInputs(risk_data_complete=False),
+            )
+            for key in requested
+        }
         for hot in result.data:
             key = f"{hot.code}.{hot.exchange}"
             if key not in requested:
@@ -371,6 +377,14 @@ class RadarService:
                 row.dimension_scores.get(key) is not None for row in rows
             )
             coverage = round(available / total * 100, 1) if total else 0.0
+            reason = None
+            if available < total:
+                reason = f"{total - available} 只股票缺少该维度"
+                if dimension is RadarDimension.HISTORICAL_PERFORMANCE:
+                    reason = (
+                        f"{total - available} 只股票历史信号样本不足 30 次，"
+                        "暂不计算胜率；并非 K 线缺失"
+                    )
             dimensions[key] = DimensionQuality(
                 available_count=available,
                 total_count=total,
@@ -378,11 +392,7 @@ class RadarService:
                 source=source,
                 as_of=as_of,
                 degraded=available < total,
-                reason=(
-                    None
-                    if available == total
-                    else f"{total - available} 只股票缺少该维度"
-                ),
+                reason=reason,
             )
             if available == total and total:
                 complete.append(key)

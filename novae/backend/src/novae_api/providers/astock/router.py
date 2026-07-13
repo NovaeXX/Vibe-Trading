@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from novae_api.models.market import Quote
+from novae_api.models.signals import SignalSnapshot
 from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
 from novae_api.providers.base import (
     AllProvidersFailed,
@@ -137,3 +138,68 @@ class AStockRouter:
             if result.source not in used_sources:
                 used_sources.append(result.source)
             timestamps.append(result.as_of)
+
+
+class AStockSignalRouter:
+    def __init__(self, *, providers: Sequence) -> None:
+        if not providers:
+            raise ValueError("at least one signal provider is required")
+        self._providers = tuple(providers)
+
+    def fetch(
+        self,
+        symbols: list[AStockSymbol],
+    ) -> ProviderResult[dict[str, SignalSnapshot]]:
+        unique = {
+            symbol.qualified: symbol
+            for symbol in dict.fromkeys(symbols)
+        }
+        if not unique:
+            return ProviderResult(
+                source="none",
+                as_of=datetime.now(timezone.utc),
+                data={},
+            )
+
+        unresolved = dict(unique)
+        snapshots: dict[str, SignalSnapshot] = {}
+        warnings: list[str] = []
+        used_sources: list[str] = []
+        timestamps: list[datetime] = []
+        for provider in self._providers:
+            if not unresolved:
+                break
+            try:
+                result = provider.fetch(list(unresolved.values()))
+            except ProviderError as error:
+                warnings.append(f"{provider.name}: {error}")
+                continue
+            except Exception as error:
+                warnings.append(f"{provider.name}: unexpected failure: {error}")
+                continue
+
+            accepted = False
+            for key, snapshot in result.data.items():
+                if key not in unresolved:
+                    continue
+                snapshots[key] = snapshot
+                unresolved.pop(key)
+                accepted = True
+            warnings.extend(result.warnings)
+            if accepted:
+                used_sources.append(result.source)
+                timestamps.append(result.as_of)
+
+        if not snapshots:
+            detail = "; ".join(warnings) or "no signal provider returned data"
+            raise AllProvidersFailed(detail)
+        if unresolved:
+            warnings.append(
+                f"unresolved signals: {', '.join(sorted(unresolved)[:10])}"
+            )
+        return ProviderResult(
+            source="+".join(dict.fromkeys(used_sources)),
+            as_of=max(timestamps) if timestamps else datetime.now(timezone.utc),
+            data=snapshots,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )

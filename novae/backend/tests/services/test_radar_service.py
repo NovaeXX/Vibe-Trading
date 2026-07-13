@@ -8,9 +8,14 @@ from novae_api.models.universe import (
     UniverseMember,
     UniverseSnapshot,
 )
+from novae_api.providers.astock.ths import HotReason
 from novae_api.providers.base import ProviderResult
 from novae_api.scoring.risk_gate import RiskInputs
-from novae_api.services.radar_service import RadarEnrichment, RadarService
+from novae_api.services.radar_service import (
+    RadarEnrichment,
+    RadarService,
+    ThsRadarEnrichmentProvider,
+)
 
 
 NOW = datetime(2026, 7, 10, 7, 0, tzinfo=timezone.utc)
@@ -196,3 +201,53 @@ def test_radar_reports_structured_dimension_coverage() -> None:
     assert quality.dimensions["fund_flow"].available_count == 2
     assert "sector_strength" in quality.complete_dimensions
     assert "fund_flow" not in quality.missing_dimensions
+
+
+def test_ths_success_marks_non_hot_stocks_as_observed_zero_catalyst() -> None:
+    class StaticThs:
+        def fetch_hot_reasons(self, trade_date: date):
+            return ProviderResult(
+                source="ths",
+                as_of=NOW,
+                data=[
+                    HotReason(
+                        code="600000",
+                        exchange="SH",
+                        name="样本0",
+                        reason="芯片+国产替代",
+                    )
+                ],
+            )
+
+    securities = [member.security for member in StaticUniverse().get_snapshot().members[:2]]
+    result = ThsRadarEnrichmentProvider(StaticThs()).fetch(
+        securities,
+        trade_date=date(2026, 7, 10),
+    )
+
+    assert result.data["600000.SH"].catalyst == 70
+    assert result.data["600001.SH"].catalyst == 0
+    assert result.data["600001.SH"].catalyst_labels == ()
+
+
+def test_history_quality_explains_sample_threshold_instead_of_source_failure() -> None:
+    class ShortHistory:
+        def fetch_daily(self, symbol, *, limit: int):
+            return ProviderResult(source="mootdx", as_of=NOW, data=bars()[:40])
+
+    service = RadarService(
+        universe=StaticUniverse(),
+        history=ShortHistory(),
+        enrichment=CompleteSignalEnrichment(),
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate()
+
+    quality = ranking.data_quality.dimensions["historical_performance"]
+    assert quality.degraded is True
+    assert quality.reason is not None
+    assert "30 次" in quality.reason
+    assert "并非 K 线缺失" in quality.reason

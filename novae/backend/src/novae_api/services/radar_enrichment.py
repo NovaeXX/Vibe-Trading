@@ -201,10 +201,25 @@ def sector_strength_scores(
         )
         pct = pct_scores[board.name]
         leader = leader_scores[board.name]
+        components = [
+            (pct, 0.5),
+            (breadth, 0.3),
+            (leader, 0.2),
+        ]
+        available = [
+            (value, weight)
+            for value, weight in components
+            if value is not None
+        ]
+        total_weight = sum(weight for _, weight in available)
         scores[board.name] = (
-            None
-            if pct is None or breadth is None or leader is None
-            else round(pct * 0.5 + breadth * 0.3 + leader * 0.2, 1)
+            round(
+                sum(value * weight for value, weight in available)
+                / total_weight,
+                1,
+            )
+            if total_weight
+            else None
         )
     return scores
 
