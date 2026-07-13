@@ -1,0 +1,24 @@
+[Unit]
+Description=NOVAE A-share Research API
+After=network-online.target news-web.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=novae
+Group=novae
+WorkingDirectory=/opt/novae/backend
+Environment=HOME=/var/lib/novae
+EnvironmentFile=/etc/novae/novae.env
+ExecStart=/opt/novae/venv/bin/python -m uvicorn novae_api.main:app --host 127.0.0.1 --port 8770
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/novae
+
+[Install]
+WantedBy=multi-user.target

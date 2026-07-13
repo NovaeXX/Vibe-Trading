@@ -6,8 +6,8 @@ NOVAE 是一个与现有 Berkshire/Vibe 运行时隔离的 A股投研网页系�
 
 - `backend/`：FastAPI API 服务，生产端口为 `8770`。
 - `frontend/`：React + TypeScript + Vite 前端。
-- `tests/`：后续端到端与性能测试。
-- `deploy/`：后续 systemd、Nginx 和部署脚本。
+- `backend/tests/`：接口、数据源、评分、存储与性能测试。
+- `deploy/`：systemd、Nginx、生产环境和健康检查模板。
 
 ## 本地启动
 
@@ -28,3 +28,21 @@ $env:Path = "E:\AI\node.js;$env:Path"
 ```
 
 开发环境前端地址为 `http://127.0.0.1:5173/`，`/api/novae` 会代理到本地后端。
+
+## 生产结构
+
+- Nginx 直接提供 `frontend/dist` 的静态文件，页面刷新不会经过 Node.js。
+- FastAPI 仅监听服务器本机 `127.0.0.1:8770`，公网只通过 `/api/novae/` 访问。
+- SQLite 数据库存放在 `/var/lib/novae/novae.db`，代码升级不会覆盖自选股和报告历史。
+- 每日日报通过内网读取 NOVAE News 的 `http://127.0.0.1:8000/api/latest`，不直接读取新闻数据库。
+- `novae-api.service` 使用独立的 `novae` 系统用户，并限制可写目录为 `/var/lib/novae`。
+
+生产模板位于 `deploy/`。首次部署时，把生产环境文件保存为 `/etc/novae/novae.env`，只允许 root 与 `novae` 用户读取；授权码规则不得写入前端代码或页面文案。
+
+部署后的检查命令：
+
+```bash
+bash /opt/novae/deploy/check-novae-health.sh \
+  http://127.0.0.1:8770/api/novae/v1/health \
+  http://127.0.0.1/
+```
