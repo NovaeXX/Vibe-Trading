@@ -2274,6 +2274,52 @@ button {
   white-space: pre-wrap;
 }
 
+.drawer-announcement-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.drawer-announcement-panel > header h3,
+.drawer-announcement-panel > header p,
+.announcement-source-warning,
+.announcement-empty {
+  margin: 0;
+}
+
+.drawer-announcement-panel > header h3 {
+  color: var(--ink);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.drawer-announcement-panel > header p {
+  margin-top: 4px;
+  color: var(--subtle);
+  font-size: 9px;
+}
+
+.drawer-announcement-panel .drawer-loading svg.lucide-loader-circle {
+  animation: spin 900ms linear infinite;
+}
+
+.announcement-source-warning,
+.announcement-empty {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--warning);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.announcement-empty {
+  color: var(--muted);
+}
+
 @keyframes loading-cat-bob {
   to {
     transform: translateY(-4px);

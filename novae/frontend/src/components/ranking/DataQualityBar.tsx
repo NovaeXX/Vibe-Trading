@@ -18,6 +18,12 @@ const sourceLabels: Record<string, string> = {
   mootdx: "mootdx 行情",
   cninfo: "巨潮资讯",
   "eastmoney-push2": "东方财富实时数据",
+  "eastmoney-datacenter": "东方财富风险数据",
+  eastmoney: "东方财富板块数据",
+  "sina-moneyflow": "新浪资金流",
+  sina: "新浪财经",
+  ths: "同花顺热点",
+  baidu: "百度股市通",
 };
 
 function sourceLabel(source: string) {

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { KlineSeries, RadarRow } from "../../lib/api";
+import type { RadarRow } from "../../lib/api";
 import { StockDrawer } from "./StockDrawer";
 
 const row: RadarRow = {
@@ -81,21 +81,6 @@ const row: RadarRow = {
   ],
 };
 
-const kline: KlineSeries = {
-  meta: {
-    source: "mootdx",
-    as_of: "2026-07-10T15:00:00+08:00",
-    trade_date: "2026-07-10",
-    market_phase: "after_close",
-    cache_state: "fresh",
-    warnings: [],
-  },
-  code: "600001",
-  exchange: "SH",
-  interval: "1m",
-  bars: [],
-};
-
 describe("StockDrawer", () => {
   it("shows risk evidence and keeps the source link when a PDF cannot be parsed", async () => {
     const user = userEvent.setup();
@@ -111,7 +96,7 @@ describe("StockDrawer", () => {
       <StockDrawer
         row={row}
         onClose={vi.fn()}
-        loadKline={vi.fn().mockResolvedValue(kline)}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
         loadAnnouncement={loadAnnouncement}
       />,
     );
@@ -128,6 +113,62 @@ describe("StockDrawer", () => {
     expect(screen.getByRole("link", { name: "在巨潮资讯查看原文" })).toHaveAttribute(
       "href",
       "https://static.cninfo.com.cn/announcement-1.pdf",
+    );
+  });
+
+  it("loads the complete company announcement list on demand and reads full text", async () => {
+    const user = userEvent.setup();
+    const loadStockAnnouncements = vi.fn().mockResolvedValue({
+      source: "cninfo",
+      as_of: "2026-07-10T15:00:00+08:00",
+      warnings: [],
+      announcements: [
+        {
+          id: "announcement-2",
+          code: "600001",
+          title: "2026年半年度业绩预告",
+          category: "业绩预告",
+          published_at: "2026-07-09T18:00:00+08:00",
+          url: "https://www.cninfo.com.cn/new/disclosure/detail?announcementId=announcement-2",
+          pdf_url: "https://static.cninfo.com.cn/announcement-2.pdf",
+        },
+      ],
+    });
+    const loadAnnouncement = vi.fn().mockResolvedValue({
+      announcement_id: "announcement-2",
+      status: "ready",
+      text: "预计本报告期归属于上市公司股东的净利润同比增长。",
+      source_url: "https://static.cninfo.com.cn/announcement-2.pdf",
+      parsed_at: "2026-07-10T15:01:00+08:00",
+      error: null,
+    });
+    render(
+      <StockDrawer
+        row={row}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+        loadStockAnnouncements={loadStockAnnouncements}
+        loadAnnouncement={loadAnnouncement}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "公司公告" }));
+
+    expect(await screen.findByText("2026年半年度业绩预告")).toBeInTheDocument();
+    expect(loadStockAnnouncements).toHaveBeenCalledWith(
+      "600001",
+      20,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "读取公告全文" }));
+
+    expect(
+      await screen.findByText("预计本报告期归属于上市公司股东的净利润同比增长。"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "在巨潮资讯查看原文" })).toHaveAttribute(
+      "href",
+      "https://static.cninfo.com.cn/announcement-2.pdf",
     );
   });
 });

@@ -420,6 +420,11 @@ export type AnnouncementLoader = (
   announcementId: string,
   request?: ApiRequest,
 ) => Promise<AnnouncementContent>;
+export type StockAnnouncementsLoader = (
+  code: string,
+  limit?: number,
+  request?: ApiRequest,
+) => Promise<AnnouncementListResponse>;
 
 export class ApiError extends Error {
   readonly status: number;

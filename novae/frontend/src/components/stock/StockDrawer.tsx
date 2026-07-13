@@ -1,16 +1,20 @@
-import { ExternalLink, FileText, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { ExternalLink, FileText, LoaderCircle, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import {
   getAnnouncementContent,
+  getStockAnnouncements,
   getStockKline,
+  type Announcement,
   type AnnouncementContent,
   type AnnouncementLoader,
+  type AnnouncementRiskSummary,
   type KlineLoader,
   type KlineSeries,
   type MarketQuote,
   type PotentialRow,
   type RadarRow,
+  type StockAnnouncementsLoader,
 } from "../../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
 import { WatchButton } from "../watchlist/WatchButton";
@@ -49,6 +53,7 @@ interface StockDrawerProps {
   onClose: () => void;
   loadKline?: KlineLoader;
   loadAnnouncement?: AnnouncementLoader;
+  loadStockAnnouncements?: StockAnnouncementsLoader;
 }
 
 interface AnnouncementReadState {
@@ -71,18 +76,72 @@ const announcementRiskLabels = {
   blocked: "阻断",
 } as const;
 
+type AnnouncementSummary = Pick<
+  Announcement,
+  "id" | "title" | "category" | "published_at" | "url" | "pdf_url"
+>;
+
+interface AnnouncementArticleProps {
+  announcement: AnnouncementSummary;
+  readState?: AnnouncementReadState;
+  riskLevel?: AnnouncementRiskSummary["risk_level"];
+  onRead: (announcementId: string) => void;
+}
+
+function AnnouncementArticle({
+  announcement,
+  readState,
+  riskLevel,
+  onRead,
+}: AnnouncementArticleProps) {
+  const sourceUrl = readState?.content?.source_url ?? announcement.pdf_url ?? announcement.url;
+  return (
+    <article className="announcement-item" data-risk={riskLevel ?? "info"}>
+      <header>
+        <span>{riskLevel ? announcementRiskLabels[riskLevel] : announcement.category ?? "公司公告"}</span>
+        <time dateTime={announcement.published_at}>{announcement.published_at.slice(0, 10)}</time>
+      </header>
+      <h4>{announcement.title}</h4>
+      <div className="announcement-actions">
+        <button type="button" disabled={readState?.loading} onClick={() => onRead(announcement.id)}>
+          {readState?.loading ? <LoaderCircle aria-hidden="true" size={14} /> : <FileText aria-hidden="true" size={14} />}
+          {readState?.loading ? "正在读取" : "读取公告全文"}
+        </button>
+        <a href={sourceUrl} target="_blank" rel="noreferrer">
+          在巨潮资讯查看原文<ExternalLink aria-hidden="true" size={13} />
+        </a>
+      </div>
+      <div className={`announcement-read-state${readState ? " is-active" : ""}`} aria-live="polite">
+        {readState?.loading ? <p>正在解析公告全文...</p> : null}
+        {readState?.content?.status === "ready" && readState.content.text ? (
+          <div className="announcement-content" tabIndex={0}>{readState.content.text}</div>
+        ) : null}
+        {readState?.content?.status === "unparseable" ? <p>该公告为扫描版，暂不能提取文字</p> : null}
+        {readState?.content?.status === "failed" ? <p>公告全文读取失败：{readState.content.error ?? "请打开原文查看"}</p> : null}
+        {readState?.error ? <p>公告全文读取失败：{readState.error}</p> : null}
+      </div>
+    </article>
+  );
+}
+
 export function StockDrawer({
   row,
   liveQuote,
   onClose,
   loadKline = getStockKline,
   loadAnnouncement = getAnnouncementContent,
+  loadStockAnnouncements = getStockAnnouncements,
 }: StockDrawerProps) {
-  const [activeTab, setActiveTab] = useState<"chart" | "score" | "risk">("chart");
+  const [activeTab, setActiveTab] = useState<"chart" | "score" | "risk" | "announcements">("chart");
   const [kline, setKline] = useState<KlineSeries | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcementReads, setAnnouncementReads] = useState<Record<string, AnnouncementReadState>>({});
+  const [companyAnnouncements, setCompanyAnnouncements] = useState<Announcement[]>([]);
+  const [companyAnnouncementWarnings, setCompanyAnnouncementWarnings] = useState<string[]>([]);
+  const [companyAnnouncementsLoading, setCompanyAnnouncementsLoading] = useState(false);
+  const [companyAnnouncementsError, setCompanyAnnouncementsError] = useState<string | null>(null);
+  const [companyAnnouncementsCode, setCompanyAnnouncementsCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!row) return;
@@ -90,6 +149,10 @@ export function StockDrawer({
     setKline(null);
     setError(null);
     setAnnouncementReads({});
+    setCompanyAnnouncements([]);
+    setCompanyAnnouncementWarnings([]);
+    setCompanyAnnouncementsError(null);
+    setCompanyAnnouncementsCode(null);
     const controller = new AbortController();
     setLoading(true);
     void loadKline(row.code, { signal: controller.signal })
@@ -104,6 +167,35 @@ export function StockDrawer({
       });
     return () => controller.abort();
   }, [loadKline, row]);
+
+  useEffect(() => {
+    if (
+      activeTab !== "announcements"
+      || !row
+      || companyAnnouncementsCode === row.code
+    ) return;
+    const controller = new AbortController();
+    setCompanyAnnouncementsLoading(true);
+    setCompanyAnnouncementsError(null);
+    void loadStockAnnouncements(row.code, 20, { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setCompanyAnnouncements(result.announcements);
+        setCompanyAnnouncementWarnings(result.warnings);
+        setCompanyAnnouncementsCode(row.code);
+      })
+      .catch((caught) => {
+        if (controller.signal.aborted) return;
+        setCompanyAnnouncementsError(
+          caught instanceof Error ? caught.message : "公司公告暂不可用",
+        );
+        setCompanyAnnouncementsCode(row.code);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCompanyAnnouncementsLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, companyAnnouncementsCode, loadStockAnnouncements, row]);
 
   useEffect(() => {
     if (!row) return;
@@ -175,6 +267,7 @@ export function StockDrawer({
           <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>1分钟K线</button>
           <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button>
           <button type="button" role="tab" aria-selected={activeTab === "risk"} onClick={() => setActiveTab("risk")}>风险与缺失</button>
+          <button type="button" role="tab" aria-selected={activeTab === "announcements"} onClick={() => setActiveTab("announcements")}>公司公告</button>
         </div>
 
         <div className="stock-drawer-body">
@@ -267,33 +360,14 @@ export function StockDrawer({
                       <div className="announcement-list">
                         {row.announcements.map((announcement) => {
                           const readState = announcementReads[announcement.id];
-                          const sourceUrl = readState?.content?.source_url ?? announcement.url;
                           return (
-                            <article className="announcement-item" data-risk={announcement.risk_level} key={announcement.id}>
-                              <header>
-                                <span>{announcementRiskLabels[announcement.risk_level]}</span>
-                                <time dateTime={announcement.published_at}>{announcement.published_at.slice(0, 10)}</time>
-                              </header>
-                              <h4>{announcement.title}</h4>
-                              <div className="announcement-actions">
-                                <button type="button" disabled={readState?.loading} onClick={() => void readAnnouncement(announcement.id)}>
-                                  {readState?.loading ? <LoaderCircle aria-hidden="true" size={14} /> : <FileText aria-hidden="true" size={14} />}
-                                  {readState?.loading ? "正在读取" : "读取公告全文"}
-                                </button>
-                                <a href={sourceUrl} target="_blank" rel="noreferrer">
-                                  在巨潮资讯查看原文<ExternalLink aria-hidden="true" size={13} />
-                                </a>
-                              </div>
-                              <div className={`announcement-read-state${readState ? " is-active" : ""}`} aria-live="polite">
-                                {readState?.loading ? <p>正在解析公告全文...</p> : null}
-                                {readState?.content?.status === "ready" && readState.content.text ? (
-                                  <div className="announcement-content" tabIndex={0}>{readState.content.text}</div>
-                                ) : null}
-                                {readState?.content?.status === "unparseable" ? <p>该公告为扫描版，暂不能提取文字</p> : null}
-                                {readState?.content?.status === "failed" ? <p>公告全文读取失败：{readState.content.error ?? "请打开原文查看"}</p> : null}
-                                {readState?.error ? <p>公告全文读取失败：{readState.error}</p> : null}
-                              </div>
-                            </article>
+                            <AnnouncementArticle
+                              announcement={announcement}
+                              readState={readState}
+                              riskLevel={announcement.risk_level}
+                              onRead={(announcementId) => void readAnnouncement(announcementId)}
+                              key={announcement.id}
+                            />
                           );
                         })}
                       </div>
@@ -322,6 +396,55 @@ export function StockDrawer({
                   <p>{row.historical.note}，样本数 {row.historical.sample_count}。</p>
                 </div>
               )}
+            </section>
+          ) : null}
+
+          {activeTab === "announcements" ? (
+            <section className="drawer-announcement-panel" aria-label="公司公告">
+              <header>
+                <div>
+                  <h3>公司公告</h3>
+                  <p>最近 {companyAnnouncements.length || 20} 条 · 巨潮资讯</p>
+                </div>
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="刷新公司公告"
+                  title="刷新公司公告"
+                  onClick={() => setCompanyAnnouncementsCode(null)}
+                >
+                  <RefreshCw aria-hidden="true" size={16} />
+                </button>
+              </header>
+              {companyAnnouncementsLoading ? (
+                <div className="drawer-loading" role="status">
+                  <LoaderCircle aria-hidden="true" size={16} />正在读取公司公告...
+                </div>
+              ) : null}
+              {companyAnnouncementsError ? (
+                <div className="drawer-error" role="alert">
+                  <TriangleAlert aria-hidden="true" size={18} />
+                  <span>{companyAnnouncementsError}</span>
+                </div>
+              ) : null}
+              {companyAnnouncementWarnings.length ? (
+                <p className="announcement-source-warning">{companyAnnouncementWarnings.join("；")}</p>
+              ) : null}
+              {!companyAnnouncementsLoading && !companyAnnouncementsError && !companyAnnouncements.length ? (
+                <p className="announcement-empty">暂无可展示的公司公告。</p>
+              ) : null}
+              {companyAnnouncements.length ? (
+                <div className="announcement-list">
+                  {companyAnnouncements.map((announcement) => (
+                    <AnnouncementArticle
+                      announcement={announcement}
+                      readState={announcementReads[announcement.id]}
+                      onRead={(announcementId) => void readAnnouncement(announcementId)}
+                      key={announcement.id}
+                    />
+                  ))}
+                </div>
+              ) : null}
             </section>
           ) : null}
         </div>
