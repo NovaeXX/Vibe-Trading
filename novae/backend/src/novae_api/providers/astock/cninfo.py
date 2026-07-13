@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -12,6 +13,7 @@ from novae_api.providers.base import ProviderError, ProviderResult, SourceTimeou
 CNINFO_ORG_MAP_URL = "https://www.cninfo.com.cn/new/data/szse_stock.json"
 CNINFO_ANNOUNCEMENT_URL = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
 CNINFO_DETAIL_URL = "https://www.cninfo.com.cn/new/disclosure/detail?annoId={announcement_id}"
+CNINFO_PDF_BASE_URL = "https://static.cninfo.com.cn/"
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -26,6 +28,7 @@ class Announcement(ContractModel):
     category: str | None = None
     published_at: datetime
     url: str = Field(min_length=1)
+    pdf_url: str | None = None
 
     _validate_published_at = field_validator("published_at")(require_timezone)
 
@@ -218,6 +221,14 @@ class CninfoProvider:
                     category=str(item.get("announcementTypeName") or "").strip() or None,
                     published_at=published_at,
                     url=CNINFO_DETAIL_URL.format(announcement_id=announcement_id),
+                    pdf_url=(
+                        urljoin(
+                            CNINFO_PDF_BASE_URL,
+                            str(item.get("adjunctUrl") or "").strip().lstrip("/"),
+                        )
+                        if str(item.get("adjunctUrl") or "").strip()
+                        else None
+                    ),
                 )
             )
         return ProviderResult(

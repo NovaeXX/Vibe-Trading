@@ -10,14 +10,15 @@ requires-python = ">=3.11"
 dependencies = [
   "exchange-calendars>=4.13,<5.0",
   "fastapi>=0.115,<0.116",
+  "httpx>=0.25,<0.26",
   "mootdx>=0.11.7,<0.12",
+  "pypdf>=5.0,<6.0",
   "pydantic-settings>=2.6,<3.0",
   "uvicorn[standard]>=0.32,<1.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "httpx>=0.25,<0.26",
   "pytest>=8.3,<9.0",
 ]
 

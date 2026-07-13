@@ -57,6 +57,7 @@ def test_cninfo_uses_dynamic_org_id_and_returns_timezone() -> None:
                         "announcementTitle": "2026年半年度业绩预告",
                         "announcementTypeName": "业绩预告",
                         "announcementTime": 1783699200000,
+                        "adjunctUrl": "finalpage/2026-07-10/12345.PDF",
                     }
                 ]
             },
@@ -72,6 +73,10 @@ def test_cninfo_uses_dynamic_org_id_and_returns_timezone() -> None:
     assert result.source == "cninfo"
     assert result.data[0].title == "2026年半年度业绩预告"
     assert result.data[0].published_at.tzinfo is not None
+    assert (
+        result.data[0].pdf_url
+        == "https://static.cninfo.com.cn/finalpage/2026-07-10/12345.PDF"
+    )
 
 
 def test_cninfo_stock_universe_preserves_market_classification() -> None:
