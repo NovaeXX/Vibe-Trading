@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import Field, field_validator
 
-from novae_api.models.common import ContractModel, require_timezone
+from novae_api.models.common import ContractModel, JobState, require_timezone
 
 
 class ReportStatus(str, Enum):
@@ -26,3 +26,13 @@ class ReportVersion(ContractModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     _validate_times = field_validator("data_as_of", "created_at")(require_timezone)
+
+
+class DailyReportReadResponse(ContractModel):
+    report: ReportVersion | None = None
+    refresh_job: JobState | None = None
+    message: str | None = None
+
+
+class ReportHistoryResponse(ContractModel):
+    reports: list[ReportVersion]

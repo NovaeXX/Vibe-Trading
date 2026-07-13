@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     session_cookie_secure: bool = False
     auth_max_failures: int = 5
     auth_failure_window_seconds: int = 600
+    news_base_url: str = "http://127.0.0.1:8000"
+    news_page_size: int = 100
+    news_max_pages: int = 50
+    news_stale_after_minutes: int = 120
 
     @field_validator("database_path", mode="before")
     @classmethod
