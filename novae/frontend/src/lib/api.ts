@@ -240,6 +240,23 @@ export interface AnnouncementContent {
   error: string | null;
 }
 
+export interface AuthStatus {
+  authorized: boolean;
+  expires_at: string | null;
+}
+
+export interface ServerWatchlistItem {
+  code: string;
+  name: string;
+  added_at: string;
+}
+
+export interface ServerWatchlist {
+  market: "A";
+  name: string;
+  items: ServerWatchlistItem[];
+}
+
 export interface RadarReadResponse {
   data: RadarRankingPayload | null;
   refresh_job: JobState | null;
@@ -382,6 +399,16 @@ export type AnnouncementLoader = (
   request?: ApiRequest,
 ) => Promise<AnnouncementContent>;
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function readJson<Response>(
   url: string,
   failureLabel: string,
@@ -393,9 +420,29 @@ async function readJson<Response>(
     signal: request.signal,
   });
   if (!response.ok) {
-    throw new Error(`${failureLabel}（${response.status}）`);
+    throw new ApiError(`${failureLabel}（${response.status}）`, response.status);
   }
   return (await response.json()) as Response;
+}
+
+async function writeJson<Response>(
+  url: string,
+  method: "POST" | "DELETE",
+  failureLabel: string,
+  body?: unknown,
+): Promise<Response> {
+  const response = await fetch(url, {
+    method,
+    headers: body === undefined
+      ? { Accept: "application/json" }
+      : { Accept: "application/json", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    throw new ApiError(`${failureLabel}（${response.status}）`, response.status);
+  }
+  return response.status === 204 ? (undefined as Response) : (await response.json()) as Response;
 }
 
 export async function getMarketOverview(
@@ -470,5 +517,43 @@ export function getAnnouncementContent(
     `/api/novae/v1/announcements/${encodeURIComponent(announcementId)}`,
     "公告全文请求失败",
     request,
+  );
+}
+
+export function getAuthStatus(request: ApiRequest = {}): Promise<AuthStatus> {
+  return readJson("/api/novae/v1/auth/session", "授权状态请求失败", request);
+}
+
+export function createAuthSession(credential: string): Promise<AuthStatus> {
+  return writeJson(
+    "/api/novae/v1/auth/session",
+    "POST",
+    "授权失败",
+    { credential },
+  );
+}
+
+export function deleteAuthSession(): Promise<void> {
+  return writeJson("/api/novae/v1/auth/session", "DELETE", "退出授权失败");
+}
+
+export function getServerWatchlist(request: ApiRequest = {}): Promise<ServerWatchlist> {
+  return readJson("/api/novae/v1/watchlists", "服务器自选读取失败", request);
+}
+
+export function addServerWatchlistItem(code: string, name: string): Promise<ServerWatchlistItem> {
+  return writeJson(
+    "/api/novae/v1/watchlists/items",
+    "POST",
+    "自选股同步失败",
+    { code, name },
+  );
+}
+
+export function removeServerWatchlistItem(code: string): Promise<void> {
+  return writeJson(
+    `/api/novae/v1/watchlists/items/${encodeURIComponent(code)}`,
+    "DELETE",
+    "取消自选同步失败",
   );
 }

@@ -28,4 +28,17 @@ describe("NOVAE application shell", () => {
     expect(screen.getByRole("heading", { name: "实时雷达", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "NOVAE" })).toBeInTheDocument();
   });
+
+  it("opens a usable watchlist workspace instead of a construction placeholder", async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    render(<App marketOverviewLoader={idleMarketLoader} />);
+
+    await user.click(screen.getByRole("button", { name: "自选股" }));
+
+    expect(screen.getByRole("heading", { name: "自选股", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("还没有自选股")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "前往实时雷达" })).toBeInTheDocument();
+    expect(screen.queryByText("功能即将接入")).not.toBeInTheDocument();
+  });
 });

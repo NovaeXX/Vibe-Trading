@@ -17,6 +17,7 @@ import {
 interface MarketOverviewProps {
   loadOverview?: MarketOverviewLoader;
   onOpenRadar?: (filter: RadarBoardFilter) => void;
+  onOpenSettings?: () => void;
   refreshIntervalMs?: number;
 }
 
@@ -41,6 +42,7 @@ function OverviewLoading({ showRunner }: { showRunner: boolean }) {
 export function MarketOverview({
   loadOverview = getMarketOverview,
   onOpenRadar,
+  onOpenSettings,
   refreshIntervalMs = 30_000,
 }: MarketOverviewProps) {
   const [overview, setOverview] = useState<MarketOverviewPayload | null>(null);
@@ -119,6 +121,7 @@ export function MarketOverview({
         dataMode={overview?.data_mode ?? null}
         refreshing={refreshing}
         onRefresh={() => void load(true)}
+        onOpenSettings={onOpenSettings}
       />
 
       <main className="workspace-content market-overview-page">

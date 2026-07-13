@@ -36,6 +36,7 @@ interface MarketStatusBarProps {
   dataMode: DataMode | null;
   refreshing: boolean;
   onRefresh: () => void;
+  onOpenSettings?: () => void;
 }
 
 export function MarketStatusBar({
@@ -43,6 +44,7 @@ export function MarketStatusBar({
   dataMode,
   refreshing,
   onRefresh,
+  onOpenSettings,
 }: MarketStatusBarProps) {
   const isStale = meta?.cache_state === "stale" || meta?.cache_state === "unavailable";
 
@@ -91,7 +93,7 @@ export function MarketStatusBar({
             size={18}
           />
         </button>
-        <button className="icon-button" type="button" aria-label="打开设置" title="打开设置">
+        <button className="icon-button" type="button" aria-label="打开设置" title="打开设置" onClick={onOpenSettings}>
           <Settings aria-hidden="true" size={18} />
         </button>
       </div>

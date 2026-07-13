@@ -7,6 +7,7 @@ import { FilterBar } from "../components/ranking/FilterBar";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { StockDrawer } from "../components/stock/StockDrawer";
+import { WatchButton } from "../components/watchlist/WatchButton";
 import { useRankingFeed } from "../hooks/useRankingFeed";
 import { useRankingPreferences } from "../hooks/useRankingPreferences";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
@@ -29,6 +30,7 @@ interface MultibaggerPageProps {
   loadQuotes?: LiveQuoteLoader;
   loadSparklines?: SparklineLoader;
   loadKline?: KlineLoader;
+  onOpenSettings?: () => void;
   pollIntervalMs?: number;
 }
 
@@ -37,6 +39,7 @@ export function MultibaggerPage({
   loadQuotes = getLiveQuotes,
   loadSparklines = getSparklines,
   loadKline,
+  onOpenSettings,
   pollIntervalMs = 600_000,
 }: MultibaggerPageProps) {
   const feed = useRankingFeed<PotentialRow, PotentialRankingPayload>(loadRanking, pollIntervalMs);
@@ -55,7 +58,7 @@ export function MultibaggerPage({
   const columns = useMemo<RankingColumn<PotentialRow>[]>(
     () => [
       { id: "rank", label: "排名", width: 64, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <div className="rank-cell"><strong>{row.rank}</strong><span className="rank-change is-flat">{row.rank_change ? `${row.rank_change > 0 ? "+" : ""}${row.rank_change}` : "--"}</span></div> },
-      { id: "stock", label: "股票", width: 176, stickyLeft: 64, render: (row) => <div className="stock-cell"><strong>{row.name}</strong><span>{row.exchange} · {row.code}</span></div> },
+      { id: "stock", label: "股票", width: 176, stickyLeft: 64, render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><WatchButton stock={row} source="potential" /></div><span>{row.exchange} · {row.code}</span></div> },
       { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 240, sortValue: (row) => row.quote.pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
       { id: "score", label: "潜力评分", width: 102, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
       { id: "confidence", label: "确信度", width: 92, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence.toFixed(1) },
@@ -72,7 +75,7 @@ export function MultibaggerPage({
 
   return (
     <>
-      <MarketStatusBar meta={feed.data?.meta ?? null} dataMode={modeForPhase(feed.data?.meta.market_phase)} refreshing={feed.refreshing || live.refreshing} onRefresh={() => void feed.refresh()} />
+      <MarketStatusBar meta={feed.data?.meta ?? null} dataMode={modeForPhase(feed.data?.meta.market_phase)} refreshing={feed.refreshing || live.refreshing} onRefresh={() => void feed.refresh()} onOpenSettings={onOpenSettings} />
       <main className="workspace-content ranking-page">
         <header className="ranking-heading">
           <div><p>中长期 · 未来 6-24 个月</p><h1>高倍潜力</h1></div>

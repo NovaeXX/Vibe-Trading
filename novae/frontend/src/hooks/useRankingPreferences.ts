@@ -33,7 +33,7 @@ function readPreferences(key: string): StoredPreferences {
   }
 }
 
-export function useRankingPreferences(workspace: "radar" | "potential") {
+export function useRankingPreferences(workspace: "radar" | "potential" | "watchlist") {
   const key = `novae:ranking-preferences:${workspace}`;
   const [preferences, setPreferences] = useState<StoredPreferences>(() =>
     readPreferences(key),

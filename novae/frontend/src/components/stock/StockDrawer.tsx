@@ -13,6 +13,7 @@ import {
   type RadarRow,
 } from "../../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
+import { WatchButton } from "../watchlist/WatchButton";
 
 const KlineChart = lazy(() =>
   import("./KlineChart").then((module) => ({ default: module.KlineChart })),
@@ -157,6 +158,7 @@ export function StockDrawer({
             <strong>{formatNumber(quote.price)}</strong>
             <span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span>
           </div>
+          <WatchButton stock={row} source={isPotential ? "potential" : "radar"} />
           <button className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" onClick={onClose}>
             <X aria-hidden="true" size={18} />
           </button>

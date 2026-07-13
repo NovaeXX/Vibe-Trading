@@ -7,6 +7,7 @@ import { RankingTable, type RankingColumn } from "../components/ranking/RankingT
 import { Sparkline } from "../components/ranking/Sparkline";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { StockDrawer } from "../components/stock/StockDrawer";
+import { WatchButton } from "../components/watchlist/WatchButton";
 import { useRankingFeed } from "../hooks/useRankingFeed";
 import { useRankingPreferences } from "../hooks/useRankingPreferences";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
@@ -37,6 +38,7 @@ interface RadarPageProps {
   loadQuotes?: LiveQuoteLoader;
   loadSparklines?: SparklineLoader;
   loadKline?: KlineLoader;
+  onOpenSettings?: () => void;
   pollIntervalMs?: number;
 }
 
@@ -56,6 +58,7 @@ export function RadarPage({
   loadQuotes = getLiveQuotes,
   loadSparklines = getSparklines,
   loadKline,
+  onOpenSettings,
   pollIntervalMs = 60_000,
 }: RadarPageProps) {
   const feed = useRankingFeed<RadarRow, RadarRankingPayload>(loadRanking, pollIntervalMs);
@@ -94,7 +97,7 @@ export function RadarPage({
         label: "股票",
         width: 176,
         stickyLeft: 64,
-        render: (row) => <div className="stock-cell"><strong>{row.name}</strong><span>{row.exchange} · {row.code}</span></div>,
+        render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><WatchButton stock={row} source="radar" /></div><span>{row.exchange} · {row.code}</span></div>,
       },
       {
         id: "price",
@@ -195,6 +198,7 @@ export function RadarPage({
         dataMode={modeForPhase(feed.data?.meta.market_phase)}
         refreshing={feed.refreshing || live.refreshing}
         onRefresh={() => void feed.refresh()}
+        onOpenSettings={onOpenSettings}
       />
       <main className="workspace-content ranking-page">
         <header className="ranking-heading">

@@ -176,6 +176,7 @@ describe("RadarPage", () => {
     );
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "关注 甲公司" })).toBeInTheDocument();
     expect(screen.getByText("样本不足")).toBeInTheDocument();
     await waitFor(() => {
       expect(quoteLoader).toHaveBeenCalledTimes(1);
