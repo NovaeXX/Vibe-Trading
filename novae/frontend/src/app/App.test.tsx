@@ -41,4 +41,14 @@ describe("NOVAE application shell", () => {
     expect(screen.getByRole("button", { name: "前往实时雷达" })).toBeInTheDocument();
     expect(screen.queryByText("功能即将接入")).not.toBeInTheDocument();
   });
+
+  it("opens the daily report workspace instead of a construction placeholder", async () => {
+    const user = userEvent.setup();
+    render(<App marketOverviewLoader={idleMarketLoader} />);
+
+    await user.click(screen.getByRole("button", { name: "每日日报" }));
+
+    expect(screen.getByRole("heading", { name: "每日日报", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText("功能即将接入")).not.toBeInTheDocument();
+  });
 });

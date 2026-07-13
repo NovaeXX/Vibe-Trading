@@ -257,6 +257,28 @@ export interface ServerWatchlist {
   items: ServerWatchlistItem[];
 }
 
+export interface ReportVersion {
+  id: string;
+  owner_id: string;
+  report_type: string;
+  content_hash: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  content_markdown: string | null;
+  data_as_of: string;
+  created_at: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface DailyReportReadResponse {
+  report: ReportVersion | null;
+  refresh_job: JobState | null;
+  message: string | null;
+}
+
+export interface ReportHistoryResponse {
+  reports: ReportVersion[];
+}
+
 export interface RadarReadResponse {
   data: RadarRankingPayload | null;
   refresh_job: JobState | null;
@@ -556,4 +578,26 @@ export function removeServerWatchlistItem(code: string): Promise<void> {
     "DELETE",
     "取消自选同步失败",
   );
+}
+
+export function getLatestDailyReport(request: ApiRequest = {}): Promise<DailyReportReadResponse> {
+  return readJson("/api/novae/v1/reports/daily/latest", "每日日报读取失败", request);
+}
+
+export function generateDailyReport(): Promise<JobState> {
+  return writeJson("/api/novae/v1/reports/daily/generate", "POST", "每日日报生成失败");
+}
+
+export function getDailyReportStatus(request: ApiRequest = {}): Promise<JobState> {
+  return readJson("/api/novae/v1/reports/daily/status", "日报状态读取失败", request);
+}
+
+export function getDailyReportHistory(query?: string): Promise<ReportHistoryResponse> {
+  const params = new URLSearchParams({ limit: "100" });
+  if (query?.trim()) params.set("query", query.trim());
+  return readJson(`/api/novae/v1/reports/daily/history?${params.toString()}`, "报告历史读取失败");
+}
+
+export function getReportDetail(reportId: string): Promise<ReportVersion> {
+  return readJson(`/api/novae/v1/reports/${encodeURIComponent(reportId)}`, "报告正文读取失败");
 }

@@ -1,12 +1,9 @@
 import { useState, type ComponentType } from "react";
 import {
   ChartNoAxesCombined,
-  Database,
   LayoutDashboard,
   Newspaper,
   Radar,
-  RefreshCw,
-  Settings,
   Star,
   Telescope,
   type LucideProps,
@@ -19,6 +16,7 @@ import { MarketOverview, type RadarBoardFilter } from "../pages/MarketOverview";
 import { MultibaggerPage } from "../pages/Multibagger";
 import { RadarPage } from "../pages/Radar";
 import { WatchlistPage } from "../pages/Watchlist";
+import { DailyReportPage } from "../pages/DailyReport";
 
 type WorkspaceId = "overview" | "radar" | "potential" | "watchlist" | "daily";
 
@@ -53,26 +51,10 @@ interface AppProps {
   potentialLoader?: PotentialLoader;
 }
 
-function WorkspacePlaceholder({ item, onOpenSettings }: { item: NavigationItem; onOpenSettings: () => void }) {
-  const Icon = item.icon;
-  return (
-    <>
-      <header className="topbar">
-        <section className="market-status" aria-label="市场状态">
-          <div className="market-identity"><span className="market-badge">A股</span><span className="connection-state"><Database aria-hidden="true" size={15} />功能建设中</span></div>
-        </section>
-        <div className="topbar-actions"><button className="icon-button" type="button" aria-label="刷新数据" title="刷新数据" disabled><RefreshCw aria-hidden="true" size={18} /></button><button className="icon-button" type="button" aria-label="打开设置" title="打开设置" onClick={onOpenSettings}><Settings aria-hidden="true" size={18} /></button></div>
-      </header>
-      <main className="workspace-content"><header className="page-heading"><p>当前位置</p><h1>{item.label}</h1></header><section className="empty-workspace" aria-label={`${item.label}状态`}><span className="empty-workspace-icon" aria-hidden="true"><Icon size={24} strokeWidth={1.7} /></span><div><h2>功能即将接入</h2><p>当前阶段先完成 A 股核心行情与榜单。</p></div></section></main>
-    </>
-  );
-}
-
 export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppProps) {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>("overview");
   const [radarFilter, setRadarFilter] = useState<RadarBoardFilter | null>(loadRadarFilter);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const activeItem = navigation.find((item) => item.id === activeWorkspace) ?? navigation[0];
 
   const openRadar = (filter: RadarBoardFilter) => {
     setRadarFilter(filter);
@@ -103,7 +85,7 @@ export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppP
           {activeWorkspace === "radar" ? <RadarPage boardFilter={radarFilter} onClearBoardFilter={clearRadarFilter} loadRanking={radarLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "potential" ? <MultibaggerPage loadRanking={potentialLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "watchlist" ? <WatchlistPage loadRadar={radarLoader} loadPotential={potentialLoader} onOpenRadar={openRadarWithoutFilter} onOpenSettings={() => setSettingsOpen(true)} /> : null}
-          {activeWorkspace === "daily" ? <WorkspacePlaceholder item={activeItem} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+          {activeWorkspace === "daily" ? <DailyReportPage onOpenSettings={() => setSettingsOpen(true)} /> : null}
         </div>
       </div>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
