@@ -1,0 +1,133 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import type { KlineSeries, RadarRow } from "../../lib/api";
+import { StockDrawer } from "./StockDrawer";
+
+const row: RadarRow = {
+  rank: 1,
+  code: "600001",
+  exchange: "SH",
+  name: "甲公司",
+  score: 72,
+  confidence: 81,
+  risk_gate: "caution",
+  risk_flags: ["近期存在减持公告"],
+  risk_data_complete: true,
+  dimension_scores: { momentum: 70, fund_flow: 65 },
+  contributions: { momentum: 14, fund_flow: 9.75 },
+  missing_dimensions: [],
+  quote: {
+    code: "600001",
+    exchange: "SH",
+    name: "甲公司",
+    price: 12,
+    pct: 2,
+    volume: null,
+    amount: 500000000,
+    turnover: 2,
+    timestamp: "2026-07-10T15:00:00+08:00",
+  },
+  sector: "半导体",
+  catalyst_labels: ["减持公告"],
+  historical: {
+    sample_count: 40,
+    win_rate_1d: 55,
+    win_rate_3d: 60,
+    win_rate_5d: 62,
+    avg_return_1d: 1,
+    avg_return_3d: 2,
+    avg_return_5d: 3,
+    note: "历史统计",
+  },
+  technical: null,
+  entry_plan: {
+    state: "wait_confirmation",
+    entry_low: null,
+    entry_high: null,
+    stop_loss: null,
+    trigger: "等待确认",
+    rationale: "先核验公告风险",
+  },
+  rank_change: null,
+  dragon_tiger: {
+    latest_date: "2026-07-09",
+    appearances_20d: 3,
+    net_buy: -80000000,
+    turnover: 24.5,
+    reasons: ["日换手率达到20%"],
+    institutional_net: -12000000,
+    anomaly: true,
+  },
+  unlock: {
+    next_date: "2026-07-20",
+    ratio: 6.5,
+    max_ratio_date: "2026-07-20",
+    shares: 10000000,
+    stock_type: "首发原股东限售股份",
+  },
+  announcements: [
+    {
+      id: "announcement-1",
+      title: "股东减持计划公告",
+      published_at: "2026-07-10T09:00:00+08:00",
+      category: "权益变动",
+      url: "https://www.cninfo.com.cn/new/disclosure/detail?announcementId=announcement-1",
+      pdf_url: "https://static.cninfo.com.cn/announcement-1.pdf",
+      risk_level: "caution",
+      parse_status: "metadata",
+    },
+  ],
+};
+
+const kline: KlineSeries = {
+  meta: {
+    source: "mootdx",
+    as_of: "2026-07-10T15:00:00+08:00",
+    trade_date: "2026-07-10",
+    market_phase: "after_close",
+    cache_state: "fresh",
+    warnings: [],
+  },
+  code: "600001",
+  exchange: "SH",
+  interval: "1m",
+  bars: [],
+};
+
+describe("StockDrawer", () => {
+  it("shows risk evidence and keeps the source link when a PDF cannot be parsed", async () => {
+    const user = userEvent.setup();
+    const loadAnnouncement = vi.fn().mockResolvedValue({
+      announcement_id: "announcement-1",
+      status: "unparseable",
+      text: null,
+      source_url: "https://static.cninfo.com.cn/announcement-1.pdf",
+      parsed_at: "2026-07-10T15:01:00+08:00",
+      error: null,
+    });
+    render(
+      <StockDrawer
+        row={row}
+        onClose={vi.fn()}
+        loadKline={vi.fn().mockResolvedValue(kline)}
+        loadAnnouncement={loadAnnouncement}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "风险与缺失" }));
+
+    expect(screen.getByText("20日上榜 3 次")).toBeInTheDocument();
+    expect(screen.getByText("解禁比例 6.50%")).toBeInTheDocument();
+    expect(screen.getByText("股东减持计划公告")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "读取公告全文" }));
+
+    expect(await screen.findByText("该公告为扫描版，暂不能提取文字")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "在巨潮资讯查看原文" })).toHaveAttribute(
+      "href",
+      "https://static.cninfo.com.cn/announcement-1.pdf",
+    );
+  });
+});

@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Cat, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { FilterBar } from "../components/ranking/FilterBar";
+import { DataQualityBar } from "../components/ranking/DataQualityBar";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
@@ -214,9 +215,7 @@ export function RadarPage({
         {feed.pending ? (
           <div className="ranking-update-banner"><span>后台榜单有 {feed.changeCount} 项排名变化，当前阅读位置已保留。</span><button type="button" onClick={feed.applyPending}>应用新排名</button></div>
         ) : null}
-        {feed.data?.meta.warnings.length ? (
-          <div className="data-warning" role="alert"><TriangleAlert aria-hidden="true" size={17} /><span>部分维度缺失或使用降级数据</span><small>{feed.data.meta.warnings.length} 项提示</small></div>
-        ) : null}
+        <DataQualityBar quality={feed.data?.data_quality} warnings={feed.data?.meta.warnings} />
 
         {feed.loading && !feed.data ? (
           <div className="ranking-loading" role="status"><Cat aria-hidden="true" size={28} /><span>正在读取最近一次真实榜单...</span></div>

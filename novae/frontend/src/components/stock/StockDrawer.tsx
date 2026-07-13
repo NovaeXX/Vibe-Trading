@@ -1,8 +1,11 @@
-import { TriangleAlert, X } from "lucide-react";
+import { ExternalLink, FileText, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import {
+  getAnnouncementContent,
   getStockKline,
+  type AnnouncementContent,
+  type AnnouncementLoader,
   type KlineLoader,
   type KlineSeries,
   type MarketQuote,
@@ -44,24 +47,48 @@ interface StockDrawerProps {
   liveQuote?: MarketQuote;
   onClose: () => void;
   loadKline?: KlineLoader;
+  loadAnnouncement?: AnnouncementLoader;
 }
+
+interface AnnouncementReadState {
+  loading: boolean;
+  content?: AnnouncementContent;
+  error?: string;
+}
+
+function formatCompactAmount(value: number | null | undefined) {
+  if (value === null || value === undefined) return "--";
+  const absolute = Math.abs(value);
+  if (absolute >= 100_000_000) return `${(value / 100_000_000).toFixed(2)} 亿`;
+  if (absolute >= 10_000) return `${(value / 10_000).toFixed(1)} 万`;
+  return formatNumber(value, 0);
+}
+
+const announcementRiskLabels = {
+  info: "信息",
+  caution: "谨慎",
+  blocked: "阻断",
+} as const;
 
 export function StockDrawer({
   row,
   liveQuote,
   onClose,
   loadKline = getStockKline,
+  loadAnnouncement = getAnnouncementContent,
 }: StockDrawerProps) {
   const [activeTab, setActiveTab] = useState<"chart" | "score" | "risk">("chart");
   const [kline, setKline] = useState<KlineSeries | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [announcementReads, setAnnouncementReads] = useState<Record<string, AnnouncementReadState>>({});
 
   useEffect(() => {
     if (!row) return;
     setActiveTab("chart");
     setKline(null);
     setError(null);
+    setAnnouncementReads({});
     const controller = new AbortController();
     setLoading(true);
     void loadKline(row.code, { signal: controller.signal })
@@ -85,6 +112,28 @@ export function StockDrawer({
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
   }, [onClose, row]);
+
+  const readAnnouncement = async (announcementId: string) => {
+    setAnnouncementReads((current) => ({
+      ...current,
+      [announcementId]: { loading: true },
+    }));
+    try {
+      const content = await loadAnnouncement(announcementId);
+      setAnnouncementReads((current) => ({
+        ...current,
+        [announcementId]: { loading: false, content },
+      }));
+    } catch (caught) {
+      setAnnouncementReads((current) => ({
+        ...current,
+        [announcementId]: {
+          loading: false,
+          error: caught instanceof Error ? caught.message : "公告全文暂不可用",
+        },
+      }));
+    }
+  };
 
   if (!row) return null;
   const quote = liveQuote ?? row.quote;
@@ -171,13 +220,87 @@ export function StockDrawer({
           {activeTab === "risk" ? (
             <section className="drawer-risk-panel" aria-label="风险与缺失">
               <div>
-                <h3>风险闸门</h3>
+                <h3>风险结论</h3>
                 {row.risk_flags.length ? (
                   <ul>{row.risk_flags.map((flag) => <li key={flag}>{flag}</li>)}</ul>
                 ) : (
                   <p>当前已接入的风险项未发现异常。</p>
                 )}
+                {!isPotential && !row.risk_data_complete ? (
+                  <p className="risk-data-note"><TriangleAlert aria-hidden="true" size={14} />风险数据未完整核验，当前结论需谨慎。</p>
+                ) : null}
               </div>
+              {!isPotential ? (
+                <>
+                  <div className="risk-evidence-section">
+                    <h3>龙虎榜</h3>
+                    {row.dragon_tiger ? (
+                      <div className="risk-evidence-metrics">
+                        <strong>20日上榜 {row.dragon_tiger.appearances_20d} 次</strong>
+                        <span>累计净额 {formatCompactAmount(row.dragon_tiger.net_buy)}</span>
+                        <span>最近上榜 {row.dragon_tiger.latest_date}</span>
+                        <span>机构净额 {formatCompactAmount(row.dragon_tiger.institutional_net)}</span>
+                        {row.dragon_tiger.reasons.length ? <small>{row.dragon_tiger.reasons.join("；")}</small> : null}
+                      </div>
+                    ) : (
+                      <p>{row.risk_data_complete ? "近 20 个交易日未发现龙虎榜记录。" : "龙虎榜数据未完整核验。"}</p>
+                    )}
+                  </div>
+                  <div className="risk-evidence-section">
+                    <h3>未来解禁</h3>
+                    {row.unlock ? (
+                      <div className="risk-evidence-metrics">
+                        <strong>解禁比例 {row.unlock.ratio.toFixed(2)}%</strong>
+                        <span>日期 {row.unlock.next_date}</span>
+                        <span>数量 {formatCompactAmount(row.unlock.shares)} 股</span>
+                        <span>{row.unlock.stock_type ?? "解禁类型未标注"}</span>
+                      </div>
+                    ) : (
+                      <p>{row.risk_data_complete ? "未来 90 天未发现结构化解禁记录。" : "解禁数据未完整核验。"}</p>
+                    )}
+                  </div>
+                  <div className="risk-evidence-section">
+                    <h3>近期风险公告</h3>
+                    {row.announcements.length ? (
+                      <div className="announcement-list">
+                        {row.announcements.map((announcement) => {
+                          const readState = announcementReads[announcement.id];
+                          const sourceUrl = readState?.content?.source_url ?? announcement.url;
+                          return (
+                            <article className="announcement-item" data-risk={announcement.risk_level} key={announcement.id}>
+                              <header>
+                                <span>{announcementRiskLabels[announcement.risk_level]}</span>
+                                <time dateTime={announcement.published_at}>{announcement.published_at.slice(0, 10)}</time>
+                              </header>
+                              <h4>{announcement.title}</h4>
+                              <div className="announcement-actions">
+                                <button type="button" disabled={readState?.loading} onClick={() => void readAnnouncement(announcement.id)}>
+                                  {readState?.loading ? <LoaderCircle aria-hidden="true" size={14} /> : <FileText aria-hidden="true" size={14} />}
+                                  {readState?.loading ? "正在读取" : "读取公告全文"}
+                                </button>
+                                <a href={sourceUrl} target="_blank" rel="noreferrer">
+                                  在巨潮资讯查看原文<ExternalLink aria-hidden="true" size={13} />
+                                </a>
+                              </div>
+                              <div className={`announcement-read-state${readState ? " is-active" : ""}`} aria-live="polite">
+                                {readState?.loading ? <p>正在解析公告全文...</p> : null}
+                                {readState?.content?.status === "ready" && readState.content.text ? (
+                                  <div className="announcement-content" tabIndex={0}>{readState.content.text}</div>
+                                ) : null}
+                                {readState?.content?.status === "unparseable" ? <p>该公告为扫描版，暂不能提取文字</p> : null}
+                                {readState?.content?.status === "failed" ? <p>公告全文读取失败：{readState.content.error ?? "请打开原文查看"}</p> : null}
+                                {readState?.error ? <p>公告全文读取失败：{readState.error}</p> : null}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p>{row.risk_data_complete ? "近期未发现命中风险关键词的公告。" : "公告风险数据未完整核验。"}</p>
+                    )}
+                  </div>
+                </>
+              ) : null}
               <div>
                 <h3>缺失维度</h3>
                 {row.missing_dimensions.length ? (

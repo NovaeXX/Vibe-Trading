@@ -24,6 +24,20 @@ const response: RadarReadResponse = {
     eligible_count: 4118,
     candidate_count: 300,
     blocked_count: 2,
+    data_quality: {
+      dimensions: {
+        momentum: { available_count: 2, total_count: 2, coverage_pct: 100, source: "tencent", as_of: "2026-07-10T15:00:00+08:00", degraded: false, reason: null },
+        sector_strength: { available_count: 2, total_count: 2, coverage_pct: 100, source: "eastmoney-push2", as_of: "2026-07-10T15:00:00+08:00", degraded: false, reason: null },
+        fund_flow: { available_count: 1, total_count: 2, coverage_pct: 50, source: "eastmoney-push2", as_of: "2026-07-10T15:00:00+08:00", degraded: true, reason: "1 只股票缺少该维度" },
+        trend_structure: { available_count: 2, total_count: 2, coverage_pct: 100, source: "mootdx", as_of: "2026-07-10T15:00:00+08:00", degraded: false, reason: null },
+        historical_performance: { available_count: 2, total_count: 2, coverage_pct: 100, source: "mootdx", as_of: "2026-07-10T15:00:00+08:00", degraded: false, reason: null },
+        catalyst: { available_count: 2, total_count: 2, coverage_pct: 100, source: "cninfo", as_of: "2026-07-10T15:00:00+08:00", degraded: false, reason: null },
+        liquidity: { available_count: 2, total_count: 2, coverage_pct: 100, source: "tencent", as_of: "2026-07-10T15:00:00+08:00", degraded: false, reason: null },
+      },
+      complete_dimensions: ["momentum", "sector_strength", "trend_structure", "historical_performance", "catalyst", "liquidity"],
+      missing_dimensions: ["fund_flow"],
+      stale_dimensions: [],
+    },
     rows: [
       {
         rank: 1,
@@ -34,6 +48,7 @@ const response: RadarReadResponse = {
         confidence: 72,
         risk_gate: "caution",
         risk_flags: ["风险数据未完整核验"],
+        risk_data_complete: false,
         dimension_scores: { momentum: 70 },
         contributions: { momentum: 14 },
         missing_dimensions: ["fund_flow"],
@@ -71,6 +86,9 @@ const response: RadarReadResponse = {
           rationale: "趋势尚未确认",
         },
         rank_change: 2,
+        dragon_tiger: null,
+        unlock: null,
+        announcements: [],
       },
       {
         rank: 2,
@@ -81,6 +99,7 @@ const response: RadarReadResponse = {
         confidence: 80,
         risk_gate: "passed",
         risk_flags: [],
+        risk_data_complete: true,
         dimension_scores: { momentum: 50 },
         contributions: { momentum: 10 },
         missing_dimensions: [],
@@ -118,6 +137,9 @@ const response: RadarReadResponse = {
           rationale: "趋势完整",
         },
         rank_change: -1,
+        dragon_tiger: null,
+        unlock: null,
+        announcements: [],
       },
     ],
   },
@@ -164,5 +186,26 @@ describe("RadarPage", () => {
 
     expect(screen.queryByText("甲公司")).not.toBeInTheDocument();
     expect(screen.getByText("乙公司")).toBeInTheDocument();
+  });
+
+  it("shows exact dimension coverage instead of a generic warning", async () => {
+    const user = userEvent.setup();
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    expect(await screen.findByText("数据质量 6/7")).toBeInTheDocument();
+    expect(screen.queryByText("部分维度缺失或使用降级数据")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "查看数据质量详情" }));
+
+    expect(screen.getByText("主力资金")).toBeInTheDocument();
+    expect(screen.getByText("1/2（50.0%）")).toBeInTheDocument();
+    expect(screen.getByText("1 只股票缺少该维度")).toBeInTheDocument();
   });
 });

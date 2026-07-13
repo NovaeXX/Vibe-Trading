@@ -2,6 +2,7 @@ import { Cat, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
+import { DataQualityBar } from "../components/ranking/DataQualityBar";
 import { FilterBar } from "../components/ranking/FilterBar";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
@@ -79,7 +80,7 @@ export function MultibaggerPage({
         </header>
         {feed.data ? <p className="method-note">{feed.data.method_note}</p> : null}
         {feed.pending ? <div className="ranking-update-banner"><span>后台榜单有 {feed.changeCount} 项排名变化，当前阅读位置已保留。</span><button type="button" onClick={feed.applyPending}>应用新排名</button></div> : null}
-        {feed.data?.meta.warnings.length ? <div className="data-warning" role="alert"><TriangleAlert aria-hidden="true" size={17} /><span>部分维度缺失或使用降级数据</span><small>{feed.data.meta.warnings.length} 项提示</small></div> : null}
+        <DataQualityBar warnings={feed.data?.meta.warnings} />
         {feed.loading && !feed.data ? <div className="ranking-loading" role="status"><Cat aria-hidden="true" size={28} /><span>正在读取最近一次真实榜单...</span></div> : feed.error && !feed.data ? <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>高倍潜力暂不可用</h2><p>{feed.error}</p></div><button type="button" onClick={() => void feed.refresh()}>重新读取</button></div> : feed.data ? (
           <><FilterBar filters={preferences.filters} sectors={sectors} showGrowthStage onChange={preferences.setFilters} /><RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={setSelected} selectedCode={selected?.code} onVisibleCodes={setVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} /></>
         ) : null}

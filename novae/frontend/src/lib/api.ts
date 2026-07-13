@@ -141,6 +141,7 @@ export interface RadarRow {
   confidence: number;
   risk_gate: RiskGate;
   risk_flags: string[];
+  risk_data_complete: boolean;
   dimension_scores: Record<string, number | null>;
   contributions: Record<string, number>;
   missing_dimensions: string[];
@@ -151,6 +152,55 @@ export interface RadarRow {
   technical: TechnicalSnapshot | null;
   entry_plan: EntryPlan;
   rank_change: number | null;
+  dragon_tiger: DragonTigerSummary | null;
+  unlock: UnlockSummary | null;
+  announcements: AnnouncementRiskSummary[];
+}
+
+export interface DragonTigerSummary {
+  latest_date: string;
+  appearances_20d: number;
+  net_buy: number;
+  turnover: number | null;
+  reasons: string[];
+  institutional_net: number | null;
+  anomaly: boolean;
+}
+
+export interface UnlockSummary {
+  next_date: string;
+  ratio: number;
+  max_ratio_date: string;
+  shares: number | null;
+  stock_type: string | null;
+}
+
+export interface AnnouncementRiskSummary {
+  id: string;
+  title: string;
+  published_at: string;
+  category: string | null;
+  url: string;
+  pdf_url: string | null;
+  risk_level: "info" | "caution" | "blocked";
+  parse_status: "metadata" | "ready" | "unparseable" | "failed";
+}
+
+export interface DimensionQuality {
+  available_count: number;
+  total_count: number;
+  coverage_pct: number;
+  source: string;
+  as_of: string | null;
+  degraded: boolean;
+  reason: string | null;
+}
+
+export interface RadarDataQuality {
+  dimensions: Record<string, DimensionQuality>;
+  complete_dimensions: string[];
+  missing_dimensions: string[];
+  stale_dimensions: string[];
 }
 
 export interface RadarRankingPayload {
@@ -160,7 +210,34 @@ export interface RadarRankingPayload {
   eligible_count: number;
   candidate_count: number;
   blocked_count: number;
+  data_quality: RadarDataQuality;
   rows: RadarRow[];
+}
+
+export interface Announcement {
+  id: string;
+  code: string;
+  title: string;
+  category: string | null;
+  published_at: string;
+  url: string;
+  pdf_url: string | null;
+}
+
+export interface AnnouncementListResponse {
+  source: string;
+  as_of: string;
+  announcements: Announcement[];
+  warnings: string[];
+}
+
+export interface AnnouncementContent {
+  announcement_id: string;
+  status: "ready" | "unparseable" | "failed";
+  text: string | null;
+  source_url: string;
+  parsed_at: string;
+  error: string | null;
 }
 
 export interface RadarReadResponse {
@@ -300,6 +377,10 @@ export type KlineLoader = (
   code: string,
   request?: ApiRequest,
 ) => Promise<KlineSeries>;
+export type AnnouncementLoader = (
+  announcementId: string,
+  request?: ApiRequest,
+) => Promise<AnnouncementContent>;
 
 async function readJson<Response>(
   url: string,
@@ -365,6 +446,29 @@ export function getStockKline(
   return readJson(
     `/api/novae/v1/stocks/${encodeURIComponent(code)}/kline?interval=1m&limit=240`,
     "K 线请求失败",
+    request,
+  );
+}
+
+export function getStockAnnouncements(
+  code: string,
+  limit = 20,
+  request: ApiRequest = {},
+): Promise<AnnouncementListResponse> {
+  return readJson(
+    `/api/novae/v1/stocks/${encodeURIComponent(code)}/announcements?limit=${limit}`,
+    "公告列表请求失败",
+    request,
+  );
+}
+
+export function getAnnouncementContent(
+  announcementId: string,
+  request: ApiRequest = {},
+): Promise<AnnouncementContent> {
+  return readJson(
+    `/api/novae/v1/announcements/${encodeURIComponent(announcementId)}`,
+    "公告全文请求失败",
     request,
   );
 }
