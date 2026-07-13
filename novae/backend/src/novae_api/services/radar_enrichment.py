@@ -5,11 +5,17 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Protocol
 
+import exchange_calendars as exchange_calendars
+
 from novae_api.models.market import BoardKind, BoardSnapshot
-from novae_api.models.signals import SignalSnapshot
+from novae_api.models.signals import (
+    DragonTigerSummary,
+    SignalSnapshot,
+    UnlockSummary,
+)
 from novae_api.models.universe import StockMaster
 from novae_api.providers.astock.ths import HotReason
-from novae_api.providers.base import ProviderError, ProviderResult
+from novae_api.providers.base import ProviderError, ProviderResult, SourceUnavailable
 from novae_api.scoring.risk_gate import RiskInputs
 
 
@@ -21,6 +27,8 @@ class RadarEnrichment:
     catalyst: float | None = None
     catalyst_labels: tuple[str, ...] = ()
     risk: RiskInputs = field(default_factory=RiskInputs)
+    dragon_tiger: DragonTigerSummary | None = None
+    unlock: UnlockSummary | None = None
 
 
 class SignalSnapshotProvider(Protocol):
@@ -41,6 +49,19 @@ class HotReasonProvider(Protocol):
         self,
         trading_date: date,
     ) -> ProviderResult[list[HotReason]]: ...
+
+
+class RiskSnapshotProvider(Protocol):
+    def fetch_dragon_tiger(
+        self,
+        start_date: date,
+        end_date: date,
+    ) -> ProviderResult[dict[str, DragonTigerSummary]]: ...
+
+    def fetch_unlocks(
+        self,
+        trade_date: date,
+    ) -> ProviderResult[dict[str, UnlockSummary]]: ...
 
 
 def percentile_scores(
@@ -211,6 +232,100 @@ class AStockRadarEnrichmentProvider:
         )
 
 
+class AStockRadarRiskEnrichmentProvider:
+    def __init__(
+        self,
+        *,
+        snapshots: RiskSnapshotProvider,
+        lookback_sessions: int = 20,
+        calendar=None,
+    ) -> None:
+        if lookback_sessions < 1:
+            raise ValueError("lookback_sessions must be positive")
+        self._snapshots = snapshots
+        self._lookback_sessions = lookback_sessions
+        self._calendar = calendar or exchange_calendars.get_calendar("XSHG")
+
+    def fetch(
+        self,
+        securities: Sequence[StockMaster],
+        *,
+        trade_date: date,
+    ) -> ProviderResult[dict[str, RadarEnrichment]]:
+        end_session = self._calendar.date_to_session(
+            trade_date.isoformat(),
+            direction="previous",
+        )
+        sessions = self._calendar.sessions_window(
+            end_session,
+            -self._lookback_sessions,
+        )
+        start_date = sessions[0].date()
+        warnings: list[str] = []
+        sources: list[str] = []
+        as_of_values = []
+        dragon_rows: dict[str, DragonTigerSummary] = {}
+        unlock_rows: dict[str, UnlockSummary] = {}
+        dragon_available = False
+        unlock_available = False
+
+        try:
+            dragon_result = self._snapshots.fetch_dragon_tiger(
+                start_date,
+                trade_date,
+            )
+            dragon_rows = dragon_result.data
+            dragon_available = True
+            sources.append(dragon_result.source)
+            as_of_values.append(dragon_result.as_of)
+            warnings.extend(dragon_result.warnings)
+        except ProviderError as error:
+            warnings.append(f"龙虎榜数据不可用: {error}")
+
+        try:
+            unlock_result = self._snapshots.fetch_unlocks(trade_date)
+            unlock_rows = unlock_result.data
+            unlock_available = True
+            sources.append(unlock_result.source)
+            as_of_values.append(unlock_result.as_of)
+            warnings.extend(unlock_result.warnings)
+        except ProviderError as error:
+            warnings.append(f"解禁数据不可用: {error}")
+
+        if not as_of_values:
+            raise SourceUnavailable("eastmoney risk snapshots are unavailable")
+
+        rows: dict[str, RadarEnrichment] = {}
+        for security in securities:
+            key = security.qualified
+            dragon = dragon_rows.get(key)
+            unlock = unlock_rows.get(key)
+            rows[key] = RadarEnrichment(
+                risk=RiskInputs(
+                    unlock_ratio=unlock.ratio if unlock else None,
+                    dragon_tiger_anomaly=(
+                        dragon.anomaly if dragon else False
+                    )
+                    if dragon_available
+                    else None,
+                    risk_data_complete=False,
+                ),
+                dragon_tiger=dragon,
+                unlock=unlock,
+            )
+
+        if not dragon_available:
+            warnings.append("龙虎榜风险维度未完整核验")
+        if not unlock_available:
+            warnings.append("解禁风险维度未完整核验")
+        return ProviderResult(
+            source="+".join(dict.fromkeys(sources)),
+            as_of=max(as_of_values),
+            data=rows,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+
+
 def merge_risk_enrichment(
     base: RadarEnrichment,
     risk: RadarEnrichment | None,
@@ -224,4 +339,6 @@ def merge_risk_enrichment(
         catalyst=base.catalyst,
         catalyst_labels=base.catalyst_labels,
         risk=risk.risk,
+        dragon_tiger=risk.dragon_tiger,
+        unlock=risk.unlock,
     )

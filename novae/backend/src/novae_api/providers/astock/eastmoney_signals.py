@@ -1,8 +1,13 @@
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 
-from novae_api.models.signals import SignalSnapshot
+from novae_api.models.signals import (
+    DragonTigerSummary,
+    SignalSnapshot,
+    UnlockSummary,
+)
 from novae_api.providers.astock.eastmoney import (
     EASTMONEY_BOARD_URL,
     EastmoneyClient,
@@ -16,6 +21,9 @@ from novae_api.providers.base import (
 
 ASTOCK_FILTER = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
 SIGNAL_FIELDS = "f2,f3,f12,f14,f62,f100,f184"
+EASTMONEY_DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+DRAGON_TIGER_REPORT = "RPT_DAILYBILLBOARD_DETAILSNEW"
+UNLOCK_REPORT = "RPT_LIFT_STAGE"
 
 
 def _number(value) -> float | None:
@@ -30,6 +38,41 @@ def _number(value) -> float | None:
 def _text(value) -> str | None:
     text = str(value or "").strip()
     return text if text not in {"", "-", "--"} else None
+
+
+def _date(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _qualified_equity(code_value) -> str | None:
+    code = str(code_value or "").strip()
+    if len(code) != 6 or not code.isdigit():
+        return None
+    try:
+        symbol = normalize_symbol(code)
+    except ValueError:
+        return None
+    if (
+        symbol.exchange not in {Exchange.SHANGHAI, Exchange.SHENZHEN}
+        or symbol.kind is not InstrumentKind.EQUITY
+    ):
+        return None
+    return symbol.qualified
+
+
+@dataclass(frozen=True, slots=True)
+class _DragonTigerEvent:
+    trading_date: date
+    net_buy: float
+    turnover: float | None
 
 
 class EastmoneySignalSnapshotProvider:
@@ -161,3 +204,221 @@ class EastmoneySignalSnapshotProvider:
             main_net_inflow=_number(raw.get("f62")),
             main_net_ratio=_number(raw.get("f184")),
         )
+
+
+class EastmoneyRiskSnapshotProvider:
+    name = "eastmoney-datacenter"
+
+    def __init__(
+        self,
+        *,
+        client: EastmoneyClient | None = None,
+        page_size: int = 500,
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not 1 <= page_size <= 5_000:
+            raise ValueError("page_size must be between 1 and 5000")
+        self._client = client or EastmoneyClient()
+        self._owns_client = client is None
+        self._page_size = page_size
+        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._dragon_cache: dict[
+            tuple[date, date], ProviderResult[dict[str, DragonTigerSummary]]
+        ] = {}
+        self._unlock_cache: dict[
+            date, ProviderResult[dict[str, UnlockSummary]]
+        ] = {}
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def fetch_dragon_tiger(
+        self,
+        start_date: date,
+        end_date: date,
+    ) -> ProviderResult[dict[str, DragonTigerSummary]]:
+        if start_date > end_date:
+            raise ValueError("start_date cannot be after end_date")
+        cache_key = (start_date, end_date)
+        if cache_key in self._dragon_cache:
+            return self._dragon_cache[cache_key]
+
+        rows = self._fetch_datacenter(
+            report_name=DRAGON_TIGER_REPORT,
+            filter_value=(
+                f"(TRADE_DATE>='{start_date.isoformat()}')"
+                f"(TRADE_DATE<='{end_date.isoformat()}')"
+            ),
+            sort_columns="TRADE_DATE,BILLBOARD_NET_AMT",
+            sort_types="-1,-1",
+        )
+        events: dict[str, dict[date, _DragonTigerEvent]] = {}
+        reasons: dict[str, list[str]] = {}
+        warnings: list[str] = []
+        for raw in rows:
+            raw_code = str(raw.get("SECURITY_CODE") or "").strip()
+            key = _qualified_equity(raw_code)
+            trading_date = _date(raw.get("TRADE_DATE"))
+            net_buy = _number(raw.get("BILLBOARD_NET_AMT"))
+            if key is None:
+                if len(raw_code) == 6 and raw_code.isdigit():
+                    continue
+                warnings.append("eastmoney skipped malformed dragon tiger row")
+                continue
+            if trading_date is None or net_buy is None:
+                warnings.append("eastmoney skipped malformed dragon tiger row")
+                continue
+            event = _DragonTigerEvent(
+                trading_date=trading_date,
+                net_buy=net_buy,
+                turnover=_number(raw.get("TURNOVERRATE")),
+            )
+            existing = events.setdefault(key, {}).get(trading_date)
+            if existing is None or abs(event.net_buy) > abs(existing.net_buy):
+                events[key][trading_date] = event
+            reason = _text(raw.get("EXPLANATION"))
+            if reason and reason not in reasons.setdefault(key, []):
+                reasons[key].append(reason)
+
+        summaries: dict[str, DragonTigerSummary] = {}
+        for key, daily_events in events.items():
+            ordered = sorted(
+                daily_events.values(),
+                key=lambda event: event.trading_date,
+                reverse=True,
+            )
+            latest = ordered[0]
+            net_buy = sum(event.net_buy for event in ordered)
+            anomaly = (
+                len(ordered) >= 3 and net_buy < 0
+            ) or (
+                latest.net_buy < 0
+                and latest.turnover is not None
+                and latest.turnover >= 20
+            )
+            summaries[key] = DragonTigerSummary(
+                latest_date=latest.trading_date,
+                appearances_20d=len(ordered),
+                net_buy=net_buy,
+                turnover=latest.turnover,
+                reasons=reasons.get(key, []),
+                anomaly=anomaly,
+            )
+
+        result = ProviderResult(
+            source=self.name,
+            as_of=self._now(),
+            data=summaries,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+        self._dragon_cache[cache_key] = result
+        return result
+
+    def fetch_unlocks(
+        self,
+        trade_date: date,
+    ) -> ProviderResult[dict[str, UnlockSummary]]:
+        if trade_date in self._unlock_cache:
+            return self._unlock_cache[trade_date]
+        end_date = trade_date + timedelta(days=90)
+        rows = self._fetch_datacenter(
+            report_name=UNLOCK_REPORT,
+            filter_value=(
+                f"(FREE_DATE>='{trade_date.isoformat()}')"
+                f"(FREE_DATE<='{end_date.isoformat()}')"
+            ),
+            sort_columns="FREE_DATE",
+            sort_types="1",
+        )
+        grouped: dict[str, list[tuple[date, float, dict]]] = {}
+        warnings: list[str] = []
+        for raw in rows:
+            raw_code = str(raw.get("SECURITY_CODE") or "").strip()
+            key = _qualified_equity(raw_code)
+            free_date = _date(raw.get("FREE_DATE"))
+            ratio = _number(raw.get("FREE_RATIO"))
+            if key is None:
+                if len(raw_code) == 6 and raw_code.isdigit():
+                    continue
+                warnings.append("eastmoney skipped malformed unlock row")
+                continue
+            if free_date is None or ratio is None or ratio < 0:
+                warnings.append("eastmoney skipped malformed unlock row")
+                continue
+            grouped.setdefault(key, []).append((free_date, ratio, raw))
+
+        summaries: dict[str, UnlockSummary] = {}
+        for key, events in grouped.items():
+            next_date = min(event[0] for event in events)
+            max_event = max(events, key=lambda event: (event[1], -event[0].toordinal()))
+            raw = max_event[2]
+            summaries[key] = UnlockSummary(
+                next_date=next_date,
+                ratio=max_event[1],
+                max_ratio_date=max_event[0],
+                shares=(
+                    _number(raw.get("FREE_SHARES_NUM"))
+                    or _number(raw.get("ABLE_FREE_SHARES"))
+                    or _number(raw.get("FREE_SHARES"))
+                ),
+                stock_type=(
+                    _text(raw.get("LIMITED_STOCK_TYPE"))
+                    or _text(raw.get("FREE_SHARES_TYPE"))
+                ),
+            )
+
+        result = ProviderResult(
+            source=self.name,
+            as_of=self._now(),
+            data=summaries,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+        self._unlock_cache[trade_date] = result
+        return result
+
+    def _fetch_datacenter(
+        self,
+        *,
+        report_name: str,
+        filter_value: str,
+        sort_columns: str,
+        sort_types: str,
+    ) -> list[dict]:
+        rows: list[dict] = []
+        page_number = 1
+        pages = 1
+        while page_number <= pages:
+            payload = self._client.get_json(
+                EASTMONEY_DATACENTER_URL,
+                params={
+                    "reportName": report_name,
+                    "columns": "ALL",
+                    "filter": filter_value,
+                    "pageNumber": str(page_number),
+                    "pageSize": str(self._page_size),
+                    "sortColumns": sort_columns,
+                    "sortTypes": sort_types,
+                    "source": "WEB",
+                    "client": "WEB",
+                },
+            )
+            result = payload.get("result")
+            if result is None:
+                return rows
+            if not isinstance(result, dict):
+                raise MalformedProviderResponse(
+                    "eastmoney datacenter result must be an object"
+                )
+            raw_rows = result.get("data") or []
+            if not isinstance(raw_rows, list):
+                raise MalformedProviderResponse(
+                    "eastmoney datacenter rows must be a list"
+                )
+            rows.extend(raw for raw in raw_rows if isinstance(raw, dict))
+            try:
+                pages = max(1, int(result.get("pages") or 1))
+            except (TypeError, ValueError):
+                pages = 1
+            page_number += 1
+        return rows

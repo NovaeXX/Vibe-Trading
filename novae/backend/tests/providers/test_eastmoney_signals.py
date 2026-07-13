@@ -1,6 +1,8 @@
 from collections.abc import Mapping
+from datetime import date, datetime, timezone
 
 from novae_api.providers.astock.eastmoney_signals import (
+    EastmoneyRiskSnapshotProvider,
     EastmoneySignalSnapshotProvider,
 )
 
@@ -104,3 +106,157 @@ def test_signal_snapshot_reuses_fresh_cache() -> None:
 
     assert second is first
     assert len(client.calls) == 1
+
+
+class StubDatacenterClient:
+    def __init__(self, payloads: Mapping[tuple[str, int], dict]) -> None:
+        self._payloads = dict(payloads)
+        self.calls: list[dict] = []
+
+    def get_json(self, url: str, *, params: dict | None = None) -> dict:
+        assert params is not None
+        self.calls.append({"url": url, "params": dict(params)})
+        key = (str(params["reportName"]), int(params["pageNumber"]))
+        return self._payloads[key]
+
+
+def datacenter_page(*rows: dict, pages: int = 1) -> dict:
+    return {"result": {"pages": pages, "data": list(rows)}}
+
+
+def dragon_row(
+    code: str,
+    trading_date: str,
+    *,
+    net_buy: float,
+    turnover: float,
+    reason: str,
+) -> dict:
+    return {
+        "SECURITY_CODE": code,
+        "SECURITY_NAME_ABBR": code,
+        "TRADE_DATE": f"{trading_date} 00:00:00",
+        "BILLBOARD_NET_AMT": net_buy,
+        "TURNOVERRATE": turnover,
+        "EXPLANATION": reason,
+    }
+
+
+def test_dragon_tiger_snapshot_groups_dates_and_detects_repeated_net_selling() -> None:
+    client = StubDatacenterClient(
+        {
+            ("RPT_DAILYBILLBOARD_DETAILSNEW", 1): datacenter_page(
+                dragon_row(
+                    "600000",
+                    "2026-07-10",
+                    net_buy=-50_000_000,
+                    turnover=12,
+                    reason="日涨幅偏离值达7%",
+                ),
+                dragon_row(
+                    "600000",
+                    "2026-07-10",
+                    net_buy=-50_000_000,
+                    turnover=12,
+                    reason="日换手率达20%",
+                ),
+                pages=2,
+            ),
+            ("RPT_DAILYBILLBOARD_DETAILSNEW", 2): datacenter_page(
+                dragon_row(
+                    "600000",
+                    "2026-07-08",
+                    net_buy=-20_000_000,
+                    turnover=10,
+                    reason="连续三个交易日偏离值累计达20%",
+                ),
+                dragon_row(
+                    "600000",
+                    "2026-07-06",
+                    net_buy=-10_000_000,
+                    turnover=8,
+                    reason="日振幅值达15%",
+                ),
+                pages=2,
+            ),
+        }
+    )
+    provider = EastmoneyRiskSnapshotProvider(
+        client=client,
+        page_size=2,
+        now=lambda: datetime(2026, 7, 10, 8, tzinfo=timezone.utc),
+    )
+
+    result = provider.fetch_dragon_tiger(
+        date(2026, 6, 12),
+        date(2026, 7, 10),
+    )
+
+    summary = result.data["600000.SH"]
+    assert summary.appearances_20d == 3
+    assert summary.latest_date == date(2026, 7, 10)
+    assert summary.net_buy == -80_000_000
+    assert summary.turnover == 12
+    assert summary.anomaly is True
+    assert len(summary.reasons) == 4
+    assert len(client.calls) == 2
+
+
+def test_unlock_snapshot_uses_highest_upcoming_ratio_and_reuses_daily_cache() -> None:
+    client = StubDatacenterClient(
+        {
+            ("RPT_LIFT_STAGE", 1): datacenter_page(
+                {
+                    "SECURITY_CODE": "600000",
+                    "FREE_DATE": "2026-07-20 00:00:00",
+                    "FREE_RATIO": 6,
+                    "FREE_SHARES_NUM": 10_000_000,
+                    "LIMITED_STOCK_TYPE": "股权激励限售股份",
+                },
+                {
+                    "SECURITY_CODE": "600000",
+                    "FREE_DATE": "2026-08-01 00:00:00",
+                    "FREE_RATIO": 22,
+                    "ABLE_FREE_SHARES": 3_000,
+                    "FREE_SHARES_TYPE": "首发原股东限售股份",
+                },
+            )
+        }
+    )
+    provider = EastmoneyRiskSnapshotProvider(client=client)
+
+    first = provider.fetch_unlocks(date(2026, 7, 10))
+    second = provider.fetch_unlocks(date(2026, 7, 10))
+
+    summary = first.data["600000.SH"]
+    assert summary.next_date == date(2026, 7, 20)
+    assert summary.ratio == 22
+    assert summary.max_ratio_date == date(2026, 8, 1)
+    assert summary.shares == 3_000
+    assert summary.stock_type == "首发原股东限售股份"
+    assert second is first
+    assert len(client.calls) == 1
+
+
+def test_risk_snapshot_ignores_out_of_scope_beijing_rows_without_warning() -> None:
+    client = StubDatacenterClient(
+        {
+            ("RPT_DAILYBILLBOARD_DETAILSNEW", 1): datacenter_page(
+                dragon_row(
+                    "920001",
+                    "2026-07-10",
+                    net_buy=10_000_000,
+                    turnover=8,
+                    reason="北交所样本",
+                )
+            )
+        }
+    )
+
+    result = EastmoneyRiskSnapshotProvider(client=client).fetch_dragon_tiger(
+        date(2026, 7, 10),
+        date(2026, 7, 10),
+    )
+
+    assert result.data == {}
+    assert result.warnings == ()

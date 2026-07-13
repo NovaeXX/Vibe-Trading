@@ -32,3 +32,14 @@ def test_clean_complete_risk_data_passes() -> None:
     assert assessment.gate is RiskGate.PASSED
     assert assessment.flags == []
 
+
+def test_dragon_tiger_anomaly_is_caution_and_never_blocks_by_itself() -> None:
+    assessment = assess_risk(
+        RiskInputs(
+            dragon_tiger_anomaly=True,
+            risk_data_complete=True,
+        )
+    )
+
+    assert assessment.gate is RiskGate.CAUTION
+    assert assessment.flags == ["龙虎榜异常"]

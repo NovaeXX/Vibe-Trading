@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import Field
@@ -18,3 +19,21 @@ class SignalSnapshot(ContractModel):
     @property
     def qualified(self) -> str:
         return f"{self.code}.{self.exchange}"
+
+
+class DragonTigerSummary(ContractModel):
+    latest_date: date
+    appearances_20d: int = Field(ge=1)
+    net_buy: float
+    turnover: float | None = Field(default=None, ge=0)
+    reasons: list[str] = Field(default_factory=list)
+    institutional_net: float | None = None
+    anomaly: bool = False
+
+
+class UnlockSummary(ContractModel):
+    next_date: date
+    ratio: float = Field(ge=0)
+    max_ratio_date: date
+    shares: float | None = Field(default=None, ge=0)
+    stock_type: str | None = None

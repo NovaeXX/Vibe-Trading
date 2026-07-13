@@ -1,11 +1,14 @@
 from datetime import date, datetime, timezone
 
+import pytest
+
 from novae_api.models.market import BoardKind, BoardSnapshot
 from novae_api.models.signals import SignalSnapshot
 from novae_api.models.universe import StockMaster
 from novae_api.providers.astock.ths import HotReason
 from novae_api.providers.base import ProviderResult, SourceUnavailable
 from novae_api.services.radar_enrichment import (
+    AStockRadarRiskEnrichmentProvider,
     AStockRadarEnrichmentProvider,
     build_signal_enrichment,
 )
@@ -198,3 +201,81 @@ def test_provider_filters_requested_stocks_and_keeps_core_data_when_ths_fails() 
     assert result.data["600000.SH"].catalyst is None
     assert result.source == "eastmoney-push2+eastmoney"
     assert result.warnings == ("题材数据不可用: ths unavailable",)
+
+
+class StaticRiskSnapshots:
+    def fetch_dragon_tiger(self, start_date: date, end_date: date):
+        from novae_api.models.signals import DragonTigerSummary
+
+        return ProviderResult(
+            source="eastmoney-datacenter",
+            as_of=NOW,
+            data={
+                "600000.SH": DragonTigerSummary(
+                    latest_date=end_date,
+                    appearances_20d=3,
+                    net_buy=-80_000_000,
+                    turnover=12,
+                    reasons=["连续上榜"],
+                    anomaly=True,
+                )
+            },
+        )
+
+    def fetch_unlocks(self, trade_date: date):
+        from novae_api.models.signals import UnlockSummary
+
+        return ProviderResult(
+            source="eastmoney-datacenter",
+            as_of=NOW,
+            data={
+                "600000.SH": UnlockSummary(
+                    next_date=date(2026, 7, 20),
+                    ratio=22,
+                    max_ratio_date=date(2026, 8, 1),
+                    shares=30_000_000,
+                    stock_type="首发原股东限售股份",
+                )
+            },
+        )
+
+
+def test_risk_provider_maps_dragon_tiger_and_unlock_into_gate_inputs() -> None:
+    provider = AStockRadarRiskEnrichmentProvider(snapshots=StaticRiskSnapshots())
+    result = provider.fetch(
+        [
+            StockMaster(
+                code="600000",
+                exchange="SH",
+                name="浦发银行",
+                board="main",
+                kind="equity",
+            )
+        ],
+        trade_date=date(2026, 7, 10),
+    )
+
+    row = result.data["600000.SH"]
+    assert row.dragon_tiger is not None
+    assert row.dragon_tiger.anomaly is True
+    assert row.unlock is not None
+    assert row.risk.dragon_tiger_anomaly is True
+    assert row.risk.unlock_ratio == 22
+    assert row.risk.risk_data_complete is False
+
+
+class UnavailableRiskSnapshots:
+    def fetch_dragon_tiger(self, start_date: date, end_date: date):
+        raise SourceUnavailable("dragon unavailable")
+
+    def fetch_unlocks(self, trade_date: date):
+        raise SourceUnavailable("unlock unavailable")
+
+
+def test_risk_provider_reports_expected_provider_error_when_all_sources_fail() -> None:
+    provider = AStockRadarRiskEnrichmentProvider(
+        snapshots=UnavailableRiskSnapshots()
+    )
+
+    with pytest.raises(SourceUnavailable, match="risk snapshots are unavailable"):
+        provider.fetch([], trade_date=date(2026, 7, 10))
