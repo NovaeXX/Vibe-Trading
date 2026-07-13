@@ -5,7 +5,12 @@ from datetime import date, datetime, timezone
 from typing import Protocol
 
 from novae_api.models.common import CacheState, DataMeta, RiskGate
-from novae_api.models.radar import RadarRanking, RadarRow
+from novae_api.models.radar import (
+    DimensionQuality,
+    RadarDataQuality,
+    RadarRanking,
+    RadarRow,
+)
 from novae_api.models.universe import StockMaster, UniverseMember, UniverseSnapshot
 from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.providers.astock.ths import ThsProvider
@@ -17,6 +22,7 @@ from novae_api.scoring.confidence import (
     summarize_history,
 )
 from novae_api.scoring.radar import (
+    RadarDimension,
     RadarSignals,
     build_entry_plan,
     calculate_technical,
@@ -271,6 +277,7 @@ class RadarService:
                     confidence=confidence,
                     risk_gate=risk.gate,
                     risk_flags=risk.flags,
+                    risk_data_complete=risk.data_complete,
                     dimension_scores=signals.as_dict(),
                     contributions=score.contributions,
                     missing_dimensions=score.missing_dimensions,
@@ -280,6 +287,9 @@ class RadarService:
                     historical=historical,
                     technical=technical,
                     entry_plan=entry_plan,
+                    dragon_tiger=enrichment.dragon_tiger,
+                    unlock=enrichment.unlock,
+                    announcements=list(enrichment.announcements),
                 )
             )
 
@@ -319,10 +329,11 @@ class RadarService:
             if history_failures or enrichment_failed or risk_enrichment_failed
             else CacheState.FRESH
         )
+        as_of = max(as_of_values)
         return RadarRanking(
             meta=DataMeta(
                 source="+".join(dict.fromkeys(sources)),
-                as_of=max(as_of_values),
+                as_of=as_of,
                 trade_date=moment.trade_date,
                 market_phase=moment.phase,
                 cache_state=cache_state,
@@ -333,7 +344,55 @@ class RadarService:
             eligible_count=universe.eligible_count,
             candidate_count=len(candidates),
             blocked_count=blocked_count,
+            data_quality=self._data_quality(
+                ranked_rows,
+                source="+".join(dict.fromkeys(sources)),
+                as_of=as_of,
+                stale=cache_state is CacheState.STALE,
+            ),
             rows=ranked_rows,
+        )
+
+    @staticmethod
+    def _data_quality(
+        rows: Sequence[RadarRow],
+        *,
+        source: str,
+        as_of: datetime,
+        stale: bool,
+    ) -> RadarDataQuality:
+        total = len(rows)
+        dimensions: dict[str, DimensionQuality] = {}
+        complete: list[str] = []
+        missing: list[str] = []
+        for dimension in RadarDimension:
+            key = dimension.value
+            available = sum(
+                row.dimension_scores.get(key) is not None for row in rows
+            )
+            coverage = round(available / total * 100, 1) if total else 0.0
+            dimensions[key] = DimensionQuality(
+                available_count=available,
+                total_count=total,
+                coverage_pct=coverage,
+                source=source,
+                as_of=as_of,
+                degraded=available < total,
+                reason=(
+                    None
+                    if available == total
+                    else f"{total - available} 只股票缺少该维度"
+                ),
+            )
+            if available == total and total:
+                complete.append(key)
+            else:
+                missing.append(key)
+        return RadarDataQuality(
+            dimensions=dimensions,
+            complete_dimensions=complete,
+            missing_dimensions=missing,
+            stale_dimensions=list(dimensions) if stale else [],
         )
 
     @staticmethod

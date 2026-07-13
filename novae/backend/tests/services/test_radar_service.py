@@ -158,3 +158,41 @@ def test_radar_fetches_deep_risk_only_for_light_candidates() -> None:
     service.generate()
 
     assert risk.codes == ["600000.SH", "600001.SH", "600002.SH"]
+
+
+class CompleteSignalEnrichment:
+    def fetch(self, securities, *, trade_date: date):
+        return ProviderResult(
+            source="eastmoney-push2+eastmoney+ths",
+            as_of=NOW,
+            data={
+                security.qualified: RadarEnrichment(
+                    sector="银行",
+                    sector_strength=80,
+                    fund_flow=70,
+                    catalyst=65,
+                    risk=RiskInputs(risk_data_complete=True),
+                )
+                for security in securities
+            },
+        )
+
+
+def test_radar_reports_structured_dimension_coverage() -> None:
+    service = RadarService(
+        universe=StaticUniverse(),
+        history=RecordingHistory(),
+        enrichment=CompleteSignalEnrichment(),
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate()
+
+    quality = ranking.data_quality
+    assert quality.dimensions["sector_strength"].available_count == 2
+    assert quality.dimensions["sector_strength"].coverage_pct == 100
+    assert quality.dimensions["fund_flow"].available_count == 2
+    assert "sector_strength" in quality.complete_dimensions
+    assert "fund_flow" not in quality.missing_dimensions

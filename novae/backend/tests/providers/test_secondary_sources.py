@@ -107,3 +107,54 @@ def test_cninfo_stock_universe_preserves_market_classification() -> None:
     ]
     assert [security.board for security in result.data] == ["main", "chinext", "beijing"]
     assert result.data[0].list_date == date(2001, 8, 27)
+
+
+def test_cninfo_risk_search_batches_market_and_filters_requested_symbols() -> None:
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "totalpages": 1,
+                "announcements": [
+                    {
+                        "secCode": "600000",
+                        "announcementId": "risk-1",
+                        "announcementTitle": "股东减持计划公告",
+                        "announcementTypeName": "持股变动",
+                        "announcementTime": 1783699200000,
+                        "adjunctUrl": "finalpage/2026-07-10/risk-1.PDF",
+                    },
+                    {
+                        "secCode": "000001",
+                        "announcementId": "other-1",
+                        "announcementTitle": "无关股票减持公告",
+                        "announcementTime": 1783699200000,
+                        "adjunctUrl": "finalpage/2026-07-10/other-1.PDF",
+                    },
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = CninfoProvider(client=client)
+        result = provider.fetch_risk_announcements(
+            [normalize_symbol("600000")],
+            start_date=date(2026, 7, 1),
+            end_date=date(2026, 7, 10),
+            keywords=("减持",),
+        )
+        cached = provider.fetch_risk_announcements(
+            [normalize_symbol("600000")],
+            start_date=date(2026, 7, 1),
+            end_date=date(2026, 7, 10),
+            keywords=("减持",),
+        )
+
+    assert len(requests) == 1
+    assert cached is result
+    assert set(result.data) == {"600000.SH"}
+    assert [row.id for row in result.data["600000.SH"]] == ["risk-1"]
+    assert result.data["600000.SH"][0].pdf_url.endswith("risk-1.PDF")

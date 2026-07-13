@@ -5,6 +5,7 @@ from novae_api.providers.astock.eastmoney_signals import (
     EastmoneyRiskSnapshotProvider,
     EastmoneySignalSnapshotProvider,
 )
+from novae_api.providers.astock.symbols import normalize_symbol
 
 
 def raw_signal(
@@ -106,6 +107,43 @@ def test_signal_snapshot_reuses_fresh_cache() -> None:
 
     assert second is first
     assert len(client.calls) == 1
+
+
+class StubBatchSignalClient:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def get_json(self, url: str, *, params: dict | None = None) -> dict:
+        assert params is not None
+        self.calls.append({"url": url, "params": dict(params)})
+        rows = []
+        for secid in str(params["secids"]).split(","):
+            code = secid.split(".", 1)[1]
+            rows.append(raw_signal(code, code))
+        return {"data": {"diff": rows}}
+
+
+def test_signal_snapshot_batches_only_requested_candidates_and_caches_key() -> None:
+    client = StubBatchSignalClient()
+    provider = EastmoneySignalSnapshotProvider(
+        client=client,
+        batch_size=2,
+        ttl_seconds=60,
+    )
+    symbols = [
+        normalize_symbol("600000"),
+        normalize_symbol("000001"),
+        normalize_symbol("300750"),
+    ]
+
+    first = provider.fetch(symbols)
+    second = provider.fetch(symbols)
+
+    assert set(first.data) == {"600000.SH", "000001.SZ", "300750.SZ"}
+    assert second is first
+    assert len(client.calls) == 2
+    assert client.calls[0]["params"]["secids"] == "1.600000,0.000001"
+    assert client.calls[1]["params"]["secids"] == "0.300750"
 
 
 class StubDatacenterClient:

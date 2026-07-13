@@ -4,8 +4,18 @@ from fastapi.testclient import TestClient
 
 from novae_api.main import app
 from novae_api.models.common import CacheState, DataMeta, JobState, JobStatus, MarketPhase
-from novae_api.models.radar import RadarRanking
+from novae_api.models.radar import (
+    DimensionQuality,
+    RadarDataQuality,
+    RadarRanking,
+)
 from novae_api.services.ranking_jobs import JobAuthorizationRequired
+from novae_api.api.routes.radar import create_radar_service
+from novae_api.services.radar_enrichment import (
+    AStockRadarEnrichmentProvider,
+    AStockRadarRiskEnrichmentProvider,
+)
+from novae_api.services.radar_service import ThsRadarEnrichmentProvider
 
 
 NOW = datetime(2026, 7, 10, 7, 0, tzinfo=timezone.utc)
@@ -20,11 +30,25 @@ def ranking() -> RadarRanking:
             market_phase=MarketPhase.AFTER_CLOSE,
             cache_state=CacheState.FRESH,
         ),
-        score_version="radar-v1.0.0",
+        score_version="radar-v1.1.0",
         universe_count=5000,
         eligible_count=4100,
         candidate_count=300,
         blocked_count=5,
+        data_quality=RadarDataQuality(
+            dimensions={
+                "fund_flow": DimensionQuality(
+                    available_count=96,
+                    total_count=100,
+                    coverage_pct=96,
+                    source="eastmoney-push2",
+                    as_of=NOW,
+                    degraded=True,
+                    reason="4 只股票缺少该维度",
+                )
+            },
+            missing_dimensions=["fund_flow"],
+        ),
         rows=[],
     )
 
@@ -55,7 +79,8 @@ def test_cached_radar_is_publicly_readable() -> None:
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["data"]["score_version"] == "radar-v1.0.0"
+    assert payload["data"]["score_version"] == "radar-v1.1.0"
+    assert payload["data"]["data_quality"]["dimensions"]["fund_flow"]["coverage_pct"] == 96
     assert payload["refresh_job"]["status"] == "succeeded"
 
 
@@ -108,3 +133,14 @@ def test_public_radar_refresh_is_denied() -> None:
 
     assert response.status_code == 403
     assert jobs.registered is True
+
+
+def test_radar_factory_wires_batch_signal_and_combined_risk_providers() -> None:
+    service = create_radar_service(announcement_service=object())
+
+    assert isinstance(service._enrichment, ThsRadarEnrichmentProvider)
+    assert isinstance(service._risk_enrichment, AStockRadarRiskEnrichmentProvider)
+    assert isinstance(
+        service._risk_enrichment._signals,
+        AStockRadarEnrichmentProvider,
+    )

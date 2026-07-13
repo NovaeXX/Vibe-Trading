@@ -1,7 +1,7 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
@@ -12,7 +12,9 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from novae_api.models.common import ContractModel, require_timezone
-from novae_api.providers.astock.cninfo import Announcement, USER_AGENT
+from novae_api.providers.astock.cninfo import Announcement, CninfoProvider, USER_AGENT
+from novae_api.providers.astock.symbols import AStockSymbol
+from novae_api.providers.base import ProviderResult
 
 MAX_PDF_BYTES = 15 * 1024 * 1024
 SAFE_ANNOUNCEMENT_ID = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -172,3 +174,55 @@ class AnnouncementContentService:
             parsed_at=self._now(),
             error=error,
         )
+
+
+class AnnouncementService:
+    def __init__(
+        self,
+        *,
+        provider: CninfoProvider,
+        content: AnnouncementContentService,
+    ) -> None:
+        self._provider = provider
+        self._content = content
+        self._announcements: dict[str, Announcement] = {}
+
+    def close(self) -> None:
+        self._provider.close()
+        self._content.close()
+
+    def list_for_stock(
+        self,
+        symbol: AStockSymbol,
+        *,
+        page_size: int = 30,
+    ) -> ProviderResult[list[Announcement]]:
+        result = self._provider.fetch_announcements(symbol, page_size=page_size)
+        self._register(result.data)
+        return result
+
+    def list_risks(
+        self,
+        symbols: list[AStockSymbol],
+        *,
+        start_date: date,
+        end_date: date,
+    ) -> ProviderResult[dict[str, list[Announcement]]]:
+        result = self._provider.fetch_risk_announcements(
+            symbols,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        for rows in result.data.values():
+            self._register(rows)
+        return result
+
+    def read(self, announcement_id: str) -> AnnouncementContent:
+        announcement = self._announcements.get(announcement_id)
+        if announcement is None:
+            raise KeyError(announcement_id)
+        return self._content.read(announcement)
+
+    def _register(self, announcements: list[Announcement]) -> None:
+        for announcement in announcements:
+            self._announcements[announcement.id] = announcement

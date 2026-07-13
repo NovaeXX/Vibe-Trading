@@ -12,7 +12,12 @@ from novae_api.providers.astock.eastmoney import (
     EASTMONEY_BOARD_URL,
     EastmoneyClient,
 )
-from novae_api.providers.astock.symbols import Exchange, InstrumentKind, normalize_symbol
+from novae_api.providers.astock.symbols import (
+    AStockSymbol,
+    Exchange,
+    InstrumentKind,
+    normalize_symbol,
+)
 from novae_api.providers.base import (
     MalformedProviderResponse,
     ProviderResult,
@@ -21,6 +26,7 @@ from novae_api.providers.base import (
 
 ASTOCK_FILTER = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
 SIGNAL_FIELDS = "f2,f3,f12,f14,f62,f100,f184"
+EASTMONEY_BATCH_SIGNAL_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
 EASTMONEY_DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 DRAGON_TIGER_REPORT = "RPT_DAILYBILLBOARD_DETAILSNEW"
 UNLOCK_REPORT = "RPT_LIFT_STAGE"
@@ -83,6 +89,7 @@ class EastmoneySignalSnapshotProvider:
         *,
         client: EastmoneyClient | None = None,
         page_size: int = 500,
+        batch_size: int = 50,
         ttl_seconds: int = 60,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] | None = None,
@@ -91,14 +98,21 @@ class EastmoneySignalSnapshotProvider:
             raise ValueError("page_size must be between 1 and 5000")
         if ttl_seconds < 1:
             raise ValueError("ttl_seconds must be positive")
+        if not 1 <= batch_size <= 100:
+            raise ValueError("batch_size must be between 1 and 100")
         self._client = client or EastmoneyClient()
         self._owns_client = client is None
         self._page_size = page_size
+        self._batch_size = batch_size
         self._ttl_seconds = ttl_seconds
         self._clock = clock
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._cached_result: ProviderResult[dict[str, SignalSnapshot]] | None = None
         self._cache_expires_at = 0.0
+        self._candidate_cache: dict[
+            tuple[str, ...],
+            tuple[float, ProviderResult[dict[str, SignalSnapshot]]],
+        ] = {}
 
     def close(self) -> None:
         if self._owns_client:
@@ -106,9 +120,12 @@ class EastmoneySignalSnapshotProvider:
 
     def fetch(
         self,
+        symbols: list[AStockSymbol] | None = None,
         *,
         force_refresh: bool = False,
     ) -> ProviderResult[dict[str, SignalSnapshot]]:
+        if symbols is not None:
+            return self._fetch_candidates(symbols, force_refresh=force_refresh)
         if (
             not force_refresh
             and self._cached_result is not None
@@ -175,6 +192,73 @@ class EastmoneySignalSnapshotProvider:
         )
         self._cached_result = result
         self._cache_expires_at = self._clock() + self._ttl_seconds
+        return result
+
+    def _fetch_candidates(
+        self,
+        symbols: list[AStockSymbol],
+        *,
+        force_refresh: bool,
+    ) -> ProviderResult[dict[str, SignalSnapshot]]:
+        unique = list(dict.fromkeys(symbols))
+        cache_key = tuple(sorted(symbol.qualified for symbol in unique))
+        cached = self._candidate_cache.get(cache_key)
+        if (
+            not force_refresh
+            and cached is not None
+            and self._clock() < cached[0]
+        ):
+            return cached[1]
+
+        snapshots: dict[str, SignalSnapshot] = {}
+        warnings: list[str] = []
+        for offset in range(0, len(unique), self._batch_size):
+            batch = unique[offset : offset + self._batch_size]
+            payload = self._client.get_json(
+                EASTMONEY_BATCH_SIGNAL_URL,
+                params={
+                    "fltt": "2",
+                    "invt": "2",
+                    "secids": ",".join(
+                        symbol.eastmoney_secid for symbol in batch
+                    ),
+                    "fields": SIGNAL_FIELDS,
+                },
+            )
+            data = payload.get("data")
+            raw_rows = data.get("diff") if isinstance(data, dict) else None
+            if not isinstance(raw_rows, list):
+                raise MalformedProviderResponse(
+                    "eastmoney candidate signal rows must be a list"
+                )
+            for raw in raw_rows:
+                snapshot = self._map_row(raw)
+                if snapshot is None:
+                    warnings.append("eastmoney skipped malformed candidate signal row")
+                    continue
+                snapshots[snapshot.qualified] = snapshot
+
+        missing = [
+            symbol.qualified
+            for symbol in unique
+            if symbol.qualified not in snapshots
+        ]
+        if missing:
+            warnings.append(
+                f"eastmoney missing candidate signals: {', '.join(missing[:10])}"
+            )
+        if unique and not snapshots:
+            raise SourceUnavailable("eastmoney returned no candidate signals")
+        result = ProviderResult(
+            source=self.name,
+            as_of=self._now(),
+            data=snapshots,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+        self._candidate_cache[cache_key] = (
+            self._clock() + self._ttl_seconds,
+            result,
+        )
         return result
 
     @staticmethod

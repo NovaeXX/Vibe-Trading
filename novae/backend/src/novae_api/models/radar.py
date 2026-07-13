@@ -1,9 +1,15 @@
 from enum import Enum
+from datetime import datetime
 
 from pydantic import Field
 
 from novae_api.models.common import ContractModel, DataMeta, JobState, RiskGate
 from novae_api.models.market import Quote
+from novae_api.models.signals import (
+    AnnouncementRiskSummary,
+    DragonTigerSummary,
+    UnlockSummary,
+)
 
 
 class EntryState(str, Enum):
@@ -54,6 +60,7 @@ class RadarRow(ContractModel):
     confidence: float = Field(ge=0, le=100)
     risk_gate: RiskGate
     risk_flags: list[str] = Field(default_factory=list)
+    risk_data_complete: bool = False
     dimension_scores: dict[str, float | None]
     contributions: dict[str, float]
     missing_dimensions: list[str] = Field(default_factory=list)
@@ -64,6 +71,26 @@ class RadarRow(ContractModel):
     technical: TechnicalSnapshot | None = None
     entry_plan: EntryPlan
     rank_change: int | None = None
+    dragon_tiger: DragonTigerSummary | None = None
+    unlock: UnlockSummary | None = None
+    announcements: list[AnnouncementRiskSummary] = Field(default_factory=list)
+
+
+class DimensionQuality(ContractModel):
+    available_count: int = Field(ge=0)
+    total_count: int = Field(ge=0)
+    coverage_pct: float = Field(ge=0, le=100)
+    source: str = Field(min_length=1)
+    as_of: datetime | None = None
+    degraded: bool = False
+    reason: str | None = None
+
+
+class RadarDataQuality(ContractModel):
+    dimensions: dict[str, DimensionQuality]
+    complete_dimensions: list[str] = Field(default_factory=list)
+    missing_dimensions: list[str] = Field(default_factory=list)
+    stale_dimensions: list[str] = Field(default_factory=list)
 
 
 class RadarRanking(ContractModel):
@@ -73,6 +100,7 @@ class RadarRanking(ContractModel):
     eligible_count: int = Field(ge=0)
     candidate_count: int = Field(ge=0)
     blocked_count: int = Field(ge=0)
+    data_quality: RadarDataQuality
     rows: list[RadarRow]
 
 
@@ -80,4 +108,3 @@ class RadarReadResponse(ContractModel):
     data: RadarRanking | None = None
     refresh_job: JobState | None = None
     message: str | None = None
-

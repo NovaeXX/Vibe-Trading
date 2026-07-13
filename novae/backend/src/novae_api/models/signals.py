@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from novae_api.models.common import ContractModel
+from novae_api.models.common import ContractModel, require_timezone
 
 
 class SignalSnapshot(ContractModel):
@@ -37,3 +37,16 @@ class UnlockSummary(ContractModel):
     max_ratio_date: date
     shares: float | None = Field(default=None, ge=0)
     stock_type: str | None = None
+
+
+class AnnouncementRiskSummary(ContractModel):
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    published_at: datetime
+    category: str | None = None
+    url: str = Field(min_length=1)
+    pdf_url: str | None = None
+    risk_level: Literal["info", "caution", "blocked"]
+    parse_status: Literal["metadata", "ready", "unparseable", "failed"]
+
+    _validate_published_at = field_validator("published_at")(require_timezone)

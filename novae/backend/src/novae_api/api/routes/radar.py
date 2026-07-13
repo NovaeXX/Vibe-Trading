@@ -5,9 +5,18 @@ from novae_api.api.routes.jobs import (
     get_ranking_job_service,
     is_job_authorized,
 )
+from novae_api.api.routes.announcements import (
+    create_announcement_service,
+    get_announcement_service,
+)
 from novae_api.models.common import JobState
 from novae_api.models.radar import RadarRanking, RadarReadResponse
 from novae_api.providers.astock.cninfo import CninfoProvider
+from novae_api.providers.astock.eastmoney import EastmoneyClient, EastmoneyMarketProvider
+from novae_api.providers.astock.eastmoney_signals import (
+    EastmoneyRiskSnapshotProvider,
+    EastmoneySignalSnapshotProvider,
+)
 from novae_api.providers.astock.history import (
     AStockHistoryRouter,
     BaiduKlineProvider,
@@ -17,10 +26,13 @@ from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.astock.ths import ThsProvider
 from novae_api.services.eligibility import EligibilityPolicy
 from novae_api.services.quote_cache import QuoteSnapshotCache
-from novae_api.services.radar_service import (
-    RadarService,
-    ThsRadarEnrichmentProvider,
+from novae_api.services.announcement_content import AnnouncementService
+from novae_api.services.radar_enrichment import (
+    AStockAnnouncementRiskEnrichmentProvider,
+    AStockRadarEnrichmentProvider,
+    AStockRadarRiskEnrichmentProvider,
 )
+from novae_api.services.radar_service import RadarService, ThsRadarEnrichmentProvider
 from novae_api.services.ranking_jobs import (
     JobAuthorizationRequired,
     RankingJobService,
@@ -31,10 +43,31 @@ from novae_api.services.universe import UniverseService
 router = APIRouter(tags=["radar"])
 
 
-def create_radar_service() -> RadarService:
+def create_radar_service(
+    *,
+    announcement_service: AnnouncementService | None = None,
+) -> RadarService:
     cninfo = CninfoProvider()
     tencent = TencentQuoteProvider()
     ths = ThsProvider()
+    eastmoney_client = EastmoneyClient()
+    signals = EastmoneySignalSnapshotProvider(client=eastmoney_client)
+    market = EastmoneyMarketProvider(client=eastmoney_client)
+    risk_snapshots = EastmoneyRiskSnapshotProvider(client=eastmoney_client)
+    announcements = announcement_service or create_announcement_service()
+    signal_enrichment = AStockRadarEnrichmentProvider(
+        signals=signals,
+        market=market,
+        hot_reasons=None,
+    )
+    announcement_enrichment = AStockAnnouncementRiskEnrichmentProvider(
+        announcements=announcements,
+    )
+    risk_enrichment = AStockRadarRiskEnrichmentProvider(
+        snapshots=risk_snapshots,
+        announcements=announcement_enrichment,
+        signals=signal_enrichment,
+    )
     history = AStockHistoryRouter(
         [
             MootdxKlineProvider(),
@@ -55,6 +88,7 @@ def create_radar_service() -> RadarService:
         universe=universe,
         history=history,
         enrichment=ThsRadarEnrichmentProvider(ths),
+        risk_enrichment=risk_enrichment,
         candidate_limit=300,
         top_n=100,
     )
@@ -66,7 +100,9 @@ def ensure_radar_service(
 ) -> RadarService:
     service = getattr(request.app.state, "radar_service", None)
     if service is None:
-        service = create_radar_service()
+        service = create_radar_service(
+            announcement_service=get_announcement_service(request)
+        )
         request.app.state.radar_service = service
     registered_for = getattr(request.app.state, "radar_runner_jobs", None)
     if registered_for is not jobs:
@@ -130,4 +166,3 @@ async def refresh_radar(
         raise HTTPException(status_code=403, detail="需要授权后才能重新计算实时雷达") from error
     except RankingJobUnavailable as error:
         raise HTTPException(status_code=503, detail="实时雷达计算服务尚未就绪") from error
-
