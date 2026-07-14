@@ -16,7 +16,7 @@
 - 触控目标至少 44 x 44px；移动端最小宽度 360px。
 - 页面不得出现动态授权码的规则、前缀或日期示例。
 - API Key 只持久化在浏览器，服务器数据库和日志不得保存原始值。
-- `NOVA_MEMBER_IDENTITY_SECRET` 必须是生产环境显式配置的持久随机值；缺失时禁用个人 API 会话，不能使用代码默认值。
+- `NOVAE_MEMBER_IDENTITY_SECRET` 必须是生产环境显式配置的持久随机值；缺失时禁用个人 API 会话，不能使用代码默认值。
 - 使用现有依赖，不加入 React Router 或新的状态管理库。
 - 每个任务严格执行测试先行，提交前只暂存任务列出的文件。
 
@@ -197,7 +197,8 @@ Expected: 全部通过，旧 A 股记录迁移后不丢失。
 - Modify: `novae/backend/src/novae_api/api/routes/auth.py`
 - Test: `novae/backend/tests/security/test_member_identity.py`
 - Test: `novae/backend/tests/services/test_model_connection.py`
-- Test: `novae/backend/tests/api/test_watchlists_api.py`
+- Create: `novae/backend/tests/api/test_auth_api.py`
+- Modify: `novae/backend/tests/test_config.py`
 
 **Interfaces:**
 - Consumes: Task 1 的 `SessionScope` 和 `SessionManager.create()`。
@@ -226,10 +227,12 @@ def test_personal_connection_creates_member_session(client, model_validator) -> 
     assert "sk-valid" not in database_dump(client)
 ```
 
+同时增加配置测试：生产环境缺少 `NOVAE_MEMBER_IDENTITY_SECRET` 时个人 API 能力为禁用；配置持久密钥后能力启用，且状态响应不返回密钥内容。
+
 - [ ] **Step 2: 运行测试并确认失败**
 
 ```powershell
-& 'novae\backend\.venv\Scripts\python.exe' -m pytest novae/backend/tests/security/test_member_identity.py novae/backend/tests/services/test_model_connection.py novae/backend/tests/api/test_watchlists_api.py -q
+& 'novae\backend\.venv\Scripts\python.exe' -m pytest novae/backend/tests/security/test_member_identity.py novae/backend/tests/services/test_model_connection.py novae/backend/tests/api/test_auth_api.py novae/backend/tests/test_config.py -q
 ```
 
 Expected: 新服务和 `/auth/connect` 不存在。
@@ -249,12 +252,12 @@ class ConnectRequest(ContractModel):
     base_url: AnyHttpUrl | None = None
 ```
 
-接口先用常量时间比较校验授权码；未命中时再按高级选项中的服务商（默认 OpenAI）执行真实 API 验证。这样不依赖 `sk-` 等不完整的前缀猜测，也不向页面泄露授权码规则。`ModelConnectionValidator.validate()` 只允许配置中的 HTTPS 主机，拒绝 localhost、环回、私网和非 HTTPS 地址；OpenAI 兼容验证调用服务商的最小只读端点，请求和异常中都不拼接密钥。成功后使用 HMAC 身份创建 `MEMBER` 会话，授权码继续创建 `OWNER` 会话。生产环境未配置 `NOVA_MEMBER_IDENTITY_SECRET` 时返回明确的服务能力不可用，不得临时生成导致重启后身份变化的密钥。
+接口先用常量时间比较校验授权码；未命中时再按高级选项中的服务商（默认 OpenAI）执行真实 API 验证。这样不依赖 `sk-` 等不完整的前缀猜测，也不向页面泄露授权码规则。`ModelConnectionValidator.validate()` 只允许配置中的 HTTPS 主机，拒绝 localhost、环回、私网和非 HTTPS 地址；OpenAI 兼容验证调用服务商的最小只读端点，请求和异常中都不拼接密钥。成功后使用 HMAC 身份创建 `MEMBER` 会话，授权码继续创建 `OWNER` 会话。生产环境未配置 `NOVAE_MEMBER_IDENTITY_SECRET` 时返回明确的服务能力不可用，不得临时生成导致重启后身份变化的密钥。
 
 - [ ] **Step 4: 运行连接、安全和授权回归**
 
 ```powershell
-& 'novae\backend\.venv\Scripts\python.exe' -m pytest novae/backend/tests/security novae/backend/tests/services/test_model_connection.py novae/backend/tests/api/test_watchlists_api.py -q
+& 'novae\backend\.venv\Scripts\python.exe' -m pytest novae/backend/tests/security novae/backend/tests/services/test_model_connection.py novae/backend/tests/api/test_auth_api.py novae/backend/tests/test_config.py -q
 ```
 
 Expected: 全部通过；私网 URL 返回 422，错误正文不含 credential。
@@ -262,7 +265,7 @@ Expected: 全部通过；私网 URL 返回 422，错误正文不含 credential�
 - [ ] **Step 5: 提交**
 
 ```powershell
-& 'E:\AI\git\Git\cmd\git.exe' add novae/backend/src/novae_api/security/member_identity.py novae/backend/src/novae_api/services/model_connection.py novae/backend/src/novae_api/config.py novae/backend/src/novae_api/api/routes/auth.py novae/backend/tests/security/test_member_identity.py novae/backend/tests/services/test_model_connection.py novae/backend/tests/api/test_watchlists_api.py
+& 'E:\AI\git\Git\cmd\git.exe' add novae/backend/src/novae_api/security/member_identity.py novae/backend/src/novae_api/services/model_connection.py novae/backend/src/novae_api/config.py novae/backend/src/novae_api/api/routes/auth.py novae/backend/tests/security/test_member_identity.py novae/backend/tests/services/test_model_connection.py novae/backend/tests/api/test_auth_api.py novae/backend/tests/test_config.py
 & 'E:\AI\git\Git\cmd\git.exe' diff --cached --name-only
 & 'E:\AI\git\Git\cmd\git.exe' commit -m 'feat: add unified owner and personal API connection'
 ```
