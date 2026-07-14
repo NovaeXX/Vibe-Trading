@@ -26,6 +26,7 @@ export const WATCHLIST_STORAGE_KEY = "novae:watchlist:v2";
 const LEGACY_WATCHLIST_STORAGE_KEY = "novae:watchlist:v1";
 const PENDING_STORAGE_KEY = "novae:watchlist-pending:v2";
 const LEGACY_PENDING_STORAGE_KEY = "novae:watchlist-pending:v1";
+const RETRY_DELAYS_MS = [500, 1_000] as const;
 
 export type WatchlistSource = "radar" | "potential";
 export type WatchlistSyncState = "checking" | "local" | "syncing" | "synced" | "pending";
@@ -119,6 +120,10 @@ function hasStoredValue(key: string): boolean {
   } catch {
     return false;
   }
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
 }
 
 function inferExchange(code: string): "SH" | "SZ" {
@@ -235,6 +240,9 @@ export function WatchlistProvider({
   const pendingRef = useRef(pending);
   const syncingRef = useRef(false);
   const resyncRequestedRef = useRef(false);
+  const retryTimerRef = useRef<number | null>(null);
+  const retryAttemptsRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const commitEntries = useCallback((next: WatchlistEntry[]) => {
     entriesVersionRef.current += 1;
@@ -254,8 +262,15 @@ export function WatchlistProvider({
       resyncRequestedRef.current = true;
       return;
     }
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     syncingRef.current = true;
     setSyncState("syncing");
+    const readVersion = entriesVersionRef.current;
+    let completed = false;
+    let retryable = false;
     try {
       for (const operation of [...pendingRef.current]) {
         try {
@@ -265,13 +280,13 @@ export function WatchlistProvider({
             await api.remove({ market: operation.market, symbol: operation.symbol });
           }
         } catch (error) {
-          setSyncState(error instanceof ApiError && error.status === 401 ? "local" : "pending");
+          retryable = !isUnauthorized(error);
+          setSyncState(isUnauthorized(error) ? "local" : "pending");
           return;
         }
         commitPending(pendingRef.current.filter((item) => item !== operation));
       }
 
-      const readVersion = entriesVersionRef.current;
       const server = await api.read();
       if (readVersion === entriesVersionRef.current) {
         const merged = new Map(entriesRef.current.map((entry) => [instrumentKey(entry), entry]));
@@ -290,14 +305,29 @@ export function WatchlistProvider({
         }
         commitEntries([...merged.values()].sort((left, right) => right.addedAt.localeCompare(left.addedAt)));
       }
+      completed = true;
       setSyncState("synced");
     } catch (error) {
-      setSyncState(error instanceof ApiError && error.status === 401 ? "local" : "pending");
+      retryable = !isUnauthorized(error);
+      setSyncState(isUnauthorized(error) ? "local" : "pending");
     } finally {
+      if (completed) retryAttemptsRef.current = 0;
       syncingRef.current = false;
       if (resyncRequestedRef.current) {
         resyncRequestedRef.current = false;
         queueMicrotask(() => void sync());
+      } else if (
+        retryable
+        && mountedRef.current
+        && retryTimerRef.current === null
+        && retryAttemptsRef.current < RETRY_DELAYS_MS.length
+      ) {
+        const delay = RETRY_DELAYS_MS[retryAttemptsRef.current];
+        retryAttemptsRef.current += 1;
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
+          if (mountedRef.current) void sync();
+        }, delay);
       }
     }
   }, [api, commitEntries, commitPending]);
@@ -349,10 +379,18 @@ export function WatchlistProvider({
   }, [commitEntries, enqueue, remove]);
 
   useEffect(() => {
+    mountedRef.current = true;
     void sync();
     const handleOnline = () => void sync();
     window.addEventListener("online", handleOnline);
-    return () => window.removeEventListener("online", handleOnline);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener("online", handleOnline);
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
   }, [sync]);
 
   const value = useMemo<WatchlistContextValue>(() => ({

@@ -177,8 +177,9 @@ export function WatchlistPage({
   );
   const handleVisibleCodes = useCallback((codes: string[]) => {
     const next = codes
-      .map((code) => rows.find((row) => row.code === code)?.symbol)
-      .filter((symbol): symbol is string => Boolean(symbol));
+      .map((code) => rows.find((row) => row.code === code))
+      .filter((row): row is WatchlistRow => row?.market === "A")
+      .map((row) => row.symbol);
     setVisibleCodes((current) => current.join(",") === next.join(",") ? current : next);
   }, [rows]);
   const sectors = useMemo(
@@ -188,7 +189,7 @@ export function WatchlistPage({
   const columns = useMemo<RankingColumn<WatchlistRow>[]>(() => [
     { id: "rank", label: "序号", width: 58, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <strong>{row.rank}</strong> },
     { id: "stock", label: "股票", width: 190, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><button className="watch-button" data-active="true" type="button" aria-label={`取消关注 ${row.name}`} title={`取消关注 ${row.name}`} onClick={(event) => { event.stopPropagation(); watchlist.remove({ market: row.market, symbol: row.symbol }); }}><Star aria-hidden="true" fill="currentColor" size={16} /></button></div><span>{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span></div> },
-    { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 248, sortValue: (row) => (live.quotes[row.symbol] ?? row.quote).pct, render: (row) => { const quote = live.quotes[row.symbol] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
+    { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 248, sortValue: (row) => (row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote).pct, render: (row) => { const quote = row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
     { id: "score", label: "评分", width: 86, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
     { id: "confidence", label: "确信度", width: 90, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence?.toFixed(1) ?? "--" },
     { id: "source", label: "来源", width: 88, render: (row) => row.source === "radar" ? "实时雷达" : row.source === "potential" ? "高倍潜力" : "本地自选" },
@@ -196,7 +197,7 @@ export function WatchlistPage({
     { id: "fund", label: "资金分", width: 88, align: "right", sortValue: (row) => row.fund_flow, render: (row) => row.fund_flow?.toFixed(1) ?? "缺失" },
     { id: "market_cap", label: "总市值", width: 104, align: "right", sortValue: (row) => row.quote.market_cap, render: (row) => formatMarketCap(row.quote.market_cap) },
     { id: "risk", label: "风险", width: 96, sortValue: (row) => row.risk_gate, render: (row) => row.risk_gate ? <span className="status-label" data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</span> : "待更新" },
-    { id: "sparkline", label: "当日分时", width: 126, render: (row) => <Sparkline points={live.sparklines[row.symbol]} label={row.name} /> },
+    { id: "sparkline", label: "当日分时", width: 126, render: (row) => <Sparkline points={row.market === "A" ? live.sparklines[row.symbol] : undefined} label={row.name} /> },
   ], [live.quotes, live.sparklines, watchlist]);
   const meta = radar?.meta ?? potential?.meta ?? null;
 

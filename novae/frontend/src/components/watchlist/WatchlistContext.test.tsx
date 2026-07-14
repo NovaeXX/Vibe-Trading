@@ -1,6 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "../../lib/api";
 
 import {
   instrumentKey,
@@ -75,6 +77,8 @@ describe("WatchlistProvider", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it("keeps local changes when server sync is unavailable and restores them", async () => {
     const user = userEvent.setup();
     const first = render(<WatchlistProvider api={offlineApi}><Harness /></WatchlistProvider>);
@@ -117,36 +121,38 @@ describe("WatchlistProvider", () => {
   });
 
   it("migrates legacy pending operations to v2 with the A market and continues synchronizing them", async () => {
-    window.localStorage.setItem("novae:watchlist-pending:v1", JSON.stringify([{
-      action: "add",
-      code: "600001",
-      name: "甲公司",
-    }]));
+    window.localStorage.setItem("novae:watchlist-pending:v1", JSON.stringify([
+      { action: "add", code: "600001", name: "甲公司" },
+      { action: "remove", code: "000001", name: "乙公司" },
+    ]));
+    const events: string[] = [];
     const api: WatchlistSyncApi = {
       read: vi.fn().mockResolvedValue({ market: "A", name: "默认自选", items: [] }),
-      add: vi.fn().mockResolvedValue({
+      add: vi.fn().mockImplementation(async (item) => {
+        events.push(`add:${item.market}:${item.symbol}`);
+        return {
         market: "A",
         symbol: "600001",
         name: "甲公司",
         added_at: "2026-07-15T00:00:00Z",
+        };
       }),
-      remove: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockImplementation(async (item) => {
+        events.push(`remove:${item.market}:${item.symbol}`);
+      }),
     };
 
     const first = render(<WatchlistProvider api={api}><Harness /></WatchlistProvider>);
 
-    await waitFor(() => expect(api.add).toHaveBeenCalledWith({
-      market: "A",
-      symbol: "600001",
-      name: "甲公司",
-    }));
+    await waitFor(() => expect(events).toEqual(["add:A:600001", "remove:A:000001"]));
     expect(window.localStorage.getItem("novae:watchlist-pending:v1")).toContain("600001");
+    expect(window.localStorage.getItem("novae:watchlist-pending:v1")).toContain("000001");
     expect(window.localStorage.getItem("novae:watchlist-pending:v2")).toBe("[]");
 
     first.unmount();
     render(<WatchlistProvider api={api}><Harness /></WatchlistProvider>);
     await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
-    expect(api.add).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(["add:A:600001", "remove:A:000001"]);
   });
 
   it("keeps US and JP items with the same symbol separate through local and server merges", async () => {
@@ -211,5 +217,80 @@ describe("WatchlistProvider", () => {
     await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
     expect(api.remove).toHaveBeenCalledWith({ market: "A", symbol: "600001" });
     expect(screen.getByText("未关注")).toBeInTheDocument();
+  });
+
+  it("does not merge a GET response when an add is still in flight and the user removes it", async () => {
+    const add = deferred<{ market: "A"; symbol: string; name: string; added_at: string }>();
+    const api: WatchlistSyncApi = {
+      read: vi.fn()
+        .mockResolvedValueOnce({ market: "A", name: "默认自选", items: [] })
+        .mockResolvedValueOnce({
+          market: "A",
+          name: "默认自选",
+          items: [{ market: "A", symbol: "600001", name: "甲公司", added_at: "2026-07-15T00:00:00Z" }],
+        })
+        .mockResolvedValueOnce({ market: "A", name: "默认自选", items: [] }),
+      add: vi.fn().mockReturnValue(add.promise),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    const user = userEvent.setup();
+    render(<WatchlistProvider api={api}><Harness /></WatchlistProvider>);
+
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "切换关注" }));
+    await waitFor(() => expect(api.add).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "切换关注" }));
+    expect(screen.getByText("未关注")).toBeInTheDocument();
+
+    add.resolve({ market: "A", symbol: "600001", name: "甲公司", added_at: "2026-07-15T00:00:00Z" });
+
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith({ market: "A", symbol: "600001" }));
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(3));
+    expect(screen.getByText("未关注")).toBeInTheDocument();
+  });
+
+  it("retries non-401 sync failures a bounded number of times", async () => {
+    vi.useFakeTimers();
+    const api: WatchlistSyncApi = {
+      read: vi.fn().mockRejectedValue(new ApiError("服务器错误", 500)),
+      add: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    render(<WatchlistProvider api={api}><Harness /></WatchlistProvider>);
+
+    await act(async () => { await Promise.resolve(); });
+    expect(api.read).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(api.read).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(api.read).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(api.read).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry 401 failures and clears a scheduled retry on unmount", async () => {
+    vi.useFakeTimers();
+    const unauthorizedApi: WatchlistSyncApi = {
+      read: vi.fn().mockRejectedValue(new ApiError("未授权", 401)),
+      add: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    const unauthorized = render(<WatchlistProvider api={unauthorizedApi}><Harness /></WatchlistProvider>);
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(unauthorizedApi.read).toHaveBeenCalledTimes(1);
+    unauthorized.unmount();
+
+    const retryApi: WatchlistSyncApi = {
+      read: vi.fn().mockRejectedValue(new ApiError("服务器错误", 500)),
+      add: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    const retrying = render(<WatchlistProvider api={retryApi}><Harness /></WatchlistProvider>);
+    await act(async () => { await Promise.resolve(); });
+    expect(retryApi.read).toHaveBeenCalledTimes(1);
+    retrying.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(retryApi.read).toHaveBeenCalledTimes(1);
   });
 });

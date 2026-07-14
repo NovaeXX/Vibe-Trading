@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,17 @@ const offlineApi: WatchlistSyncApi = {
 
 const quotes: LiveQuoteBatch = { meta, requested_count: 0, quotes: [], missing_symbols: [] };
 const sparklines: SparklineBatch = { meta, requested_count: 0, series: [], missing_symbols: [] };
+const stockQuote = {
+  code: "600001",
+  exchange: "SH",
+  name: "甲公司",
+  price: 12,
+  pct: 2,
+  volume: null,
+  amount: null,
+  turnover: null,
+  timestamp: null,
+};
 
 describe("WatchlistPage", () => {
   beforeEach(() => {
@@ -110,5 +121,45 @@ describe("WatchlistPage", () => {
 
     expect(screen.queryByText("Toyota US")).not.toBeInTheDocument();
     expect(screen.getByText("Toyota JP")).toBeInTheDocument();
+  });
+
+  it("requests live quotes only for A-share rows and keeps same-symbol overseas snapshots isolated", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("novae:watchlist:v2", JSON.stringify([
+      {
+        market: "A", symbol: "600001", code: "600001", exchange: "SH", name: "甲公司", addedAt: "2026-07-10T15:00:00+08:00",
+        snapshot: { source: "radar", score: 72, confidence: 81, riskGate: "caution", sector: "半导体", fundFlow: 65, price: 12, pct: 2, marketCap: 10000000000 },
+      },
+      {
+        market: "US", symbol: "600001", code: "600001", exchange: "SZ", name: "US 同代码", addedAt: "2026-07-10T15:00:00+08:00",
+        snapshot: { source: "radar", score: 72, confidence: 81, riskGate: "caution", sector: "海外", fundFlow: 65, price: 101, pct: 2, marketCap: 10000000000 },
+      },
+      {
+        market: "JP", symbol: "600001", code: "600001", exchange: "SZ", name: "JP 同代码", addedAt: "2026-07-10T15:00:00+08:00",
+        snapshot: { source: "radar", score: 72, confidence: 81, riskGate: "caution", sector: "海外", fundFlow: 65, price: 202, pct: 2, marketCap: 10000000000 },
+      },
+    ]));
+    const loadQuotes = vi.fn().mockResolvedValue({
+      ...quotes,
+      requested_count: 1,
+      quotes: [{ ...stockQuote, price: 99, pct: 3 }],
+    });
+    const loadSparklines = vi.fn().mockResolvedValue(sparklines);
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadQuotes={loadQuotes}
+          loadSparklines={loadSparklines}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    await waitFor(() => expect(loadQuotes).toHaveBeenCalledWith(["600001"], expect.anything()));
+    expect(loadSparklines).toHaveBeenCalledWith(["600001"], expect.anything());
+    expect(await screen.findByText("101.00")).toBeInTheDocument();
+    expect(screen.getByText("202.00")).toBeInTheDocument();
   });
 });

@@ -1773,7 +1773,16 @@ button {
 
 .settings-dialog > header p {
   color: var(--subtle);
-  font-size: 10px;
+  font-size: 12px;
+}
+
+.settings-dialog button {
+  min-height: 44px;
+}
+
+.settings-dialog .icon-button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .settings-dialog > header h2 {
@@ -1923,7 +1932,7 @@ button {
 .secondary-command {
   margin-top: 12px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .settings-error {
