@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from novae_api.security.sessions import SessionManager
 from novae_api.storage.database import Database
+from novae_api.storage.schema import MIGRATIONS, SCHEMA_META_STATEMENT
 
 
 def session_manager(tmp_path) -> SessionManager:
@@ -37,6 +38,40 @@ def test_session_with_unknown_scope_is_rejected(tmp_path) -> None:
         )
 
     assert manager.resolve(created.token) is None
+
+
+def test_version_two_session_migrates_to_owner_scope(tmp_path) -> None:
+    current = datetime(2026, 7, 13, 4, 0, tzinfo=timezone.utc)
+    token = "legacy-token"
+    database = Database(tmp_path / "novae.db")
+    with database.transaction(immediate=True) as connection:
+        connection.execute(SCHEMA_META_STATEMENT)
+        for version in (1, 2):
+            for statement in MIGRATIONS[version]:
+                connection.execute(statement)
+        connection.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '2')"
+        )
+        connection.execute(
+            """
+            INSERT INTO auth_sessions (
+                id_hash, owner_id, expires_at, created_at, last_seen_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                hashlib.sha256(token.encode()).hexdigest(),
+                "owner",
+                (current + timedelta(hours=1)).isoformat(),
+                current.isoformat(),
+                current.isoformat(),
+            ),
+        )
+
+    database.initialize()
+    resolved = SessionManager(database, now=lambda: current).resolve(token)
+
+    assert resolved is not None
+    assert resolved.scope.value == "owner"
 
 
 def test_session_token_is_hashed_and_expires(tmp_path) -> None:

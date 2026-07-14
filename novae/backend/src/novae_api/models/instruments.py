@@ -1,5 +1,8 @@
-from dataclasses import dataclass
 from enum import Enum
+
+from pydantic import Field
+
+from novae_api.models.common import ContractModel
 
 
 class MarketCode(str, Enum):
@@ -9,7 +12,6 @@ class MarketCode(str, Enum):
     JP = "JP"
 
 
-@dataclass(frozen=True, slots=True)
-class InstrumentId:
+class InstrumentId(ContractModel):
     market: MarketCode
-    symbol: str
+    symbol: str = Field(min_length=1, max_length=24)

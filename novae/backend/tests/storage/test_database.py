@@ -1,13 +1,16 @@
 import sqlite3
 
 import pytest
+from pydantic import ValidationError
 
+from novae_api.models.instruments import InstrumentId, MarketCode
 from novae_api.storage.database import Database
 from novae_api.storage.schema import (
     MIGRATIONS,
     SCHEMA_META_STATEMENT,
     SCHEMA_VERSION,
 )
+from novae_api.storage.watchlists import WatchlistStore
 
 EXPECTED_TABLES = {
     "schema_meta",
@@ -46,12 +49,40 @@ def database_at_version_two(tmp_path) -> Database:
 
 
 def test_instrument_id_keeps_market_and_symbol() -> None:
-    from novae_api.models.instruments import InstrumentId, MarketCode
-
     instrument = InstrumentId(market=MarketCode.US, symbol="BRK.B")
 
     assert instrument.market is MarketCode.US
     assert instrument.symbol == "BRK.B"
+
+
+@pytest.mark.parametrize(
+    "market,symbol",
+    [
+        (MarketCode.A, ""),
+        (MarketCode.A, "X" * 25),
+        ("EU", "SAP"),
+    ],
+)
+def test_instrument_id_rejects_invalid_values(market, symbol) -> None:
+    with pytest.raises(ValidationError):
+        InstrumentId(market=market, symbol=symbol)
+
+
+def test_watchlist_store_maps_a_share_code_to_symbol(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = WatchlistStore(database)
+
+    item = store.add("owner", code="600000", name="浦发银行")
+
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT market, symbol FROM watchlist_items"
+        ).fetchone()
+
+    assert item.code == "600000"
+    assert row is not None
+    assert dict(row) == {"market": "A", "symbol": "600000"}
 
 
 def test_database_initialization_enables_safety_pragmas(tmp_path) -> None:

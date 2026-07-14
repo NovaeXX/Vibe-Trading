@@ -24,16 +24,16 @@ class WatchlistStore:
             watchlist_id = self._ensure_default(connection, owner_id)
             rows = connection.execute(
                 """
-                SELECT code, name, added_at
+                SELECT symbol, name, added_at
                 FROM watchlist_items
-                WHERE watchlist_id = ?
-                ORDER BY added_at DESC, code ASC
+                WHERE watchlist_id = ? AND market = ?
+                ORDER BY added_at DESC, symbol ASC
                 """,
-                (watchlist_id,),
+                (watchlist_id, DEFAULT_MARKET),
             ).fetchall()
         return [
             StoredWatchlistItem(
-                code=row["code"],
+                code=row["symbol"],
                 name=row["name"],
                 added_at=datetime.fromisoformat(row["added_at"]),
             )
@@ -46,22 +46,22 @@ class WatchlistStore:
             watchlist_id = self._ensure_default(connection, owner_id)
             connection.execute(
                 """
-                INSERT INTO watchlist_items (watchlist_id, code, name, added_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(watchlist_id, code) DO UPDATE SET name = excluded.name
+                INSERT INTO watchlist_items (watchlist_id, market, symbol, name, added_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(watchlist_id, market, symbol) DO UPDATE SET name = excluded.name
                 """,
-                (watchlist_id, code, name, now),
+                (watchlist_id, DEFAULT_MARKET, code, name, now),
             )
             row = connection.execute(
                 """
-                SELECT code, name, added_at
+                SELECT symbol, name, added_at
                 FROM watchlist_items
-                WHERE watchlist_id = ? AND code = ?
+                WHERE watchlist_id = ? AND market = ? AND symbol = ?
                 """,
-                (watchlist_id, code),
+                (watchlist_id, DEFAULT_MARKET, code),
             ).fetchone()
         return StoredWatchlistItem(
-            code=row["code"],
+            code=row["symbol"],
             name=row["name"],
             added_at=datetime.fromisoformat(row["added_at"]),
         )
@@ -70,8 +70,11 @@ class WatchlistStore:
         with self._database.transaction(immediate=True) as connection:
             watchlist_id = self._ensure_default(connection, owner_id)
             connection.execute(
-                "DELETE FROM watchlist_items WHERE watchlist_id = ? AND code = ?",
-                (watchlist_id, code),
+                """
+                DELETE FROM watchlist_items
+                WHERE watchlist_id = ? AND market = ? AND symbol = ?
+                """,
+                (watchlist_id, DEFAULT_MARKET, code),
             )
 
     @staticmethod
