@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, FastAPI, Request
@@ -11,6 +12,7 @@ from novae_api.api.routes.auth import (
     require_owner,
     router as auth_router,
 )
+from novae_api.security.passcode import OwnerPasscodeVerifier
 from novae_api.security.sessions import ResolvedSession, SessionManager
 from novae_api.services.model_connection import ModelConnectionValidator
 from novae_api.storage.database import Database
@@ -45,15 +47,19 @@ class RecordingModelValidator:
 def build_client(
     tmp_path,
     *,
+    verifier=None,
     model_validator=None,
     member_identity_secret: str | None = "persistent-server-secret",
+    auth_now=None,
+    max_failures: int = 5,
+    failure_window: timedelta = timedelta(minutes=10),
 ) -> tuple[TestClient, Database]:
     database = Database(tmp_path / "novae.db")
     database.initialize()
     app = FastAPI()
     app.include_router(auth_router, prefix="/api/novae/v1")
     app.state.auth_service = AuthService(
-        verifier=FixedVerifier(),
+        verifier=verifier or FixedVerifier(),
         sessions=SessionManager(
             database,
             ttl=timedelta(hours=24),
@@ -63,6 +69,9 @@ def build_client(
         cookie_secure=False,
         model_validator=model_validator or RecordingModelValidator(),
         member_identity_secret=member_identity_secret,
+        max_failures=max_failures,
+        failure_window=failure_window,
+        now=auth_now,
     )
 
     @app.get("/connected")
@@ -216,3 +225,84 @@ def test_private_base_url_returns_422_without_echoing_credential(tmp_path) -> No
 
     assert response.status_code == 422
     assert credential not in response.text
+
+
+def test_disabled_personal_api_failures_share_owner_rate_limit(tmp_path) -> None:
+    client, _ = build_client(tmp_path, member_identity_secret=None)
+
+    for attempt in range(5):
+        response = client.post(
+            "/api/novae/v1/auth/connect",
+            json={"credential": f"wrong-credential-{attempt}"},
+        )
+        assert response.status_code == 503
+
+    blocked = client.post(
+        "/api/novae/v1/auth/session",
+        json={"credential": "valid-owner-code"},
+    )
+
+    assert blocked.status_code == 429
+
+
+def test_disabled_personal_api_failure_expires_from_shared_window(tmp_path) -> None:
+    current = [datetime(2026, 7, 15, 4, 0, tzinfo=timezone.utc)]
+    client, _ = build_client(
+        tmp_path,
+        member_identity_secret=None,
+        auth_now=lambda: current[0],
+        max_failures=1,
+        failure_window=timedelta(minutes=10),
+    )
+
+    failed = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "wrong-credential"},
+    )
+    blocked = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "valid-owner-code"},
+    )
+    current[0] += timedelta(minutes=11)
+    accepted = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "valid-owner-code"},
+    )
+
+    assert failed.status_code == 503
+    assert blocked.status_code == 429
+    assert accepted.status_code == 200
+
+
+def test_connect_uses_real_daily_owner_passcode_verifier(tmp_path) -> None:
+    shanghai_now = datetime(2026, 7, 15, 9, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
+    verifier = OwnerPasscodeVerifier(prefix="mfm", now=lambda: shanghai_now)
+    current_client, _ = build_client(tmp_path / "current", verifier=verifier)
+    previous_client, _ = build_client(tmp_path / "previous", verifier=verifier)
+
+    current = current_client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "mfm20260715"},
+    )
+    previous = previous_client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "mfm20260714"},
+    )
+
+    assert current.status_code == 200
+    assert current.json()["scope"] == "owner"
+    assert previous.status_code == 200
+    assert previous.json()["scope"] == "member"
+
+
+def test_connect_validation_error_does_not_echo_nested_credential(tmp_path) -> None:
+    sensitive_value = "unique-sensitive-credential-422"
+    client, _ = build_client(tmp_path)
+
+    response = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": {"nested": sensitive_value}},
+    )
+
+    assert response.status_code == 422
+    assert sensitive_value not in response.text

@@ -1,9 +1,17 @@
 import ipaddress
+import socket
+from collections.abc import Callable, Iterable
 from urllib.parse import quote
 
 import httpx
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+AddressResolver = Callable[[str], Iterable[str]]
+
+
+def resolve_host_addresses(host: str) -> tuple[str, ...]:
+    records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    return tuple(record[4][0] for record in records)
 
 
 class ModelConnectionRejected(ValueError):
@@ -20,12 +28,14 @@ class ModelConnectionValidator:
         *,
         allowed_hosts: tuple[str, ...],
         client: httpx.Client | None = None,
+        resolver: AddressResolver | None = None,
         timeout: float = 10.0,
     ) -> None:
         self._allowed_hosts = frozenset(
             host.strip().lower().rstrip(".") for host in allowed_hosts if host.strip()
         )
         self._client = client or httpx.Client(timeout=timeout, follow_redirects=False)
+        self._resolver = resolver or resolve_host_addresses
 
     def validate(
         self,
@@ -75,16 +85,31 @@ class ModelConnectionValidator:
             or url.fragment
             or host == "localhost"
             or host.endswith(".localhost")
-            or self._is_non_public_ip(host)
             or host not in self._allowed_hosts
         ):
             raise InvalidModelConnectionUrl("连接地址不可用")
+        self._validate_public_destination(host)
         return url
 
-    @staticmethod
-    def _is_non_public_ip(host: str) -> bool:
+    def _validate_public_destination(self, host: str) -> None:
         try:
-            address = ipaddress.ip_address(host)
+            literal_address = ipaddress.ip_address(host)
+        except ValueError:
+            try:
+                resolved_addresses = tuple(self._resolver(host))
+            except (OSError, ValueError):
+                raise InvalidModelConnectionUrl("连接地址不可用") from None
+            if not resolved_addresses or any(
+                not self._is_global_ip(address) for address in resolved_addresses
+            ):
+                raise InvalidModelConnectionUrl("连接地址不可用")
+            return
+        if not literal_address.is_global:
+            raise InvalidModelConnectionUrl("连接地址不可用")
+
+    @staticmethod
+    def _is_global_ip(value: str) -> bool:
+        try:
+            return ipaddress.ip_address(value).is_global
         except ValueError:
             return False
-        return not address.is_global

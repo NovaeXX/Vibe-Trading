@@ -1,9 +1,12 @@
 from collections import defaultdict, deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import AnyHttpUrl, SecretStr
 
 from novae_api.config import get_settings
@@ -23,7 +26,23 @@ from novae_api.services.model_connection import (
 )
 from novae_api.storage.database import Database
 
-router = APIRouter(tags=["auth"])
+class RedactedValidationErrorRoute(APIRoute):
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        route_handler = super().get_route_handler()
+
+        async def redacted_route_handler(request: Request) -> Response:
+            try:
+                return await route_handler(request)
+            except RequestValidationError:
+                return JSONResponse(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    content={"detail": "请求参数无效"},
+                )
+
+        return redacted_route_handler
+
+
+router = APIRouter(tags=["auth"], route_class=RedactedValidationErrorRoute)
 
 
 class CredentialVerifier(Protocol):
@@ -118,6 +137,7 @@ class AuthService:
             failures.clear()
             return self.sessions.create("owner", scope=SessionScope.OWNER)
         if not self.personal_api_enabled:
+            failures.append(now)
             raise PersonalApiUnavailable
 
         assert self.model_validator is not None
