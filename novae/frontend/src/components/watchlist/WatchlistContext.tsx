@@ -25,6 +25,7 @@ import {
 export const WATCHLIST_STORAGE_KEY = "novae:watchlist:v2";
 const LEGACY_WATCHLIST_STORAGE_KEY = "novae:watchlist:v1";
 const PENDING_STORAGE_KEY = "novae:watchlist-pending:v2";
+const LEGACY_PENDING_STORAGE_KEY = "novae:watchlist-pending:v1";
 
 export type WatchlistSource = "radar" | "potential";
 export type WatchlistSyncState = "checking" | "local" | "syncing" | "synced" | "pending";
@@ -112,6 +113,14 @@ function writeStoredArray(key: string, value: unknown[]) {
   }
 }
 
+function hasStoredValue(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function inferExchange(code: string): "SH" | "SZ" {
   return code.startsWith("6") ? "SH" : "SZ";
 }
@@ -158,19 +167,41 @@ function entryFromStored(value: Partial<WatchlistEntry>): WatchlistEntry | null 
 }
 
 export function readWatchlistV2(): WatchlistEntry[] {
-  const current = readStoredArray<Partial<WatchlistEntry>>(WATCHLIST_STORAGE_KEY)
-    .map(entryFromStored)
-    .filter((entry): entry is WatchlistEntry => entry !== null);
+  if (hasStoredValue(WATCHLIST_STORAGE_KEY)) {
+    return readStoredArray<Partial<WatchlistEntry>>(WATCHLIST_STORAGE_KEY)
+      .map(entryFromStored)
+      .filter((entry): entry is WatchlistEntry => entry !== null);
+  }
   const legacy = readStoredArray<Partial<WatchlistEntry>>(LEGACY_WATCHLIST_STORAGE_KEY)
     .map(entryFromStored)
     .filter((entry): entry is WatchlistEntry => entry !== null);
-  const merged = new Map(current.map((entry) => [instrumentKey(entry), entry]));
-  for (const entry of legacy) {
-    if (!merged.has(instrumentKey(entry))) merged.set(instrumentKey(entry), entry);
+  writeStoredArray(WATCHLIST_STORAGE_KEY, legacy);
+  return legacy;
+}
+
+function pendingFromStored(value: Partial<PendingOperation> & { code?: string }): PendingOperation | null {
+  const market = value.market ?? "A";
+  const symbol = value.symbol ?? value.code;
+  if (
+    (value.action !== "add" && value.action !== "remove")
+    || !["A", "US", "KR", "JP"].includes(market)
+    || typeof symbol !== "string"
+    || typeof value.name !== "string"
+  ) return null;
+  return { action: value.action, market: market as MarketCode, symbol, name: value.name };
+}
+
+function readPendingV2(): PendingOperation[] {
+  if (hasStoredValue(PENDING_STORAGE_KEY)) {
+    return readStoredArray<Partial<PendingOperation>>(PENDING_STORAGE_KEY)
+      .map(pendingFromStored)
+      .filter((operation): operation is PendingOperation => operation !== null);
   }
-  const entries = [...merged.values()];
-  if (legacy.length > 0 || current.length > 0) writeStoredArray(WATCHLIST_STORAGE_KEY, entries);
-  return entries;
+  const legacy = readStoredArray<Partial<PendingOperation> & { code?: string }>(LEGACY_PENDING_STORAGE_KEY)
+    .map(pendingFromStored)
+    .filter((operation): operation is PendingOperation => operation !== null);
+  writeStoredArray(PENDING_STORAGE_KEY, legacy);
+  return legacy;
 }
 
 const emptyContext: WatchlistContextValue = {
@@ -196,15 +227,17 @@ export function WatchlistProvider({
     readWatchlistV2(),
   );
   const [pending, setPending] = useState<PendingOperation[]>(() =>
-    readStoredArray<PendingOperation>(PENDING_STORAGE_KEY),
+    readPendingV2(),
   );
   const [syncState, setSyncState] = useState<WatchlistSyncState>("checking");
   const entriesRef = useRef(entries);
+  const entriesVersionRef = useRef(0);
   const pendingRef = useRef(pending);
   const syncingRef = useRef(false);
   const resyncRequestedRef = useRef(false);
 
   const commitEntries = useCallback((next: WatchlistEntry[]) => {
+    entriesVersionRef.current += 1;
     entriesRef.current = next;
     setEntries(next);
     writeStoredArray(WATCHLIST_STORAGE_KEY, next);
@@ -238,22 +271,25 @@ export function WatchlistProvider({
         commitPending(pendingRef.current.filter((item) => item !== operation));
       }
 
+      const readVersion = entriesVersionRef.current;
       const server = await api.read();
-      const merged = new Map(entriesRef.current.map((entry) => [instrumentKey(entry), entry]));
-      for (const item of server.items) {
-        const key = instrumentKey(item);
-        if (!merged.has(key)) {
-          merged.set(key, {
-            market: item.market,
-            symbol: item.symbol,
-            code: item.symbol,
-            exchange: legacyExchange(item.market, item.symbol, null),
-            name: item.name,
-            addedAt: item.added_at,
-          });
+      if (readVersion === entriesVersionRef.current) {
+        const merged = new Map(entriesRef.current.map((entry) => [instrumentKey(entry), entry]));
+        for (const item of server.items) {
+          const key = instrumentKey(item);
+          if (!merged.has(key)) {
+            merged.set(key, {
+              market: item.market,
+              symbol: item.symbol,
+              code: item.symbol,
+              exchange: legacyExchange(item.market, item.symbol, null),
+              name: item.name,
+              addedAt: item.added_at,
+            });
+          }
         }
+        commitEntries([...merged.values()].sort((left, right) => right.addedAt.localeCompare(left.addedAt)));
       }
-      commitEntries([...merged.values()].sort((left, right) => right.addedAt.localeCompare(left.addedAt)));
       setSyncState("synced");
     } catch (error) {
       setSyncState(error instanceof ApiError && error.status === 401 ? "local" : "pending");

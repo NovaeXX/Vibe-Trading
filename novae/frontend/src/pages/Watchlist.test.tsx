@@ -69,4 +69,46 @@ describe("WatchlistPage", () => {
 
     expect(screen.getByText("还没有自选股")).toBeInTheDocument();
   });
+
+  it("shows same-symbol US and JP entries with their real markets and removes only the selected one", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("novae:watchlist:v2", JSON.stringify([
+      {
+        market: "US",
+        symbol: "7203",
+        code: "7203",
+        exchange: "SZ",
+        name: "Toyota US",
+        addedAt: "2026-07-10T15:00:00+08:00",
+      },
+      {
+        market: "JP",
+        symbol: "7203",
+        code: "7203",
+        exchange: "SZ",
+        name: "Toyota JP",
+        addedAt: "2026-07-10T15:00:00+08:00",
+      },
+    ]));
+    const user = userEvent.setup();
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    expect(await screen.findByText("US · 7203")).toBeInTheDocument();
+    expect(screen.getByText("JP · 7203")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "取消关注 Toyota US" }));
+
+    expect(screen.queryByText("Toyota US")).not.toBeInTheDocument();
+    expect(screen.getByText("Toyota JP")).toBeInTheDocument();
+  });
 });

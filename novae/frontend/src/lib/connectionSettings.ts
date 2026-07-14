@@ -26,8 +26,13 @@ export function loadConnectionSettings(): ConnectionSettings | null {
   }
 }
 
-export function saveConnectionSettings(settings: ConnectionSettings): void {
-  window.localStorage.setItem(CONNECTION_STORAGE_KEY, JSON.stringify(settings));
+export function saveConnectionSettings(settings: ConnectionSettings): boolean {
+  try {
+    window.localStorage.setItem(CONNECTION_STORAGE_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function clearConnectionSettings(): void {

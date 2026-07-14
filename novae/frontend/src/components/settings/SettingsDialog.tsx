@@ -40,6 +40,7 @@ export function SettingsDialog({
   const [showCredential, setShowCredential] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -73,24 +74,29 @@ export function SettingsDialog({
     if (!credential.trim()) return;
     setLoading(true);
     setError(null);
+    setStorageNotice(null);
     try {
+      const submittedCredential = credential;
       const next = await connect({
-        credential,
+        credential: submittedCredential,
         provider: provider.trim() || undefined,
         model: model.trim() || undefined,
         base_url: baseUrl.trim() || undefined,
       });
+      setCredential("");
       if (next.scope === "member") {
-        saveConnectionSettings({
+        const persisted = saveConnectionSettings({
           provider: provider.trim(),
           model: model.trim(),
           baseUrl: baseUrl.trim(),
-          apiKey: credential,
+          apiKey: submittedCredential,
         });
+        if (!persisted) {
+          setStorageNotice("当前浏览器无法保存连接设置，下次连接时需要重新输入。");
+        }
       } else if (next.scope === "owner") {
         clearConnectionSettings();
       }
-      setCredential("");
       setStatus(next);
       await watchlist.sync();
     } catch {
@@ -133,7 +139,7 @@ export function SettingsDialog({
               <div><h3>连接设置</h3><p>{status?.personal_api_enabled ? "支持个人 API 密钥连接。" : "当前仅支持服务端授权连接。"}</p></div>
               <span data-state={status?.authorized ? "authorized" : "local"}>{status?.authorized ? "已连接" : "未连接"}</span>
             </div>
-            <p aria-live="polite">{status?.authorized ? `已连接，待同步操作：${watchlist.pendingCount} 项` : "连接后可同步当前浏览器中的自选股。"}</p>
+            <p className="settings-connection-status" aria-live="polite">{status?.authorized ? `已连接，待同步操作：${watchlist.pendingCount} 项` : "连接后可同步当前浏览器中的自选股。"}</p>
             <form onSubmit={(event) => { event.preventDefault(); void authorize(); }}>
               <label htmlFor="connection-credential">授权码或 API 密钥</label>
               <div className="settings-input-with-action">
@@ -171,6 +177,7 @@ export function SettingsDialog({
             {status?.authorized ? (
               <button className="secondary-command" type="button" disabled={loading} onClick={() => void logout()}><LogOut aria-hidden="true" size={15} />退出授权</button>
             ) : null}
+            {storageNotice ? <p className="settings-connection-notice" role="status">{storageNotice}</p> : null}
             {error ? <p className="settings-error" role="alert">{error}</p> : null}
           </section>
         </div>

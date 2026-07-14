@@ -34,6 +34,21 @@ describe("connection settings", () => {
     expect(window.localStorage.getItem(CONNECTION_STORAGE_KEY)).toContain("personal-key");
   });
 
+  it("reports when browser storage cannot persist connection settings", () => {
+    const storageFailure = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+    expect(saveConnectionSettings({
+      provider: "openai",
+      model: "gpt-5-mini",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "personal-key",
+    })).toBe(false);
+
+    storageFailure.mockRestore();
+  });
+
   it("uses the unified connect request and market-aware watchlist paths", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({

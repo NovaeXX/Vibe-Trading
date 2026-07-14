@@ -6,7 +6,7 @@ import { FilterBar, type RankingFilters } from "../components/ranking/FilterBar"
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { StockDrawer, type StockDetailRow } from "../components/stock/StockDrawer";
-import { useWatchlist } from "../components/watchlist/WatchlistContext";
+import { instrumentKey, useWatchlist } from "../components/watchlist/WatchlistContext";
 import { useRankingPreferences } from "../hooks/useRankingPreferences";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
 import {
@@ -16,6 +16,7 @@ import {
   getSparklines,
   type KlineLoader,
   type LiveQuoteLoader,
+  type MarketCode,
   type MarketQuote,
   type PotentialLoader,
   type PotentialRankingPayload,
@@ -42,6 +43,8 @@ interface WatchlistPageProps {
 interface WatchlistRow {
   rank: number;
   code: string;
+  market: MarketCode;
+  symbol: string;
   exchange: "SH" | "SZ";
   name: string;
   score: number | null;
@@ -134,10 +137,12 @@ export function WatchlistPage({
     const radarRows = new Map((radar?.rows ?? []).map((row) => [row.code, row]));
     const potentialRows = new Map((potential?.rows ?? []).map((row) => [row.code, row]));
     return watchlist.entries.map((entry, index) => {
-      const { detail, source } = chooseDetail(entry.code, entry.snapshot?.source, radarRows, potentialRows);
+      const { detail, source } = entry.market === "A"
+        ? chooseDetail(entry.symbol, entry.snapshot?.source, radarRows, potentialRows)
+        : { detail: null, source: entry.snapshot?.source ?? null };
       const snapshot = entry.snapshot;
       const quote: MarketQuote = detail?.quote ?? {
-        code: entry.code,
+        code: entry.symbol,
         exchange: entry.exchange,
         name: entry.name,
         price: snapshot?.price ?? null,
@@ -150,7 +155,9 @@ export function WatchlistPage({
       };
       return {
         rank: index + 1,
-        code: entry.code,
+        code: instrumentKey(entry),
+        market: entry.market,
+        symbol: entry.symbol,
         exchange: entry.exchange,
         name: detail?.name ?? entry.name,
         score: detail?.score ?? snapshot?.score ?? null,
@@ -168,14 +175,20 @@ export function WatchlistPage({
     () => allRows.filter((row) => matchesFilters(row, preferences.filters)),
     [allRows, preferences.filters],
   );
+  const handleVisibleCodes = useCallback((codes: string[]) => {
+    const next = codes
+      .map((code) => rows.find((row) => row.code === code)?.symbol)
+      .filter((symbol): symbol is string => Boolean(symbol));
+    setVisibleCodes((current) => current.join(",") === next.join(",") ? current : next);
+  }, [rows]);
   const sectors = useMemo(
     () => [...new Set(allRows.map((row) => row.sector).filter(Boolean) as string[])].sort(),
     [allRows],
   );
   const columns = useMemo<RankingColumn<WatchlistRow>[]>(() => [
     { id: "rank", label: "序号", width: 58, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <strong>{row.rank}</strong> },
-    { id: "stock", label: "股票", width: 190, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><button className="watch-button" data-active="true" type="button" aria-label={`取消关注 ${row.name}`} title={`取消关注 ${row.name}`} onClick={(event) => { event.stopPropagation(); watchlist.remove(row.code); }}><Star aria-hidden="true" fill="currentColor" size={16} /></button></div><span>{row.exchange} · {row.code}</span></div> },
-    { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 248, sortValue: (row) => (live.quotes[row.code] ?? row.quote).pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
+    { id: "stock", label: "股票", width: 190, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><button className="watch-button" data-active="true" type="button" aria-label={`取消关注 ${row.name}`} title={`取消关注 ${row.name}`} onClick={(event) => { event.stopPropagation(); watchlist.remove({ market: row.market, symbol: row.symbol }); }}><Star aria-hidden="true" fill="currentColor" size={16} /></button></div><span>{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span></div> },
+    { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 248, sortValue: (row) => (live.quotes[row.symbol] ?? row.quote).pct, render: (row) => { const quote = live.quotes[row.symbol] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
     { id: "score", label: "评分", width: 86, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
     { id: "confidence", label: "确信度", width: 90, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence?.toFixed(1) ?? "--" },
     { id: "source", label: "来源", width: 88, render: (row) => row.source === "radar" ? "实时雷达" : row.source === "potential" ? "高倍潜力" : "本地自选" },
@@ -183,7 +196,7 @@ export function WatchlistPage({
     { id: "fund", label: "资金分", width: 88, align: "right", sortValue: (row) => row.fund_flow, render: (row) => row.fund_flow?.toFixed(1) ?? "缺失" },
     { id: "market_cap", label: "总市值", width: 104, align: "right", sortValue: (row) => row.quote.market_cap, render: (row) => formatMarketCap(row.quote.market_cap) },
     { id: "risk", label: "风险", width: 96, sortValue: (row) => row.risk_gate, render: (row) => row.risk_gate ? <span className="status-label" data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</span> : "待更新" },
-    { id: "sparkline", label: "当日分时", width: 126, render: (row) => <Sparkline points={live.sparklines[row.code]} label={row.name} /> },
+    { id: "sparkline", label: "当日分时", width: 126, render: (row) => <Sparkline points={live.sparklines[row.symbol]} label={row.name} /> },
   ], [live.quotes, live.sparklines, watchlist]);
   const meta = radar?.meta ?? potential?.meta ?? null;
 
@@ -206,7 +219,7 @@ export function WatchlistPage({
             {error ? <div className="watchlist-notice" role="status"><TriangleAlert aria-hidden="true" size={16} />{error}</div> : null}
             {loading && !radar && !potential ? <div className="watchlist-loading" role="status"><Cat aria-hidden="true" size={22} />正在补齐最新评分...</div> : null}
             <FilterBar filters={preferences.filters} sectors={sectors} onChange={preferences.setFilters} />
-            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); }} selectedCode={selected?.code} emptyMessage="当前筛选条件下没有自选股" onVisibleCodes={setVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} />
+            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); }} selectedCode={selected ? `A:${selected.code}` : null} emptyMessage="当前筛选条件下没有自选股" onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} />
           </>
         )}
       </main>

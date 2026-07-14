@@ -1813,7 +1813,7 @@ button {
 .settings-section-heading p {
   margin-top: 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -1823,7 +1823,7 @@ button {
   border: 1px solid var(--border-strong);
   border-radius: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .settings-section-heading > span[data-state="authorized"] {
@@ -1839,7 +1839,32 @@ button {
 
 .settings-section form label {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
+}
+
+.settings-connection-status,
+.settings-connection-notice {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-connection-notice {
+  color: var(--warning);
+}
+
+.settings-input-with-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+}
+
+.settings-input-with-action .icon-button {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .settings-section form input {
@@ -1904,7 +1929,7 @@ button {
 .settings-error {
   margin: 10px 0 0;
   color: var(--warning);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .stock-drawer-header span,

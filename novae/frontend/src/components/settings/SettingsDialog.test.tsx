@@ -89,4 +89,40 @@ describe("SettingsDialog", () => {
     expect(window.localStorage.getItem(CONNECTION_STORAGE_KEY)).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("连接失败");
   });
+
+  it("keeps a successful member connection when browser storage is unavailable", async () => {
+    const user = userEvent.setup();
+    const storageFailure = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    render(
+      <SettingsDialog
+        open
+        onClose={vi.fn()}
+        readStatus={vi.fn().mockResolvedValue({
+          authorized: false,
+          expires_at: null,
+          scope: null,
+          personal_api_enabled: true,
+        })}
+        connect={vi.fn().mockResolvedValue({
+          authorized: true,
+          expires_at: null,
+          scope: "member",
+          personal_api_enabled: true,
+        })}
+      />,
+    );
+
+    const input = await screen.findByLabelText("授权码或 API 密钥");
+    await user.type(input, "personal-key");
+    await user.click(screen.getByRole("button", { name: "连接" }));
+
+    expect(await screen.findByText(/已连接，待同步操作/)).toBeInTheDocument();
+    expect(input).toHaveValue("");
+    expect(screen.getByText("当前浏览器无法保存连接设置，下次连接时需要重新输入。"))
+      .toBeInTheDocument();
+    expect(screen.queryByText("personal-key")).not.toBeInTheDocument();
+    storageFailure.mockRestore();
+  });
 });
