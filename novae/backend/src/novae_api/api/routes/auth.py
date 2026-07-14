@@ -152,7 +152,6 @@ class AuthService:
         except ModelConnectionRejected:
             failures.append(now)
             raise
-        failures.clear()
         member_id = derive_member_id(
             credential,
             secret=self._member_identity_secret,

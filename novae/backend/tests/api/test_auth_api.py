@@ -14,7 +14,10 @@ from novae_api.api.routes.auth import (
 )
 from novae_api.security.passcode import OwnerPasscodeVerifier
 from novae_api.security.sessions import ResolvedSession, SessionManager
-from novae_api.services.model_connection import ModelConnectionValidator
+from novae_api.services.model_connection import (
+    ModelConnectionRejected,
+    ModelConnectionValidator,
+)
 from novae_api.storage.database import Database
 
 
@@ -42,6 +45,19 @@ class RecordingModelValidator:
         self.seen_provider = provider
         self.seen_model = model
         self.seen_base_url = base_url
+
+
+class PersonalKeyValidator:
+    def validate(
+        self,
+        credential: str,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+    ) -> None:
+        if credential != "valid-personal-key":
+            raise ModelConnectionRejected("连接验证失败")
 
 
 def build_client(
@@ -272,6 +288,37 @@ def test_disabled_personal_api_failure_expires_from_shared_window(tmp_path) -> N
     assert failed.status_code == 503
     assert blocked.status_code == 429
     assert accepted.status_code == 200
+
+
+def test_personal_connection_does_not_clear_shared_owner_failures(tmp_path) -> None:
+    client, _ = build_client(
+        tmp_path,
+        model_validator=PersonalKeyValidator(),
+        max_failures=2,
+    )
+
+    first_failure = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "wrong-owner-code-1"},
+    )
+    member = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "valid-personal-key"},
+    )
+    second_failure = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "wrong-owner-code-2"},
+    )
+    blocked_owner = client.post(
+        "/api/novae/v1/auth/connect",
+        json={"credential": "valid-owner-code"},
+    )
+
+    assert first_failure.status_code == 401
+    assert member.status_code == 200
+    assert member.json()["scope"] == "member"
+    assert second_failure.status_code == 401
+    assert blocked_owner.status_code == 429
 
 
 def test_connect_uses_real_daily_owner_passcode_verifier(tmp_path) -> None:
