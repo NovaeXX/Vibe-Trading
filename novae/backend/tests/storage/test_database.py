@@ -3,7 +3,11 @@ import sqlite3
 import pytest
 
 from novae_api.storage.database import Database
-from novae_api.storage.schema import SCHEMA_VERSION
+from novae_api.storage.schema import (
+    MIGRATIONS,
+    SCHEMA_META_STATEMENT,
+    SCHEMA_VERSION,
+)
 
 EXPECTED_TABLES = {
     "schema_meta",
@@ -14,6 +18,40 @@ EXPECTED_TABLES = {
     "auth_sessions",
     "cache_meta",
 }
+
+
+def database_at_version_two(tmp_path) -> Database:
+    database = Database(tmp_path / "novae.db")
+    with database.transaction(immediate=True) as connection:
+        connection.execute(SCHEMA_META_STATEMENT)
+        for version in (1, 2):
+            for statement in MIGRATIONS[version]:
+                connection.execute(statement)
+        connection.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '2')"
+        )
+        connection.execute(
+            """
+            INSERT INTO watchlists (id, owner_id, name, market, created_at, updated_at)
+            VALUES ('watchlist-1', 'owner', 'default', 'A', '2026-07-12T10:00:00+08:00', '2026-07-12T10:00:00+08:00')
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO watchlist_items (watchlist_id, code, name, added_at)
+            VALUES ('watchlist-1', '600000', '浦发银行', '2026-07-12T10:00:00+08:00')
+            """
+        )
+    return database
+
+
+def test_instrument_id_keeps_market_and_symbol() -> None:
+    from novae_api.models.instruments import InstrumentId, MarketCode
+
+    instrument = InstrumentId(market=MarketCode.US, symbol="BRK.B")
+
+    assert instrument.market is MarketCode.US
+    assert instrument.symbol == "BRK.B"
 
 
 def test_database_initialization_enables_safety_pragmas(tmp_path) -> None:
@@ -49,10 +87,23 @@ def test_schema_migration_is_idempotent_and_enforces_foreign_keys(tmp_path) -> N
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
                 """
-                INSERT INTO watchlist_items (watchlist_id, code, name, added_at)
-                VALUES ('missing', '600000', '浦发银行', '2026-07-12T10:00:00+08:00')
+                INSERT INTO watchlist_items (watchlist_id, market, symbol, name, added_at)
+                VALUES ('missing', 'A', '600000', '浦发银行', '2026-07-12T10:00:00+08:00')
                 """
             )
 
     assert EXPECTED_TABLES <= tables
     assert int(version) == SCHEMA_VERSION
+
+
+def test_schema_migrates_a_share_watchlist_items_to_market_symbol(tmp_path) -> None:
+    database = database_at_version_two(tmp_path)
+    database.initialize()
+
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT market, symbol, name FROM watchlist_items"
+        ).fetchone()
+
+    assert row is not None
+    assert dict(row) == {"market": "A", "symbol": "600000", "name": "浦发银行"}

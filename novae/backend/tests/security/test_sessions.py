@@ -5,7 +5,43 @@ from novae_api.security.sessions import SessionManager
 from novae_api.storage.database import Database
 
 
+def session_manager(tmp_path) -> SessionManager:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    return SessionManager(database)
+
+
+def test_session_round_trip_keeps_scope(tmp_path) -> None:
+    from novae_api.security.sessions import SessionScope
+
+    manager = session_manager(tmp_path)
+
+    created = manager.create("api:abc", scope=SessionScope.MEMBER)
+    resolved = manager.resolve(created.token)
+
+    assert resolved is not None
+    assert resolved.owner_id == "api:abc"
+    assert resolved.scope is SessionScope.MEMBER
+
+
+def test_session_with_unknown_scope_is_rejected(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    manager = SessionManager(database)
+    created = manager.create("api:abc")
+
+    with database.connection() as connection:
+        connection.execute(
+            "UPDATE auth_sessions SET scope = 'unknown' WHERE id_hash = ?",
+            (hashlib.sha256(created.token.encode()).hexdigest(),),
+        )
+
+    assert manager.resolve(created.token) is None
+
+
 def test_session_token_is_hashed_and_expires(tmp_path) -> None:
+    from novae_api.security.sessions import SessionScope
+
     current = [datetime(2026, 7, 13, 4, 0, tzinfo=timezone.utc)]
     database = Database(tmp_path / "novae.db")
     database.initialize()
@@ -19,13 +55,16 @@ def test_session_token_is_hashed_and_expires(tmp_path) -> None:
 
     with database.connection() as connection:
         row = connection.execute(
-            "SELECT id_hash, owner_id FROM auth_sessions"
+            "SELECT id_hash, owner_id, scope FROM auth_sessions"
         ).fetchone()
     assert row is not None
     assert row["id_hash"] == hashlib.sha256(created.token.encode()).hexdigest()
     assert row["id_hash"] != created.token
     assert row["owner_id"] == "owner"
-    assert sessions.resolve(created.token) is not None
+    assert row["scope"] == "owner"
+    resolved = sessions.resolve(created.token)
+    assert resolved is not None
+    assert resolved.scope is SessionScope.OWNER
 
     current[0] += timedelta(hours=2)
 

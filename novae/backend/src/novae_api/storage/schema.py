@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -100,5 +100,26 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         ALTER TABLE cache_meta
         ADD COLUMN payload_json TEXT
         """,
+    ),
+    3: (
+        "ALTER TABLE auth_sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'owner'",
+    ),
+    4: (
+        """
+        CREATE TABLE watchlist_items_v4 (
+            watchlist_id TEXT NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+            market TEXT NOT NULL CHECK (market IN ('A', 'US', 'KR', 'JP')),
+            symbol TEXT NOT NULL,
+            name TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (watchlist_id, market, symbol)
+        )
+        """,
+        """
+        INSERT INTO watchlist_items_v4 (watchlist_id, market, symbol, name, added_at)
+        SELECT watchlist_id, 'A', code, name, added_at FROM watchlist_items
+        """,
+        "DROP TABLE watchlist_items",
+        "ALTER TABLE watchlist_items_v4 RENAME TO watchlist_items",
     ),
 }
