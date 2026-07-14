@@ -7,3 +7,32 @@ def test_relative_database_path_is_resolved_from_backend_root(monkeypatch) -> No
     settings = Settings(_env_file=None)
 
     assert settings.database_path == (BACKEND_ROOT / "../data/test-novae.db").resolve()
+
+
+def test_production_without_member_identity_secret_disables_personal_api(monkeypatch) -> None:
+    monkeypatch.setenv("NOVAE_ENVIRONMENT", "production")
+    monkeypatch.delenv("NOVAE_MEMBER_IDENTITY_SECRET", raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.personal_api_enabled is False
+
+
+def test_persistent_member_identity_secret_enables_personal_api_without_exposure(
+    monkeypatch,
+) -> None:
+    secret = "persistent-member-identity-secret"
+    monkeypatch.setenv("NOVAE_ENVIRONMENT", "production")
+    monkeypatch.setenv("NOVAE_MEMBER_IDENTITY_SECRET", secret)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.personal_api_enabled is True
+    assert secret not in str(settings)
+    assert secret not in str(settings.model_dump())
+
+
+def test_default_model_api_host_allowlist_contains_only_openai() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.model_api_allowed_hosts == ("api.openai.com",)

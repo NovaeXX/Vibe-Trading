@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from novae_api import __version__
@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     session_cookie_secure: bool = False
     auth_max_failures: int = 5
     auth_failure_window_seconds: int = 600
+    member_identity_secret: SecretStr | None = None
+    model_api_allowed_hosts: tuple[str, ...] = ("api.openai.com",)
     news_base_url: str = "http://127.0.0.1:8000"
     news_page_size: int = 100
     news_max_pages: int = 50
@@ -41,6 +43,19 @@ class Settings(BaseSettings):
         if path.is_absolute():
             return path
         return (BACKEND_ROOT / path).resolve()
+
+    @field_validator("model_api_allowed_hosts")
+    @classmethod
+    def normalize_model_api_allowed_hosts(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(
+            host.strip().lower().rstrip(".") for host in value if host.strip()
+        )
+
+    @property
+    def personal_api_enabled(self) -> bool:
+        if self.member_identity_secret is None:
+            return False
+        return bool(self.member_identity_secret.get_secret_value().strip())
 
 
 @lru_cache
