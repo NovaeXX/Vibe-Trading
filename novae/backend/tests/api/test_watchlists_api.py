@@ -18,6 +18,7 @@ class FixedVerifier:
 def build_client(tmp_path) -> TestClient:
     database = Database(tmp_path / "novae.db")
     database.initialize()
+    clock_now = datetime.now(timezone.utc)
     app = FastAPI()
     app.include_router(auth_router, prefix="/api")
     app.include_router(watchlists_router, prefix="/api")
@@ -26,7 +27,7 @@ def build_client(tmp_path) -> TestClient:
         sessions=SessionManager(
             database,
             ttl=timedelta(hours=24),
-            now=lambda: datetime(2026, 7, 13, 4, 0, tzinfo=timezone.utc),
+            now=lambda: clock_now,
         ),
         cookie_name="novae_session",
         cookie_secure=False,
