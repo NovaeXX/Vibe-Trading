@@ -104,12 +104,14 @@ export type WorkspaceId = "overview" | "radar" | "potential" | "watchlist" | "da
 - Create: `novae/backend/src/novae_api/models/instruments.py`
 - Modify: `novae/backend/src/novae_api/storage/schema.py`
 - Modify: `novae/backend/src/novae_api/security/sessions.py`
+- Modify: `novae/backend/src/novae_api/storage/watchlists.py`
 - Test: `novae/backend/tests/storage/test_database.py`
 - Test: `novae/backend/tests/security/test_sessions.py`
+- Test: `novae/backend/tests/api/test_watchlists_api.py`
 
 **Interfaces:**
 - Consumes: 现有 `Database.initialize()` 和 `auth_sessions`、`watchlist_items` 表。
-- Produces: `MarketCode`、`InstrumentId`、`SessionScope`、`SessionManager.create(owner_id, scope=...)`。
+- Produces: `MarketCode`、`InstrumentId`、`SessionScope`、`SessionManager.create(owner_id, scope=...)`，以及迁移期间继续可用的旧 A 股自选 Store 合同。
 
 - [ ] **Step 1: 写出迁移和范围失败测试**
 
@@ -172,10 +174,12 @@ MIGRATIONS[4] = (
 
 `SessionManager.create()` 默认 `OWNER`，保证旧调用不变；解析未知 scope 时拒绝会话，不回退为 owner。
 
+同步把现有 `WatchlistStore` 的内部 SQL 从旧 `code` 列改为固定 `market='A'` 的 `symbol` 列，但对现有路由仍返回 `code`。这一步只保证迁移提交可运行，不提前增加跨市场 API；Task 3 再扩展公开合同。
+
 - [ ] **Step 4: 运行测试并确认通过**
 
 ```powershell
-& 'novae\backend\.venv\Scripts\python.exe' -m pytest novae/backend/tests/storage/test_database.py novae/backend/tests/security/test_sessions.py -q
+& 'novae\backend\.venv\Scripts\python.exe' -m pytest novae/backend/tests/storage/test_database.py novae/backend/tests/security/test_sessions.py novae/backend/tests/api/test_watchlists_api.py -q
 ```
 
 Expected: 全部通过，旧 A 股记录迁移后不丢失。
@@ -183,7 +187,7 @@ Expected: 全部通过，旧 A 股记录迁移后不丢失。
 - [ ] **Step 5: 提交**
 
 ```powershell
-& 'E:\AI\git\Git\cmd\git.exe' add novae/backend/src/novae_api/models/instruments.py novae/backend/src/novae_api/storage/schema.py novae/backend/src/novae_api/security/sessions.py novae/backend/tests/storage/test_database.py novae/backend/tests/security/test_sessions.py
+& 'E:\AI\git\Git\cmd\git.exe' add novae/backend/src/novae_api/models/instruments.py novae/backend/src/novae_api/storage/schema.py novae/backend/src/novae_api/security/sessions.py novae/backend/src/novae_api/storage/watchlists.py novae/backend/tests/storage/test_database.py novae/backend/tests/security/test_sessions.py novae/backend/tests/api/test_watchlists_api.py
 & 'E:\AI\git\Git\cmd\git.exe' diff --cached --name-only
 & 'E:\AI\git\Git\cmd\git.exe' commit -m 'feat: add scoped sessions and market-aware instruments'
 ```
