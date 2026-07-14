@@ -1,8 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  instrumentKey,
+  readWatchlistV2,
+  WATCHLIST_STORAGE_KEY,
   WatchlistProvider,
   useWatchlist,
   type WatchlistSyncApi,
@@ -47,6 +50,17 @@ function Harness() {
   );
 }
 
+function CrossMarketHarness() {
+  const watchlist = useWatchlist();
+  return (
+    <div>
+      <span>{watchlist.entries.map((entry) => instrumentKey(entry)).join(",")}</span>
+      <button type="button" onClick={() => watchlist.toggle({ ...stock, market: "US", symbol: "7203", name: "Toyota US" }, "radar")}>添加美股</button>
+      <button type="button" onClick={() => watchlist.toggle({ ...stock, market: "JP", symbol: "7203", name: "Toyota JP" }, "radar")}>添加日股</button>
+    </div>
+  );
+}
+
 describe("WatchlistProvider", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -59,11 +73,58 @@ describe("WatchlistProvider", () => {
 
     await user.click(screen.getByRole("button", { name: "切换关注" }));
     expect(screen.getByText("已关注")).toBeInTheDocument();
-    expect(window.localStorage.getItem("novae:watchlist:v1")).toContain("600001");
+    expect(window.localStorage.getItem(WATCHLIST_STORAGE_KEY)).toContain("600001");
 
     first.unmount();
     render(<WatchlistProvider api={offlineApi}><Harness /></WatchlistProvider>);
 
     expect(screen.getByText("已关注")).toBeInTheDocument();
+  });
+
+  it("migrates v1 A-share entries to v2 without deleting the source and remains idempotent", () => {
+    window.localStorage.setItem("novae:watchlist:v1", JSON.stringify([{
+      code: "600000",
+      exchange: "SH",
+      name: "浦发银行",
+      addedAt: "2026-07-15T00:00:00Z",
+      snapshot: { source: "radar" },
+    }]));
+
+    const first = readWatchlistV2();
+    const second = readWatchlistV2();
+
+    expect(first).toEqual(second);
+    expect(first).toEqual([expect.objectContaining({
+      market: "A",
+      symbol: "600000",
+      name: "浦发银行",
+      exchange: "SH",
+      snapshot: { source: "radar" },
+    })]);
+    expect(window.localStorage.getItem("novae:watchlist:v1")).toContain("600000");
+    expect(window.localStorage.getItem(WATCHLIST_STORAGE_KEY)).toContain("\"market\":\"A\"");
+  });
+
+  it("keeps US and JP items with the same symbol separate through local and server merges", async () => {
+    const user = userEvent.setup();
+    const api: WatchlistSyncApi = {
+      read: vi.fn().mockResolvedValue({
+        market: "A",
+        name: "默认自选",
+        items: [
+          { market: "US", symbol: "7203", name: "Toyota US", added_at: "2026-07-15T00:00:00Z" },
+          { market: "JP", symbol: "7203", name: "Toyota JP", added_at: "2026-07-15T00:00:00Z" },
+        ],
+      }),
+      add: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    render(<WatchlistProvider api={api}><CrossMarketHarness /></WatchlistProvider>);
+
+    await waitFor(() => expect(screen.getByText("US:7203,JP:7203")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "添加美股" }));
+    await user.click(screen.getByRole("button", { name: "添加日股" }));
+
+    expect(screen.getByText("US:7203,JP:7203")).toBeInTheDocument();
   });
 });

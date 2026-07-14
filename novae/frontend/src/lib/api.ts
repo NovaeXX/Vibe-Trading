@@ -25,6 +25,13 @@ export type GrowthStage =
   | "repair"
   | "insufficient_data";
 
+export type MarketCode = "A" | "US" | "KR" | "JP";
+
+export interface InstrumentId {
+  market: MarketCode;
+  symbol: string;
+}
+
 export interface DataMeta {
   source: string;
   as_of: string;
@@ -243,18 +250,27 @@ export interface AnnouncementContent {
 export interface AuthStatus {
   authorized: boolean;
   expires_at: string | null;
+  scope: "owner" | "member" | null;
+  personal_api_enabled: boolean;
 }
 
-export interface ServerWatchlistItem {
-  code: string;
+export interface ServerWatchlistItem extends InstrumentId {
+  code?: string;
   name: string;
   added_at: string;
 }
 
 export interface ServerWatchlist {
-  market: "A";
+  market: MarketCode;
   name: string;
   items: ServerWatchlistItem[];
+}
+
+export interface ConnectRequest {
+  credential: string;
+  provider?: string;
+  model?: string;
+  base_url?: string;
 }
 
 export interface ReportVersion {
@@ -560,6 +576,10 @@ export function createAuthSession(credential: string): Promise<AuthStatus> {
   );
 }
 
+export function connect(request: ConnectRequest): Promise<AuthStatus> {
+  return writeJson("/api/novae/v1/auth/connect", "POST", "连接失败", request);
+}
+
 export function deleteAuthSession(): Promise<void> {
   return writeJson("/api/novae/v1/auth/session", "DELETE", "退出授权失败");
 }
@@ -568,18 +588,18 @@ export function getServerWatchlist(request: ApiRequest = {}): Promise<ServerWatc
   return readJson("/api/novae/v1/watchlists", "服务器自选读取失败", request);
 }
 
-export function addServerWatchlistItem(code: string, name: string): Promise<ServerWatchlistItem> {
+export function addServerWatchlistItem(item: InstrumentId & { name: string }): Promise<ServerWatchlistItem> {
   return writeJson(
     "/api/novae/v1/watchlists/items",
     "POST",
     "自选股同步失败",
-    { code, name },
+    item,
   );
 }
 
-export function removeServerWatchlistItem(code: string): Promise<void> {
+export function removeServerWatchlistItem({ market, symbol }: InstrumentId): Promise<void> {
   return writeJson(
-    `/api/novae/v1/watchlists/items/${encodeURIComponent(code)}`,
+    `/api/novae/v1/watchlists/items/${encodeURIComponent(market)}/${encodeURIComponent(symbol)}`,
     "DELETE",
     "取消自选同步失败",
   );

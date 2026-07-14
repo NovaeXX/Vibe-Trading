@@ -1,7 +1,12 @@
 import { Star } from "lucide-react";
 import type { MouseEvent } from "react";
 
-import { useWatchlist, type WatchableStock, type WatchlistSource } from "./WatchlistContext";
+import {
+  instrumentIdFromStock,
+  useWatchlist,
+  type WatchableStock,
+  type WatchlistSource,
+} from "./WatchlistContext";
 
 export function WatchButton({
   stock,
@@ -11,7 +16,7 @@ export function WatchButton({
   source: WatchlistSource;
 }) {
   const watchlist = useWatchlist();
-  const watched = watchlist.isWatched(stock.code);
+  const watched = watchlist.isWatched(instrumentIdFromStock(stock));
   const label = `${watched ? "取消关注" : "关注"} ${stock.name}`;
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();

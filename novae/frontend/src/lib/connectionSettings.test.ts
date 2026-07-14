@@ -1,0 +1,88 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  CONNECTION_STORAGE_KEY,
+  loadConnectionSettings,
+  saveConnectionSettings,
+} from "./connectionSettings";
+import {
+  addServerWatchlistItem,
+  connect,
+  removeServerWatchlistItem,
+} from "./api";
+
+describe("connection settings", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("stores a personal key only in browser settings", () => {
+    saveConnectionSettings({
+      provider: "openai",
+      model: "gpt-5-mini",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "personal-key",
+    });
+
+    expect(loadConnectionSettings()).toEqual({
+      provider: "openai",
+      model: "gpt-5-mini",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "personal-key",
+    });
+    expect(window.localStorage.getItem(CONNECTION_STORAGE_KEY)).toContain("personal-key");
+  });
+
+  it("uses the unified connect request and market-aware watchlist paths", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          authorized: true,
+          expires_at: null,
+          scope: "member",
+          personal_api_enabled: true,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          market: "US",
+          symbol: "7203",
+          name: "Toyota US",
+          added_at: "2026-07-15T00:00:00Z",
+        }),
+      })
+      .mockResolvedValueOnce({ ok: true, status: 204 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await connect({
+      credential: "credential",
+      provider: "openai",
+      model: "gpt-5-mini",
+      base_url: "https://api.openai.com/v1",
+    });
+    await addServerWatchlistItem({ market: "US", symbol: "7203", name: "Toyota US" });
+    await removeServerWatchlistItem({ market: "JP", symbol: "7203" });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/novae/v1/auth/connect", expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        credential: "credential",
+        provider: "openai",
+        model: "gpt-5-mini",
+        base_url: "https://api.openai.com/v1",
+      }),
+    }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/novae/v1/watchlists/items", expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ market: "US", symbol: "7203", name: "Toyota US" }),
+    }));
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/novae/v1/watchlists/items/JP/7203", expect.objectContaining({
+      method: "DELETE",
+    }));
+  });
+});

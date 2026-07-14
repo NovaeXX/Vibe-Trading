@@ -14,21 +14,26 @@ import {
   addServerWatchlistItem,
   getServerWatchlist,
   removeServerWatchlistItem,
+  type InstrumentId,
+  type MarketCode,
   type MarketQuote,
   type RiskGate,
   type ServerWatchlist,
   type ServerWatchlistItem,
 } from "../../lib/api";
 
-export const WATCHLIST_STORAGE_KEY = "novae:watchlist:v1";
-const PENDING_STORAGE_KEY = "novae:watchlist-pending:v1";
+export const WATCHLIST_STORAGE_KEY = "novae:watchlist:v2";
+const LEGACY_WATCHLIST_STORAGE_KEY = "novae:watchlist:v1";
+const PENDING_STORAGE_KEY = "novae:watchlist-pending:v2";
 
 export type WatchlistSource = "radar" | "potential";
 export type WatchlistSyncState = "checking" | "local" | "syncing" | "synced" | "pending";
 
 export interface WatchableStock {
   code: string;
-  exchange: "SH" | "SZ";
+  exchange: string | null;
+  market?: MarketCode;
+  symbol?: string;
   name: string;
   score: number;
   confidence: number;
@@ -51,6 +56,8 @@ export interface WatchlistSnapshot {
 }
 
 export interface WatchlistEntry {
+  market: MarketCode;
+  symbol: string;
   code: string;
   exchange: "SH" | "SZ";
   name: string;
@@ -60,23 +67,24 @@ export interface WatchlistEntry {
 
 interface PendingOperation {
   action: "add" | "remove";
-  code: string;
+  market: MarketCode;
+  symbol: string;
   name: string;
 }
 
 export interface WatchlistSyncApi {
   read: () => Promise<ServerWatchlist>;
-  add: (code: string, name: string) => Promise<ServerWatchlistItem>;
-  remove: (code: string) => Promise<void>;
+  add: (item: InstrumentId & { name: string }) => Promise<ServerWatchlistItem>;
+  remove: (id: InstrumentId) => Promise<void>;
 }
 
 interface WatchlistContextValue {
   entries: WatchlistEntry[];
   syncState: WatchlistSyncState;
   pendingCount: number;
-  isWatched: (code: string) => boolean;
+  isWatched: (id: InstrumentId | string) => boolean;
   toggle: (stock: WatchableStock, source: WatchlistSource) => void;
-  remove: (code: string) => void;
+  remove: (id: InstrumentId | string) => void;
   sync: () => Promise<void>;
 }
 
@@ -108,6 +116,63 @@ function inferExchange(code: string): "SH" | "SZ" {
   return code.startsWith("6") ? "SH" : "SZ";
 }
 
+function legacyExchange(market: MarketCode, symbol: string, exchange: string | null | undefined): "SH" | "SZ" {
+  if (market === "A" && (exchange === "SH" || exchange === "SZ")) return exchange;
+  return inferExchange(symbol);
+}
+
+export function instrumentKey({ market, symbol }: InstrumentId): string {
+  return `${market}:${symbol.toUpperCase()}`;
+}
+
+function asInstrumentId(id: InstrumentId | string): InstrumentId {
+  return typeof id === "string" ? { market: "A", symbol: id } : id;
+}
+
+export function instrumentIdFromStock(stock: WatchableStock): InstrumentId {
+  return {
+    market: stock.market ?? "A",
+    symbol: stock.symbol ?? stock.code,
+  };
+}
+
+function entryFromStored(value: Partial<WatchlistEntry>): WatchlistEntry | null {
+  const market = value.market ?? "A";
+  const symbol = value.symbol ?? value.code;
+  if (
+    !["A", "US", "KR", "JP"].includes(market)
+    || typeof symbol !== "string"
+    || typeof value.code !== "string"
+    || typeof value.name !== "string"
+    || typeof value.addedAt !== "string"
+  ) return null;
+  return {
+    ...value,
+    market: market as MarketCode,
+    symbol,
+    code: value.code,
+    exchange: legacyExchange(market as MarketCode, symbol, value.exchange),
+    name: value.name,
+    addedAt: value.addedAt,
+  };
+}
+
+export function readWatchlistV2(): WatchlistEntry[] {
+  const current = readStoredArray<Partial<WatchlistEntry>>(WATCHLIST_STORAGE_KEY)
+    .map(entryFromStored)
+    .filter((entry): entry is WatchlistEntry => entry !== null);
+  const legacy = readStoredArray<Partial<WatchlistEntry>>(LEGACY_WATCHLIST_STORAGE_KEY)
+    .map(entryFromStored)
+    .filter((entry): entry is WatchlistEntry => entry !== null);
+  const merged = new Map(current.map((entry) => [instrumentKey(entry), entry]));
+  for (const entry of legacy) {
+    if (!merged.has(instrumentKey(entry))) merged.set(instrumentKey(entry), entry);
+  }
+  const entries = [...merged.values()];
+  if (legacy.length > 0 || current.length > 0) writeStoredArray(WATCHLIST_STORAGE_KEY, entries);
+  return entries;
+}
+
 const emptyContext: WatchlistContextValue = {
   entries: [],
   syncState: "local",
@@ -128,7 +193,7 @@ export function WatchlistProvider({
   api?: WatchlistSyncApi;
 }) {
   const [entries, setEntries] = useState<WatchlistEntry[]>(() =>
-    readStoredArray<WatchlistEntry>(WATCHLIST_STORAGE_KEY),
+    readWatchlistV2(),
   );
   const [pending, setPending] = useState<PendingOperation[]>(() =>
     readStoredArray<PendingOperation>(PENDING_STORAGE_KEY),
@@ -162,9 +227,9 @@ export function WatchlistProvider({
       for (const operation of [...pendingRef.current]) {
         try {
           if (operation.action === "add") {
-            await api.add(operation.code, operation.name);
+            await api.add({ market: operation.market, symbol: operation.symbol, name: operation.name });
           } else {
-            await api.remove(operation.code);
+            await api.remove({ market: operation.market, symbol: operation.symbol });
           }
         } catch (error) {
           setSyncState(error instanceof ApiError && error.status === 401 ? "local" : "pending");
@@ -174,12 +239,15 @@ export function WatchlistProvider({
       }
 
       const server = await api.read();
-      const merged = new Map(entriesRef.current.map((entry) => [entry.code, entry]));
+      const merged = new Map(entriesRef.current.map((entry) => [instrumentKey(entry), entry]));
       for (const item of server.items) {
-        if (!merged.has(item.code)) {
-          merged.set(item.code, {
-            code: item.code,
-            exchange: inferExchange(item.code),
+        const key = instrumentKey(item);
+        if (!merged.has(key)) {
+          merged.set(key, {
+            market: item.market,
+            symbol: item.symbol,
+            code: item.symbol,
+            exchange: legacyExchange(item.market, item.symbol, null),
             name: item.name,
             addedAt: item.added_at,
           });
@@ -200,27 +268,32 @@ export function WatchlistProvider({
 
   const enqueue = useCallback((operation: PendingOperation) => {
     commitPending([
-      ...pendingRef.current.filter((item) => item.code !== operation.code),
+      ...pendingRef.current.filter((item) => instrumentKey(item) !== instrumentKey(operation)),
       operation,
     ]);
     void sync();
   }, [commitPending, sync]);
 
-  const remove = useCallback((code: string) => {
-    const current = entriesRef.current.find((entry) => entry.code === code);
+  const remove = useCallback((id: InstrumentId | string) => {
+    const instrument = asInstrumentId(id);
+    const key = instrumentKey(instrument);
+    const current = entriesRef.current.find((entry) => instrumentKey(entry) === key);
     if (!current) return;
-    commitEntries(entriesRef.current.filter((entry) => entry.code !== code));
-    enqueue({ action: "remove", code, name: current.name });
+    commitEntries(entriesRef.current.filter((entry) => instrumentKey(entry) !== key));
+    enqueue({ action: "remove", market: current.market, symbol: current.symbol, name: current.name });
   }, [commitEntries, enqueue]);
 
   const toggle = useCallback((stock: WatchableStock, source: WatchlistSource) => {
-    if (entriesRef.current.some((entry) => entry.code === stock.code)) {
-      remove(stock.code);
+    const instrument = instrumentIdFromStock(stock);
+    if (entriesRef.current.some((entry) => instrumentKey(entry) === instrumentKey(instrument))) {
+      remove(instrument);
       return;
     }
     const entry: WatchlistEntry = {
-      code: stock.code,
-      exchange: stock.exchange,
+      market: instrument.market,
+      symbol: instrument.symbol,
+      code: instrument.symbol,
+      exchange: legacyExchange(instrument.market, instrument.symbol, stock.exchange),
       name: stock.name,
       addedAt: new Date().toISOString(),
       snapshot: {
@@ -236,7 +309,7 @@ export function WatchlistProvider({
       },
     };
     commitEntries([entry, ...entriesRef.current]);
-    enqueue({ action: "add", code: entry.code, name: entry.name });
+    enqueue({ action: "add", market: entry.market, symbol: entry.symbol, name: entry.name });
   }, [commitEntries, enqueue, remove]);
 
   useEffect(() => {
@@ -250,7 +323,7 @@ export function WatchlistProvider({
     entries,
     syncState,
     pendingCount: pending.length,
-    isWatched: (code) => entries.some((entry) => entry.code === code),
+    isWatched: (id) => entries.some((entry) => instrumentKey(entry) === instrumentKey(asInstrumentId(id))),
     toggle,
     remove,
     sync,
