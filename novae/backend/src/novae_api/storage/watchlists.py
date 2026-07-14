@@ -10,9 +10,15 @@ DEFAULT_NAME = "默认自选"
 
 @dataclass(frozen=True, slots=True)
 class StoredWatchlistItem:
-    code: str
+    market: str
+    symbol: str
     name: str
     added_at: datetime
+
+    @property
+    def code(self) -> str:
+        """Deprecated A-share compatibility accessor."""
+        return self.symbol
 
 
 class WatchlistStore:
@@ -24,23 +30,38 @@ class WatchlistStore:
             watchlist_id = self._ensure_default(connection, owner_id)
             rows = connection.execute(
                 """
-                SELECT symbol, name, added_at
+                SELECT market, symbol, name, added_at
                 FROM watchlist_items
-                WHERE watchlist_id = ? AND market = ?
-                ORDER BY added_at DESC, symbol ASC
+                WHERE watchlist_id = ?
+                ORDER BY added_at DESC, market ASC, symbol ASC
                 """,
-                (watchlist_id, DEFAULT_MARKET),
+                (watchlist_id,),
             ).fetchall()
         return [
             StoredWatchlistItem(
-                code=row["symbol"],
+                market=row["market"],
+                symbol=row["symbol"],
                 name=row["name"],
                 added_at=datetime.fromisoformat(row["added_at"]),
             )
             for row in rows
         ]
 
-    def add(self, owner_id: str, *, code: str, name: str) -> StoredWatchlistItem:
+    def add(
+        self,
+        owner_id: str,
+        *,
+        market: str = DEFAULT_MARKET,
+        symbol: str | None = None,
+        name: str,
+        code: str | None = None,
+    ) -> StoredWatchlistItem:
+        if symbol is None:
+            if code is None:
+                raise TypeError("symbol is required")
+            symbol = code
+        elif code is not None:
+            raise TypeError("use symbol instead of code")
         now = datetime.now(timezone.utc).isoformat()
         with self._database.transaction(immediate=True) as connection:
             watchlist_id = self._ensure_default(connection, owner_id)
@@ -50,23 +71,37 @@ class WatchlistStore:
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(watchlist_id, market, symbol) DO UPDATE SET name = excluded.name
                 """,
-                (watchlist_id, DEFAULT_MARKET, code, name, now),
+                (watchlist_id, market, symbol, name, now),
             )
             row = connection.execute(
                 """
-                SELECT symbol, name, added_at
+                SELECT market, symbol, name, added_at
                 FROM watchlist_items
                 WHERE watchlist_id = ? AND market = ? AND symbol = ?
                 """,
-                (watchlist_id, DEFAULT_MARKET, code),
+                (watchlist_id, market, symbol),
             ).fetchone()
         return StoredWatchlistItem(
-            code=row["symbol"],
+            market=row["market"],
+            symbol=row["symbol"],
             name=row["name"],
             added_at=datetime.fromisoformat(row["added_at"]),
         )
 
-    def remove(self, owner_id: str, *, code: str) -> None:
+    def remove(
+        self,
+        owner_id: str,
+        *,
+        market: str = DEFAULT_MARKET,
+        symbol: str | None = None,
+        code: str | None = None,
+    ) -> None:
+        if symbol is None:
+            if code is None:
+                raise TypeError("symbol is required")
+            symbol = code
+        elif code is not None:
+            raise TypeError("use symbol instead of code")
         with self._database.transaction(immediate=True) as connection:
             watchlist_id = self._ensure_default(connection, owner_id)
             connection.execute(
@@ -74,7 +109,7 @@ class WatchlistStore:
                 DELETE FROM watchlist_items
                 WHERE watchlist_id = ? AND market = ? AND symbol = ?
                 """,
-                (watchlist_id, DEFAULT_MARKET, code),
+                (watchlist_id, market, symbol),
             )
 
     @staticmethod
