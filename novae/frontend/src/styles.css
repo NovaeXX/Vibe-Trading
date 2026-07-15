@@ -1230,6 +1230,10 @@ button {
   cursor: pointer;
 }
 
+.ranking-filter-trigger {
+  display: none;
+}
+
 .ranking-table-frame {
   min-height: 0;
   flex: 1 1 auto;
@@ -4153,10 +4157,6 @@ button {
   cursor: pointer;
 }
 
-.ranking-filter-trigger {
-  display: none;
-}
-
 .ranking-sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -4373,6 +4373,7 @@ button {
 
 .observation-value-card header,
 .observation-value-card footer,
+.observation-value-line,
 .industry-index-card-header,
 .industry-index-card-value,
 .industry-index-card-foot {
