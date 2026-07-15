@@ -5,6 +5,7 @@ from novae_api.models.global_observation import (
     DataStamp,
     IndustryConstituent,
     IndustryIndexDetail,
+    IndustryMarketSummary,
     IndustryIndexSummary,
     ObservationValue,
 )
@@ -102,6 +103,18 @@ def _constituent_weights(
     return _allocate_with_cap(base_weights)
 
 
+def _single_market_weights(
+    industry: IndustryDefinition,
+    market: MarketCode,
+) -> dict[str, float]:
+    base_weights = {
+        instrument_key(item.instrument): 1.0 if item.role == "core" else 0.5
+        for item in industry.constituents
+        if item.instrument.market is market
+    }
+    return _allocate_with_cap(base_weights)
+
+
 def _missing_stamp() -> DataStamp:
     return DataStamp(
         source="industry_catalog",
@@ -151,9 +164,15 @@ class IndustryIndexEngine:
         category: str,
         quotes: Mapping[str, ObservationValue],
         official: ObservationValue | None = None,
+        official_by_market: Mapping[MarketCode, ObservationValue] | None = None,
     ) -> IndustryIndexDetail:
         weights = _constituent_weights(industry, category)
         constituents = _constituent_rows(industry, quotes, weights)
+        market_summaries = self._market_summaries(
+            industry,
+            quotes=quotes,
+            official_by_market=official_by_market or {},
+        )
         if (
             official is not None
             and official.value is not None
@@ -172,6 +191,7 @@ class IndustryIndexEngine:
                     markets=list(industry.markets),
                     coverage_pct=100,
                     missing_markets=[],
+                    market_summaries=market_summaries,
                 ),
                 constituents=constituents,
             )
@@ -228,9 +248,88 @@ class IndustryIndexEngine:
                 markets=list(industry.markets),
                 coverage_pct=coverage_pct,
                 missing_markets=missing_markets,
+                market_summaries=market_summaries,
             ),
             constituents=constituents,
         )
+
+    def _market_summaries(
+        self,
+        industry: IndustryDefinition,
+        *,
+        quotes: Mapping[str, ObservationValue],
+        official_by_market: Mapping[MarketCode, ObservationValue],
+    ) -> list[IndustryMarketSummary]:
+        summaries: list[IndustryMarketSummary] = []
+        for market in industry.markets:
+            official = official_by_market.get(market)
+            if (
+                official is not None
+                and official.value is not None
+                and official.stamp.availability is not DataAvailability.UNAVAILABLE
+            ):
+                summaries.append(
+                    IndustryMarketSummary(
+                        id=f"{industry.id}:{market.value}",
+                        name=industry.name,
+                        value=official.value,
+                        change_pct=official.change_pct,
+                        unit=official.unit,
+                        stamp=official.stamp,
+                        market=market,
+                        method="official",
+                        coverage_pct=100,
+                    ),
+                )
+                continue
+
+            weights = _single_market_weights(industry, market)
+            usable = {
+                key: quote
+                for key, quote in quotes.items()
+                if key in weights and _usable(quote)
+            }
+            covered_weight = sum(weights[key] for key in usable)
+            nominal_weight = sum(weights.values())
+            weights_complete = nominal_weight >= 1 - 1e-9
+            coverage_pct = min(100.0, covered_weight * 100)
+            enough_coverage = (
+                weights_complete
+                and covered_weight + 1e-12 >= MINIMUM_COVERAGE
+            )
+            change_pct = (
+                sum(
+                    weights[key] * (quote.change_pct or 0)
+                    for key, quote in usable.items()
+                )
+                if enough_coverage
+                else None
+            )
+            value = (
+                BASE_INDEX_VALUE * (1 + change_pct / 100)
+                if change_pct is not None
+                else None
+            )
+            summaries.append(
+                IndustryMarketSummary(
+                    id=f"{industry.id}:{market.value}",
+                    name=industry.name,
+                    value=value,
+                    change_pct=change_pct,
+                    unit="点",
+                    stamp=self._basket_stamp(
+                        tuple(usable.values()),
+                        coverage_pct=coverage_pct,
+                        enough_coverage=enough_coverage,
+                        weights_complete=weights_complete,
+                        nominal_weight=nominal_weight,
+                    ),
+                    market=market,
+                    method="novae_basket",
+                    coverage_pct=coverage_pct,
+                ),
+            )
+        return summaries
 
     @staticmethod
     def _basket_stamp(

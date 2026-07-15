@@ -128,6 +128,43 @@ def test_standard_basket_uses_market_weights_and_base_1000() -> None:
     assert market_weight(result, MarketCode.JP) == pytest.approx(0.15)
 
 
+def test_market_summaries_recalculate_from_only_that_market() -> None:
+    industry = make_industry((MarketCode.US, MarketCode.A, MarketCode.KR), per_market=4)
+    quotes = quotes_for(
+        industry,
+        {
+            MarketCode.US: -2.0,
+            MarketCode.A: 4.0,
+            MarketCode.KR: 1.5,
+        },
+    )
+
+    result = IndustryIndexEngine().calculate(industry, category="高速互联", quotes=quotes)
+    by_market = {item.market: item for item in result.summary.market_summaries}
+
+    assert by_market[MarketCode.US].change_pct == pytest.approx(-2.0)
+    assert by_market[MarketCode.A].change_pct == pytest.approx(4.0)
+    assert by_market[MarketCode.KR].change_pct == pytest.approx(1.5)
+    assert by_market[MarketCode.A].value == pytest.approx(1040.0)
+    assert by_market[MarketCode.A].change_pct != result.summary.change_pct
+
+
+def test_market_summary_is_unavailable_when_that_market_has_no_usable_quotes() -> None:
+    industry = make_industry((MarketCode.US, MarketCode.A), per_market=4)
+    quotes = quotes_for(
+        industry,
+        {MarketCode.US: 2.0, MarketCode.A: 4.0},
+        unavailable_markets={MarketCode.A},
+    )
+
+    result = IndustryIndexEngine().calculate(industry, category="高速互联", quotes=quotes)
+    by_market = {item.market: item for item in result.summary.market_summaries}
+
+    assert by_market[MarketCode.US].change_pct == pytest.approx(2.0)
+    assert by_market[MarketCode.A].value is None
+    assert by_market[MarketCode.A].stamp.availability is DataAvailability.UNAVAILABLE
+
+
 def test_storage_basket_raises_korean_weight_without_hiding_other_markets() -> None:
     industry = make_industry((MarketCode.US, MarketCode.A, MarketCode.KR, MarketCode.JP))
     quotes = quotes_for(

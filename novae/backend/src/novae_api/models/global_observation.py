@@ -46,12 +46,19 @@ class IndustryConstituent(ContractModel):
     stamp: DataStamp
 
 
+class IndustryMarketSummary(ObservationValue):
+    market: MarketCode
+    method: Literal["official", "novae_basket"] = "novae_basket"
+    coverage_pct: float = Field(default=100, ge=0, le=100)
+
+
 class IndustryIndexSummary(ObservationValue):
     category: str = Field(min_length=1)
     method: Literal["official", "novae_basket"]
     markets: list[MarketCode] = Field(min_length=1)
     coverage_pct: float = Field(default=100, ge=0, le=100)
     missing_markets: list[MarketCode] = Field(default_factory=list)
+    market_summaries: list[IndustryMarketSummary] = Field(default_factory=list)
 
     @field_validator("markets")
     @classmethod

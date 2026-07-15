@@ -9,6 +9,7 @@ from novae_api.models.global_observation import (
     DataStamp,
     DataWarning,
     GlobalObservationSnapshot,
+    IndustryMarketSummary,
     IndustryIndexSummary,
     ObservationValue,
 )
@@ -55,6 +56,17 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
         category="高速互联",
         method="novae_basket",
         markets=[MarketCode.US, MarketCode.A],
+        market_summaries=[
+            IndustryMarketSummary(
+                id="cpo:A",
+                name="CPO",
+                value=1094.0,
+                change_pct=3.4,
+                stamp=stamp,
+                market=MarketCode.A,
+                coverage_pct=100,
+            ),
+        ],
     )
     snapshot = GlobalObservationSnapshot(
         generated_at=datetime(2026, 7, 15, 2, 31, tzinfo=timezone.utc),
@@ -68,6 +80,7 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
 
     assert snapshot.macro_factors[0].value is None
     assert snapshot.ai_categories[0].industries[0].markets == [MarketCode.US, MarketCode.A]
+    assert snapshot.model_dump(mode="json")["ai_categories"][0]["industries"][0]["market_summaries"][0]["market"] == "A"
 
     with pytest.raises(ValidationError, match="duplicate market"):
         IndustryIndexSummary(

@@ -409,14 +409,19 @@ class GlobalObservationService:
         category: str,
         quotes: Mapping[str, ObservationValue],
     ) -> IndustryIndexDetail:
+        official_by_market = {
+            market: quote
+            for market, symbol in industry.official_indices.items()
+            if _is_usable(
+                (quote := quotes.get(f"{market.value}:{symbol}")),
+                require_change=True,
+            )
+        }
         official = next(
             (
-                quotes.get(f"{market.value}:{symbol}")
-                for market, symbol in industry.official_indices.items()
-                if _is_usable(
-                    quotes.get(f"{market.value}:{symbol}"),
-                    require_change=True,
-                )
+                official_by_market[market]
+                for market in industry.official_indices
+                if market in official_by_market
             ),
             None,
         )
@@ -425,6 +430,7 @@ class GlobalObservationService:
             category=category,
             quotes=quotes,
             official=official,
+            official_by_market=official_by_market,
         )
 
     def _build_industry_contexts(
