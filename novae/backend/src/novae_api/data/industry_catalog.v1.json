@@ -42,6 +42,7 @@
       "name": "DRAM",
       "constituents": [
         {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "SKHY", "name": "SK 海力士 ADR", "role": "core"},
         {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "secondary"},
         {"market": "A", "symbol": "300223", "name": "北京君正", "role": "secondary"},
         {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
@@ -53,6 +54,7 @@
       "name": "NAND",
       "constituents": [
         {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "SKHY", "name": "SK 海力士 ADR", "role": "core"},
         {"market": "US", "symbol": "WDC", "name": "西部数据", "role": "core"},
         {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "secondary"},
         {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
@@ -65,6 +67,7 @@
       "name": "HBM",
       "constituents": [
         {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "SKHY", "name": "SK 海力士 ADR", "role": "core"},
         {"market": "US", "symbol": "AMAT", "name": "应用材料", "role": "secondary"},
         {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "secondary"},
         {"market": "A", "symbol": "603986", "name": "兆易创新", "role": "secondary"},
@@ -90,6 +93,7 @@
       "name": "存储",
       "constituents": [
         {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "SKHY", "name": "SK 海力士 ADR", "role": "core"},
         {"market": "US", "symbol": "WDC", "name": "西部数据", "role": "core"},
         {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "core"},
         {"market": "A", "symbol": "603986", "name": "兆易创新", "role": "secondary"},
@@ -227,6 +231,7 @@
       "name": "半导体",
       "constituents": [
         {"market": "US", "symbol": "NVDA", "name": "英伟达", "role": "core"},
+        {"market": "US", "symbol": "SKHY", "name": "SK 海力士 ADR", "role": "core"},
         {"market": "US", "symbol": "AVGO", "name": "博通", "role": "core"},
         {"market": "US", "symbol": "TSM", "name": "台积电", "role": "core"},
         {"market": "A", "symbol": "688981", "name": "中芯国际", "role": "core"},
@@ -361,6 +366,7 @@
       "id": "commercial-space",
       "name": "商业航天",
       "constituents": [
+        {"market": "US", "symbol": "SPCX", "name": "SpaceX", "role": "core"},
         {"market": "US", "symbol": "RKLB", "name": "火箭实验室", "role": "core"},
         {"market": "US", "symbol": "ASTS", "name": "AST SpaceMobile", "role": "core"},
         {"market": "A", "symbol": "600118", "name": "中国卫星", "role": "core"},
@@ -372,6 +378,7 @@
       "id": "satellite",
       "name": "卫星",
       "constituents": [
+        {"market": "US", "symbol": "SPCX", "name": "SpaceX", "role": "core"},
         {"market": "US", "symbol": "ASTS", "name": "AST SpaceMobile", "role": "core"},
         {"market": "US", "symbol": "IRDM", "name": "铱星通信", "role": "core"},
         {"market": "A", "symbol": "600118", "name": "中国卫星", "role": "core"},

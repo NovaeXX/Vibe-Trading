@@ -17,7 +17,11 @@ from novae_api.providers.global_market.equities import (
     TencentGlobalQuoteProvider,
 )
 from novae_api.providers.global_market.indices import MarketIndexProvider
-from novae_api.providers.global_market.macro import FredMacroProvider
+from novae_api.providers.global_market.macro import (
+    CompositeMacroProvider,
+    FredMacroProvider,
+    SinaMacroProvider,
+)
 from novae_api.services.global_observation import GlobalObservationService
 from novae_api.services.industry_catalog import load_industry_catalog
 from novae_api.storage.cache import CacheStore
@@ -41,9 +45,12 @@ def create_global_observation_service() -> GlobalObservationService:
     global_quote_provider = TencentGlobalQuoteProvider(timeout=timeout)
     return GlobalObservationService(
         catalog=load_industry_catalog(),
-        macro_provider=FredMacroProvider(
-            api_key=settings.fred_api_key,
-            timeout=timeout,
+        macro_provider=CompositeMacroProvider(
+            fred=FredMacroProvider(
+                api_key=settings.fred_api_key,
+                timeout=timeout,
+            ),
+            sina=SinaMacroProvider(timeout=timeout),
         ),
         market_index_provider=MarketIndexProvider(timeout=timeout),
         quote_providers={

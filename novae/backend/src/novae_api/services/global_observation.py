@@ -19,14 +19,15 @@ from novae_api.models.instruments import InstrumentId, MarketCode
 from novae_api.providers.base import ProviderResult
 from novae_api.providers.global_market.base import instrument_key
 from novae_api.providers.global_market.indices import MARKET_INDEX_FACTORS
-from novae_api.providers.global_market.macro import MACRO_FACTORS
+from novae_api.providers.global_market.macro import MACRO_FACTORS, SINA_MACRO_FACTORS
 from novae_api.services.industry_catalog import IndustryCatalog, IndustryDefinition
 from novae_api.services.industry_index import IndustryIndexEngine
 from novae_api.storage.cache import CacheStore
 
 
 VALUE_MAP_ADAPTER = TypeAdapter(dict[str, ObservationValue])
-DEFAULT_MACRO_FACTOR_IDS = tuple(MACRO_FACTORS)
+ALL_MACRO_FACTORS = {**MACRO_FACTORS, **SINA_MACRO_FACTORS}
+DEFAULT_MACRO_FACTOR_IDS = tuple(ALL_MACRO_FACTORS)
 DEFAULT_MARKET_INDEX_FACTOR_IDS = tuple(MARKET_INDEX_FACTORS)
 DEFAULT_QUOTE_TTLS = {
     MarketCode.A: 30,
@@ -508,7 +509,7 @@ class GlobalObservationService:
 
     @staticmethod
     def _missing_macro(factor_id: str) -> ObservationValue:
-        factor = MACRO_FACTORS.get(factor_id)
+        factor = ALL_MACRO_FACTORS.get(factor_id)
         return ObservationValue(
             id=factor_id,
             name=factor.name if factor is not None else factor_id,

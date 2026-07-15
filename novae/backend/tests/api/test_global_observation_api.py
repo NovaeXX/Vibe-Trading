@@ -175,6 +175,8 @@ def test_service_factory_uses_one_tencent_provider_for_us_jp_and_kr(
     global_provider = object()
     a_stock_provider = object()
     macro_provider = object()
+    sina_macro_provider = object()
+    composite_macro_provider = object()
     monkeypatch.setattr(
         route_module,
         "get_settings",
@@ -204,6 +206,20 @@ def test_service_factory_uses_one_tencent_provider_for_us_jp_and_kr(
         "FredMacroProvider",
         lambda **_kwargs: macro_provider,
     )
+    monkeypatch.setattr(
+        route_module,
+        "SinaMacroProvider",
+        lambda **_kwargs: sina_macro_provider,
+    )
+    monkeypatch.setattr(
+        route_module,
+        "CompositeMacroProvider",
+        lambda **kwargs: (
+            composite_macro_provider
+            if kwargs == {"fred": macro_provider, "sina": sina_macro_provider}
+            else None
+        ),
+    )
 
     service = route_module.create_global_observation_service()
 
@@ -211,4 +227,4 @@ def test_service_factory_uses_one_tencent_provider_for_us_jp_and_kr(
     assert service._quote_providers[MarketCode.US] is global_provider
     assert service._quote_providers[MarketCode.JP] is global_provider
     assert service._quote_providers[MarketCode.KR] is global_provider
-    assert service._macro_provider is macro_provider
+    assert service._macro_provider is composite_macro_provider

@@ -35,6 +35,32 @@ def test_catalog_derives_markets_only_from_real_constituents() -> None:
     assert MarketCode.KR in hbm.markets
 
 
+def test_catalog_keeps_cross_listings_and_adds_current_industry_leaders() -> None:
+    catalog = load_industry_catalog()
+    industries = {
+        industry.id: industry
+        for industry in (
+            *catalog.global_industries,
+            *(item for category in catalog.ai_categories for item in category.industries),
+        )
+    }
+
+    for industry_id in ("commercial-space", "satellite"):
+        constituents = {
+            (item.instrument.market, item.instrument.symbol)
+            for item in industries[industry_id].constituents
+        }
+        assert (MarketCode.US, "SPCX") in constituents
+
+    for industry_id in ("dram", "nand", "hbm", "storage", "semiconductor"):
+        constituents = {
+            (item.instrument.market, item.instrument.symbol)
+            for item in industries[industry_id].constituents
+        }
+        assert (MarketCode.US, "SKHY") in constituents
+        assert (MarketCode.KR, "000660") in constituents
+
+
 def test_catalog_rejects_duplicate_constituents_within_an_industry(tmp_path) -> None:
     catalog_path = tmp_path / "invalid-catalog.json"
     catalog_path.write_text(
