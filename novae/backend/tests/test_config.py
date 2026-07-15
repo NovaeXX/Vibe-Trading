@@ -36,3 +36,19 @@ def test_default_model_api_host_allowlist_contains_only_openai() -> None:
     settings = Settings(_env_file=None)
 
     assert settings.model_api_allowed_hosts == ("api.openai.com",)
+
+
+def test_global_market_credentials_are_optional_and_redacted(monkeypatch) -> None:
+    monkeypatch.setenv("NOVAE_FRED_API_KEY", "fred-private-key")
+    monkeypatch.setenv("NOVAE_ALPACA_API_KEY_ID", "alpaca-private-id")
+    monkeypatch.setenv("NOVAE_ALPACA_API_SECRET_KEY", "alpaca-private-secret")
+    monkeypatch.setenv("NOVAE_JQUANTS_API_KEY", "jquants-private-key")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.global_market_timeout_seconds == 12.0
+    dumped = str(settings.model_dump())
+    assert "fred-private-key" not in dumped
+    assert "alpaca-private-id" not in dumped
+    assert "alpaca-private-secret" not in dumped
+    assert "jquants-private-key" not in dumped

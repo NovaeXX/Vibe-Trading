@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from novae_api import __version__
@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     news_page_size: int = 100
     news_max_pages: int = 50
     news_stale_after_minutes: int = 120
+    global_market_timeout_seconds: float = Field(default=12.0, gt=0, le=60)
+    fred_api_key: SecretStr | None = None
+    alpaca_api_key_id: SecretStr | None = None
+    alpaca_api_secret_key: SecretStr | None = None
+    jquants_api_key: SecretStr | None = None
 
     @field_validator("database_path", mode="before")
     @classmethod
