@@ -1,7 +1,7 @@
 [Unit]
 Description=NOVAE A-share Research API
-After=network-online.target news-web.service
-Wants=network-online.target
+After=network-online.target news-web.service novae-codex-token-sync.service
+Wants=network-online.target novae-codex-token-sync.service
 
 [Service]
 Type=simple

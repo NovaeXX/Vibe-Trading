@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep NOVAE Codex OAuth token synchronized
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Persistent=true
+Unit=novae-codex-token-sync.service
+
+[Install]
+WantedBy=timers.target
