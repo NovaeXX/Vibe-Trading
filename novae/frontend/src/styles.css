@@ -1054,7 +1054,7 @@ button {
 
 .ranking-heading p {
   color: var(--subtle);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .ranking-heading h1 {
@@ -1077,7 +1077,7 @@ button {
 
 .ranking-stats dt {
   color: var(--subtle);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .ranking-stats dd {
@@ -1091,7 +1091,7 @@ button {
   flex: 0 0 auto;
   margin: 9px 0 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.45;
 }
 
@@ -1159,7 +1159,7 @@ button {
 
 .ranking-filter-bar > label > span {
   color: var(--subtle);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .ranking-filter-bar select,
@@ -1169,7 +1169,7 @@ button {
   border-radius: 4px;
   color: var(--ink);
   background: var(--background);
-  font-size: 11px;
+  font-size: 13px;
   outline: 0;
 }
 
@@ -1262,7 +1262,7 @@ button {
   color: var(--ink);
   background: var(--surface);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .ranking-row:hover,
@@ -1297,7 +1297,7 @@ button {
 .ranking-header-cell {
   color: var(--muted);
   background: var(--surface-raised);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1429,7 +1429,7 @@ button {
 
 .stock-cell strong {
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .stock-name-line {
@@ -1469,12 +1469,12 @@ button {
 .stock-cell span,
 .price-cell span {
   color: var(--subtle);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .price-cell strong,
 .score-value {
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3744,7 +3744,7 @@ button {
     display: block;
     max-width: 100%;
     overflow: hidden;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.15;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3794,7 +3794,7 @@ button {
   .status-metadata dt,
   .status-metadata dd {
     overflow: hidden;
-    font-size: 12px;
+    font-size: 13px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -3812,7 +3812,7 @@ button {
   .workspace-content {
     width: 100%;
     margin: 0;
-    padding: 16px 12px calc(92px + env(safe-area-inset-bottom));
+    padding: 16px 12px calc(80px + env(safe-area-inset-bottom));
   }
 
   .workspace > .workspace-content:not(.ranking-page) {
@@ -3833,16 +3833,18 @@ button {
   .overview-heading p,
   .ranking-heading p,
   .method-note {
-    font-size: 12px;
+    font-size: 14px;
+    line-height: 1.5;
   }
 
   .ranking-page {
     min-width: 0;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
 
   .ranking-filter-bar {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 7px;
     overflow: visible;
   }
@@ -3855,7 +3857,7 @@ button {
   }
 
   .ranking-filter-bar .ranking-search {
-    grid-column: span 2;
+    grid-column: span 3;
   }
 
   .ranking-filter-bar input,
@@ -3876,8 +3878,25 @@ button {
     margin-top: 8px;
   }
 
+  .method-note {
+    max-height: none;
+  }
+
   .mobile-ranking-card-inner {
     min-height: 168px;
+  }
+
+  .mobile-ranking-controls label > span,
+  .mobile-ranking-metrics dt {
+    font-size: 13px;
+  }
+
+  .mobile-ranking-metrics dd {
+    font-size: 14px;
+  }
+
+  .mobile-stock .stock-cell strong {
+    font-size: 15px;
   }
 
   .mobile-ranking-card .watch-button {

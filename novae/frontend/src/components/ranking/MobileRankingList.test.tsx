@@ -61,4 +61,12 @@ describe("MobileRankingList", () => {
 
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it("lets the virtualizer measure each card instead of forcing an estimated height", () => {
+    render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
+
+    const [firstCard] = screen.getAllByTestId("mobile-ranking-row");
+    expect(firstCard).toHaveAttribute("data-index", "0");
+    expect(firstCard.style.height).toBe("");
+  });
 });

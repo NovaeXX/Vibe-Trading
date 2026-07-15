@@ -86,7 +86,7 @@ export function MobileRankingList<Row extends { code: string }>({
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => 184,
+    estimateSize: () => 216,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -97,9 +97,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * 184,
-        end: (index + 1) * 184,
-        size: 184,
+        start: index * 216,
+        end: (index + 1) * 216,
+        size: 216,
         lane: 0,
       }));
   const visibleSignature = renderedRows
@@ -164,15 +164,17 @@ export function MobileRankingList<Row extends { code: string }>({
             return (
               <div
                 className="mobile-ranking-card"
+                data-index={virtualRow.index}
                 data-selected={row.code === selectedCode}
                 data-testid="mobile-ranking-row"
                 key={row.code}
+                ref={virtualizer.measureElement}
                 role="listitem"
                 tabIndex={0}
                 aria-label={`打开 ${row.code} 详情`}
                 onClick={() => onSelect(row)}
                 onKeyDown={(event) => activateRow(event, row)}
-                style={{ height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
+                style={{ transform: `translateY(${virtualRow.start}px)` }}
               >
                 <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
                   <div className="mobile-ranking-card-heading">
