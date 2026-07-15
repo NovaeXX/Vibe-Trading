@@ -32,6 +32,7 @@ class ObservationValue(ContractModel):
     name: str = Field(min_length=1)
     value: float | None
     change_pct: float | None
+    market: MarketCode | None = None
     unit: str | None = None
     stamp: DataStamp
 

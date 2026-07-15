@@ -18,6 +18,7 @@ from novae_api.models.global_observation import (
 from novae_api.models.instruments import InstrumentId, MarketCode
 from novae_api.providers.base import ProviderResult
 from novae_api.providers.global_market.base import instrument_key
+from novae_api.providers.global_market.indices import MARKET_INDEX_FACTORS
 from novae_api.providers.global_market.macro import MACRO_FACTORS
 from novae_api.services.industry_catalog import IndustryCatalog, IndustryDefinition
 from novae_api.services.industry_index import IndustryIndexEngine
@@ -26,6 +27,7 @@ from novae_api.storage.cache import CacheStore
 
 VALUE_MAP_ADAPTER = TypeAdapter(dict[str, ObservationValue])
 DEFAULT_MACRO_FACTOR_IDS = tuple(MACRO_FACTORS)
+DEFAULT_MARKET_INDEX_FACTOR_IDS = tuple(MARKET_INDEX_FACTORS)
 DEFAULT_QUOTE_TTLS = {
     MarketCode.A: 30,
     MarketCode.US: 30,
@@ -74,22 +76,32 @@ class GlobalObservationService:
         catalog: IndustryCatalog,
         macro_provider,
         quote_providers: Mapping[MarketCode, object],
+        market_index_provider=None,
         persistent_cache: CacheStore | None = None,
         index_engine: IndustryIndexEngine | None = None,
         now: Callable[[], datetime] | None = None,
         macro_factor_ids: Sequence[str] = DEFAULT_MACRO_FACTOR_IDS,
+        market_index_factor_ids: Sequence[str] = DEFAULT_MARKET_INDEX_FACTOR_IDS,
         macro_ttl_seconds: int = 300,
+        market_index_ttl_seconds: int = 30,
         quote_ttl_seconds: Mapping[MarketCode, int] | None = None,
         refresh_cooldown_seconds: int = 5,
     ) -> None:
         self._catalog = catalog
         self._macro_provider = macro_provider
+        self._market_index_provider = market_index_provider
         self._quote_providers = dict(quote_providers)
         self._persistent_cache = persistent_cache
         self._index_engine = index_engine or IndustryIndexEngine()
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._macro_factor_ids = tuple(dict.fromkeys(macro_factor_ids))
+        self._market_index_factor_ids = (
+            tuple(dict.fromkeys(market_index_factor_ids))
+            if market_index_provider is not None
+            else ()
+        )
         self._macro_ttl = macro_ttl_seconds
+        self._market_index_ttl = market_index_ttl_seconds
         self._quote_ttls = {**DEFAULT_QUOTE_TTLS, **(quote_ttl_seconds or {})}
         self._refresh_cooldown = refresh_cooldown_seconds
         self._cache: dict[str, _CacheEntry] = {}
@@ -166,6 +178,23 @@ class GlobalObservationService:
         )
         warnings.extend(section_warnings)
 
+        market_index_values: dict[str, ObservationValue] = {}
+        if self._market_index_factor_ids:
+            market_index_values, section_warnings = self._load_section(
+                key="market-indices",
+                scope="market-indices",
+                expected_ids=self._market_index_factor_ids,
+                ttl_seconds=self._market_index_ttl,
+                loader=lambda: self._market_index_provider.snapshot(
+                    self._market_index_factor_ids,
+                ),
+                missing_factory=self._missing_market_index,
+                now=now,
+                force_refresh=force_refresh,
+                require_change=True,
+            )
+            warnings.extend(section_warnings)
+
         instruments = self._catalog_instruments()
         quote_values: dict[str, ObservationValue] = {}
         for market in MarketCode:
@@ -235,6 +264,10 @@ class GlobalObservationService:
                 macro_values[factor_id]
                 for factor_id in self._macro_factor_ids
                 if factor_id in macro_values
+            ] + [
+                market_index_values[factor_id]
+                for factor_id in self._market_index_factor_ids
+                if factor_id in market_index_values
             ],
             global_industries=global_summaries,
             ai_categories=ai_categories,
@@ -487,6 +520,24 @@ class GlobalObservationService:
                 as_of=None,
                 availability=DataAvailability.UNAVAILABLE,
                 message="宏观数据源未返回该指标",
+            ),
+        )
+
+    @staticmethod
+    def _missing_market_index(factor_id: str) -> ObservationValue:
+        factor = MARKET_INDEX_FACTORS.get(factor_id)
+        return ObservationValue(
+            id=factor_id,
+            name=factor.name if factor is not None else factor_id,
+            value=None,
+            change_pct=None,
+            market=factor.market if factor is not None else None,
+            unit=factor.unit if factor is not None else None,
+            stamp=DataStamp(
+                source="global_market_indices",
+                as_of=None,
+                availability=DataAvailability.UNAVAILABLE,
+                message="市场指数数据源未返回该指标",
             ),
         )
 

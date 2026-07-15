@@ -47,6 +47,14 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
             message="数据源暂不可用",
         ),
     )
+    market_index = ObservationValue(
+        id="shanghai",
+        name="上证指数",
+        value=3510.2,
+        change_pct=0.8,
+        market=MarketCode.A,
+        stamp=stamp,
+    )
     cpo = IndustryIndexSummary(
         id="cpo",
         name="CPO",
@@ -70,7 +78,7 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
     )
     snapshot = GlobalObservationSnapshot(
         generated_at=datetime(2026, 7, 15, 2, 31, tzinfo=timezone.utc),
-        macro_factors=[missing],
+        macro_factors=[missing, market_index],
         global_industries=[],
         ai_categories=[
             AiIndustryCategory(id="high-speed-interconnect", name="高速互联", industries=[cpo]),
@@ -79,6 +87,7 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
     )
 
     assert snapshot.macro_factors[0].value is None
+    assert snapshot.model_dump(mode="json")["macro_factors"][1]["market"] == "A"
     assert snapshot.ai_categories[0].industries[0].markets == [MarketCode.US, MarketCode.A]
     assert snapshot.model_dump(mode="json")["ai_categories"][0]["industries"][0]["market_summaries"][0]["market"] == "A"
 

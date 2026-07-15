@@ -138,6 +138,33 @@ class FakeQuoteProvider:
         return values
 
 
+class FakeMarketIndexProvider:
+    name = "index-test"
+
+    def __init__(self, clock: MutableClock) -> None:
+        self.clock = clock
+        self.calls = 0
+
+    def snapshot(self, factor_ids):
+        self.calls += 1
+        return {
+            factor_id: ObservationValue(
+                id=factor_id,
+                name="上证指数",
+                value=3510.2,
+                change_pct=0.8,
+                market=MarketCode.A,
+                stamp=DataStamp(
+                    source=self.name,
+                    as_of=self.clock(),
+                    availability=DataAvailability.LIVE,
+                    delay_minutes=0,
+                ),
+            )
+            for factor_id in factor_ids
+        }
+
+
 def catalog() -> IndustryCatalog:
     constituents = tuple(
         CatalogConstituent(
@@ -207,6 +234,35 @@ def test_snapshot_aggregates_macro_global_and_ai_sections_and_uses_cache() -> No
     assert macro.calls == 1
     assert us.calls == 1
     assert a_stock.calls == 1
+
+
+def test_snapshot_appends_market_indices_without_changing_macro_cache() -> None:
+    clock = MutableClock(datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc))
+    macro = FakeMacroProvider(clock)
+    indices = FakeMarketIndexProvider(clock)
+    service = GlobalObservationService(
+        catalog=catalog(),
+        macro_provider=macro,
+        market_index_provider=indices,
+        market_index_factor_ids=("shanghai",),
+        quote_providers={
+            MarketCode.US: FakeQuoteProvider(MarketCode.US, clock),
+            MarketCode.A: FakeQuoteProvider(MarketCode.A, clock),
+        },
+        now=clock,
+        macro_ttl_seconds=300,
+        market_index_ttl_seconds=30,
+    )
+
+    first = service.get_snapshot()
+    clock.advance(31)
+    second = service.get_snapshot()
+
+    assert first.macro_factors[-1].id == "shanghai"
+    assert first.macro_factors[-1].market is MarketCode.A
+    assert second.macro_factors[-1].value == 3510.2
+    assert macro.calls == 1
+    assert indices.calls == 2
 
 
 def test_manual_refresh_is_rate_limited_by_short_cooldown() -> None:

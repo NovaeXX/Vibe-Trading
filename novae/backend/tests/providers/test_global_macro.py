@@ -6,10 +6,14 @@ import pytest
 from pydantic import SecretStr
 
 from novae_api.models.global_observation import DataAvailability
-from novae_api.providers.global_market.macro import FredMacroProvider
+from novae_api.providers.global_market.macro import MACRO_FACTORS, FredMacroProvider
 
 
 NOW = datetime(2026, 7, 15, 2, 30, tzinfo=timezone.utc)
+
+
+def test_macro_catalog_excludes_natural_gas() -> None:
+    assert "natural-gas" not in MACRO_FACTORS
 
 
 def test_fred_normalizes_latest_values_and_change_percent() -> None:

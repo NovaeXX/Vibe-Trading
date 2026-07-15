@@ -54,7 +54,6 @@ MACRO_FACTORS = {
     "broad-dollar": MacroFactor("broad-dollar", "广义美元指数", "DTWEXBGS", "点"),
     "treasury-2y": MacroFactor("treasury-2y", "美国 2 年期国债收益率", "DGS2", "%"),
     "treasury-10y": MacroFactor("treasury-10y", "美国 10 年期国债收益率", "DGS10", "%"),
-    "natural-gas": MacroFactor("natural-gas", "美国天然气现货", "DHHNGSP", "美元/百万英热"),
 }
 
 

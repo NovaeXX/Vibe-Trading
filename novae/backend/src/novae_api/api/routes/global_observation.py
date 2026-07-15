@@ -16,6 +16,7 @@ from novae_api.providers.global_market.equities import (
     AStockGlobalQuoteProvider,
     TencentGlobalQuoteProvider,
 )
+from novae_api.providers.global_market.indices import MarketIndexProvider
 from novae_api.providers.global_market.macro import FredMacroProvider
 from novae_api.services.global_observation import GlobalObservationService
 from novae_api.services.industry_catalog import load_industry_catalog
@@ -44,6 +45,7 @@ def create_global_observation_service() -> GlobalObservationService:
             api_key=settings.fred_api_key,
             timeout=timeout,
         ),
+        market_index_provider=MarketIndexProvider(timeout=timeout),
         quote_providers={
             MarketCode.A: AStockGlobalQuoteProvider(router=a_stock_router),
             MarketCode.US: global_quote_provider,
