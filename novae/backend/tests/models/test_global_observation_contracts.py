@@ -1,0 +1,82 @@
+from datetime import datetime, timezone
+
+import pytest
+from pydantic import ValidationError
+
+from novae_api.models.global_observation import (
+    AiIndustryCategory,
+    DataAvailability,
+    DataStamp,
+    DataWarning,
+    GlobalObservationSnapshot,
+    IndustryIndexSummary,
+    ObservationValue,
+)
+from novae_api.models.instruments import MarketCode
+
+
+def live_stamp() -> DataStamp:
+    return DataStamp(
+        source="official-index",
+        as_of=datetime(2026, 7, 15, 2, 30, tzinfo=timezone.utc),
+        availability=DataAvailability.LIVE,
+    )
+
+
+def test_data_stamp_requires_timezone_when_timestamp_is_present() -> None:
+    with pytest.raises(ValidationError, match="timezone"):
+        DataStamp(
+            source="official-index",
+            as_of=datetime(2026, 7, 15, 2, 30),
+            availability=DataAvailability.LIVE,
+        )
+
+
+def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
+    stamp = live_stamp()
+    missing = ObservationValue(
+        id="vix",
+        name="恐慌指数",
+        value=None,
+        change_pct=None,
+        stamp=DataStamp(
+            source="cboe",
+            as_of=None,
+            availability=DataAvailability.UNAVAILABLE,
+            message="数据源暂不可用",
+        ),
+    )
+    cpo = IndustryIndexSummary(
+        id="cpo",
+        name="CPO",
+        value=1088.2,
+        change_pct=3.1,
+        stamp=stamp,
+        category="高速互联",
+        method="novae_basket",
+        markets=[MarketCode.US, MarketCode.A],
+    )
+    snapshot = GlobalObservationSnapshot(
+        generated_at=datetime(2026, 7, 15, 2, 31, tzinfo=timezone.utc),
+        macro_factors=[missing],
+        global_industries=[],
+        ai_categories=[
+            AiIndustryCategory(id="high-speed-interconnect", name="高速互联", industries=[cpo]),
+        ],
+        warnings=[DataWarning(scope="macro", code="source_unavailable", message="VIX 暂不可用")],
+    )
+
+    assert snapshot.macro_factors[0].value is None
+    assert snapshot.ai_categories[0].industries[0].markets == [MarketCode.US, MarketCode.A]
+
+    with pytest.raises(ValidationError, match="duplicate market"):
+        IndustryIndexSummary(
+            id="cpo",
+            name="CPO",
+            value=1088.2,
+            change_pct=3.1,
+            stamp=stamp,
+            category="高速互联",
+            method="novae_basket",
+            markets=[MarketCode.US, MarketCode.US],
+        )

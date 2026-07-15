@@ -1,0 +1,587 @@
+{
+  "version": "1.0.0",
+  "industries": [
+    {
+      "id": "ai-compute",
+      "name": "AI 算力",
+      "constituents": [
+        {"market": "US", "symbol": "NVDA", "name": "英伟达", "role": "core"},
+        {"market": "US", "symbol": "AMD", "name": "超威半导体", "role": "core"},
+        {"market": "US", "symbol": "AVGO", "name": "博通", "role": "secondary"},
+        {"market": "A", "symbol": "688256", "name": "寒武纪", "role": "core"},
+        {"market": "A", "symbol": "300474", "name": "景嘉微", "role": "secondary"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "secondary"},
+        {"market": "JP", "symbol": "6857", "name": "爱德万测试", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "gpu",
+      "name": "GPU",
+      "constituents": [
+        {"market": "US", "symbol": "NVDA", "name": "英伟达", "role": "core"},
+        {"market": "US", "symbol": "AMD", "name": "超威半导体", "role": "core"},
+        {"market": "US", "symbol": "INTC", "name": "英特尔", "role": "secondary"},
+        {"market": "A", "symbol": "688256", "name": "寒武纪", "role": "core"},
+        {"market": "A", "symbol": "300474", "name": "景嘉微", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "cpu",
+      "name": "CPU",
+      "constituents": [
+        {"market": "US", "symbol": "AMD", "name": "超威半导体", "role": "core"},
+        {"market": "US", "symbol": "INTC", "name": "英特尔", "role": "core"},
+        {"market": "US", "symbol": "QCOM", "name": "高通", "role": "secondary"},
+        {"market": "A", "symbol": "688047", "name": "龙芯中科", "role": "core"},
+        {"market": "A", "symbol": "603019", "name": "中科曙光", "role": "secondary"},
+        {"market": "JP", "symbol": "6723", "name": "瑞萨电子", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "dram",
+      "name": "DRAM",
+      "constituents": [
+        {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "secondary"},
+        {"market": "A", "symbol": "300223", "name": "北京君正", "role": "secondary"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
+        {"market": "KR", "symbol": "000660", "name": "SK 海力士", "role": "core"}
+      ]
+    },
+    {
+      "id": "nand",
+      "name": "NAND",
+      "constituents": [
+        {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "WDC", "name": "西部数据", "role": "core"},
+        {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "secondary"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
+        {"market": "KR", "symbol": "000660", "name": "SK 海力士", "role": "core"},
+        {"market": "JP", "symbol": "285A", "name": "铠侠控股", "role": "core"}
+      ]
+    },
+    {
+      "id": "hbm",
+      "name": "HBM",
+      "constituents": [
+        {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "AMAT", "name": "应用材料", "role": "secondary"},
+        {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "secondary"},
+        {"market": "A", "symbol": "603986", "name": "兆易创新", "role": "secondary"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
+        {"market": "KR", "symbol": "000660", "name": "SK 海力士", "role": "core"},
+        {"market": "KR", "symbol": "042700", "name": "韩美半导体", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "ssd",
+      "name": "SSD",
+      "constituents": [
+        {"market": "US", "symbol": "WDC", "name": "西部数据", "role": "core"},
+        {"market": "US", "symbol": "STX", "name": "希捷科技", "role": "core"},
+        {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "core"},
+        {"market": "A", "symbol": "300042", "name": "朗科科技", "role": "secondary"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "secondary"},
+        {"market": "JP", "symbol": "285A", "name": "铠侠控股", "role": "core"}
+      ]
+    },
+    {
+      "id": "storage",
+      "name": "存储",
+      "constituents": [
+        {"market": "US", "symbol": "MU", "name": "美光科技", "role": "core"},
+        {"market": "US", "symbol": "WDC", "name": "西部数据", "role": "core"},
+        {"market": "A", "symbol": "688525", "name": "佰维存储", "role": "core"},
+        {"market": "A", "symbol": "603986", "name": "兆易创新", "role": "secondary"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
+        {"market": "KR", "symbol": "000660", "name": "SK 海力士", "role": "core"},
+        {"market": "JP", "symbol": "285A", "name": "铠侠控股", "role": "core"}
+      ]
+    },
+    {
+      "id": "cpo",
+      "name": "CPO / 共封装光学",
+      "constituents": [
+        {"market": "US", "symbol": "COHR", "name": "相干", "role": "core"},
+        {"market": "US", "symbol": "LITE", "name": "鲁门特姆", "role": "core"},
+        {"market": "US", "symbol": "MRVL", "name": "迈威尔科技", "role": "core"},
+        {"market": "A", "symbol": "300308", "name": "中际旭创", "role": "core"},
+        {"market": "A", "symbol": "300502", "name": "新易盛", "role": "core"},
+        {"market": "A", "symbol": "300394", "name": "天孚通信", "role": "core"},
+        {"market": "A", "symbol": "688498", "name": "源杰科技", "role": "secondary"},
+        {"market": "A", "symbol": "002281", "name": "光迅科技", "role": "secondary"},
+        {"market": "A", "symbol": "603083", "name": "剑桥科技", "role": "secondary"},
+        {"market": "A", "symbol": "000988", "name": "华工科技", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "optical-module",
+      "name": "光模块",
+      "constituents": [
+        {"market": "US", "symbol": "COHR", "name": "相干", "role": "core"},
+        {"market": "US", "symbol": "LITE", "name": "鲁门特姆", "role": "core"},
+        {"market": "A", "symbol": "300308", "name": "中际旭创", "role": "core"},
+        {"market": "A", "symbol": "300502", "name": "新易盛", "role": "core"},
+        {"market": "A", "symbol": "300394", "name": "天孚通信", "role": "secondary"},
+        {"market": "A", "symbol": "002281", "name": "光迅科技", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "fiber",
+      "name": "光纤光缆",
+      "constituents": [
+        {"market": "US", "symbol": "GLW", "name": "康宁", "role": "core"},
+        {"market": "A", "symbol": "600487", "name": "亨通光电", "role": "core"},
+        {"market": "A", "symbol": "600522", "name": "中天科技", "role": "core"},
+        {"market": "A", "symbol": "601869", "name": "长飞光纤", "role": "core"},
+        {"market": "JP", "symbol": "5803", "name": "藤仓", "role": "core"},
+        {"market": "JP", "symbol": "5802", "name": "住友电工", "role": "core"}
+      ]
+    },
+    {
+      "id": "high-speed-switching",
+      "name": "高速交换",
+      "constituents": [
+        {"market": "US", "symbol": "ANET", "name": "阿里斯塔网络", "role": "core"},
+        {"market": "US", "symbol": "CSCO", "name": "思科", "role": "core"},
+        {"market": "US", "symbol": "AVGO", "name": "博通", "role": "secondary"},
+        {"market": "A", "symbol": "000938", "name": "紫光股份", "role": "core"},
+        {"market": "A", "symbol": "300017", "name": "网宿科技", "role": "secondary"},
+        {"market": "JP", "symbol": "6701", "name": "日本电气", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "ai-server",
+      "name": "AI 服务器",
+      "constituents": [
+        {"market": "US", "symbol": "SMCI", "name": "超微电脑", "role": "core"},
+        {"market": "US", "symbol": "DELL", "name": "戴尔科技", "role": "core"},
+        {"market": "US", "symbol": "HPE", "name": "慧与", "role": "secondary"},
+        {"market": "A", "symbol": "000977", "name": "浪潮信息", "role": "core"},
+        {"market": "A", "symbol": "603019", "name": "中科曙光", "role": "core"},
+        {"market": "A", "symbol": "601138", "name": "工业富联", "role": "core"},
+        {"market": "JP", "symbol": "6702", "name": "富士通", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "network-switch",
+      "name": "交换机",
+      "constituents": [
+        {"market": "US", "symbol": "ANET", "name": "阿里斯塔网络", "role": "core"},
+        {"market": "US", "symbol": "CSCO", "name": "思科", "role": "core"},
+        {"market": "A", "symbol": "000938", "name": "紫光股份", "role": "core"},
+        {"market": "A", "symbol": "600498", "name": "烽火通信", "role": "secondary"},
+        {"market": "JP", "symbol": "6701", "name": "日本电气", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "pcb",
+      "name": "PCB",
+      "constituents": [
+        {"market": "US", "symbol": "TTMI", "name": "迅达科技", "role": "core"},
+        {"market": "A", "symbol": "002463", "name": "沪电股份", "role": "core"},
+        {"market": "A", "symbol": "300476", "name": "胜宏科技", "role": "core"},
+        {"market": "A", "symbol": "688183", "name": "生益电子", "role": "core"},
+        {"market": "A", "symbol": "002916", "name": "深南电路", "role": "secondary"},
+        {"market": "JP", "symbol": "4062", "name": "揖斐电", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "advanced-process",
+      "name": "先进制程",
+      "constituents": [
+        {"market": "US", "symbol": "TSM", "name": "台积电", "role": "core"},
+        {"market": "US", "symbol": "ASML", "name": "阿斯麦", "role": "core"},
+        {"market": "US", "symbol": "AMAT", "name": "应用材料", "role": "secondary"},
+        {"market": "A", "symbol": "688981", "name": "中芯国际", "role": "core"},
+        {"market": "A", "symbol": "002371", "name": "北方华创", "role": "core"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
+        {"market": "JP", "symbol": "8035", "name": "东京电子", "role": "core"}
+      ]
+    },
+    {
+      "id": "foundry",
+      "name": "晶圆代工",
+      "constituents": [
+        {"market": "US", "symbol": "TSM", "name": "台积电", "role": "core"},
+        {"market": "US", "symbol": "GFS", "name": "格芯", "role": "core"},
+        {"market": "A", "symbol": "688981", "name": "中芯国际", "role": "core"},
+        {"market": "A", "symbol": "688347", "name": "华虹公司", "role": "core"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"}
+      ]
+    },
+    {
+      "id": "packaging",
+      "name": "封装测试",
+      "constituents": [
+        {"market": "US", "symbol": "AMKR", "name": "安靠科技", "role": "core"},
+        {"market": "A", "symbol": "600584", "name": "长电科技", "role": "core"},
+        {"market": "A", "symbol": "002156", "name": "通富微电", "role": "core"},
+        {"market": "A", "symbol": "002185", "name": "华天科技", "role": "core"},
+        {"market": "KR", "symbol": "042700", "name": "韩美半导体", "role": "secondary"},
+        {"market": "JP", "symbol": "6146", "name": "迪思科", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "semiconductor",
+      "name": "半导体",
+      "constituents": [
+        {"market": "US", "symbol": "NVDA", "name": "英伟达", "role": "core"},
+        {"market": "US", "symbol": "AVGO", "name": "博通", "role": "core"},
+        {"market": "US", "symbol": "TSM", "name": "台积电", "role": "core"},
+        {"market": "A", "symbol": "688981", "name": "中芯国际", "role": "core"},
+        {"market": "A", "symbol": "002371", "name": "北方华创", "role": "core"},
+        {"market": "KR", "symbol": "005930", "name": "三星电子", "role": "core"},
+        {"market": "KR", "symbol": "000660", "name": "SK 海力士", "role": "core"},
+        {"market": "JP", "symbol": "8035", "name": "东京电子", "role": "core"},
+        {"market": "JP", "symbol": "6857", "name": "爱德万测试", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "mlcc",
+      "name": "MLCC",
+      "constituents": [
+        {"market": "US", "symbol": "VSH", "name": "威世科技", "role": "secondary"},
+        {"market": "A", "symbol": "300408", "name": "三环集团", "role": "core"},
+        {"market": "A", "symbol": "603678", "name": "火炬电子", "role": "secondary"},
+        {"market": "KR", "symbol": "009150", "name": "三星电机", "role": "core"},
+        {"market": "JP", "symbol": "6981", "name": "村田制作所", "role": "core"},
+        {"market": "JP", "symbol": "6762", "name": "TDK", "role": "core"}
+      ]
+    },
+    {
+      "id": "power-management",
+      "name": "电源管理",
+      "constituents": [
+        {"market": "US", "symbol": "TXN", "name": "德州仪器", "role": "core"},
+        {"market": "US", "symbol": "ADI", "name": "亚德诺", "role": "core"},
+        {"market": "A", "symbol": "300661", "name": "圣邦股份", "role": "core"},
+        {"market": "A", "symbol": "688536", "name": "思瑞浦", "role": "secondary"},
+        {"market": "JP", "symbol": "6723", "name": "瑞萨电子", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "cooling",
+      "name": "散热",
+      "constituents": [
+        {"market": "US", "symbol": "VRT", "name": "维谛技术", "role": "core"},
+        {"market": "A", "symbol": "002050", "name": "三花智控", "role": "core"},
+        {"market": "A", "symbol": "300990", "name": "同飞股份", "role": "core"},
+        {"market": "A", "symbol": "002837", "name": "英维克", "role": "core"},
+        {"market": "JP", "symbol": "6367", "name": "大金工业", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "data-center",
+      "name": "数据中心",
+      "constituents": [
+        {"market": "US", "symbol": "EQIX", "name": "易昆尼克斯", "role": "core"},
+        {"market": "US", "symbol": "DLR", "name": "数字房地产", "role": "core"},
+        {"market": "US", "symbol": "VRT", "name": "维谛技术", "role": "secondary"},
+        {"market": "A", "symbol": "300442", "name": "润泽科技", "role": "core"},
+        {"market": "A", "symbol": "300383", "name": "光环新网", "role": "core"},
+        {"market": "A", "symbol": "603881", "name": "数据港", "role": "core"},
+        {"market": "JP", "symbol": "9432", "name": "日本电信电话", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "power-equipment",
+      "name": "电力设备",
+      "constituents": [
+        {"market": "US", "symbol": "ETN", "name": "伊顿", "role": "core"},
+        {"market": "US", "symbol": "PWR", "name": "广达服务", "role": "secondary"},
+        {"market": "A", "symbol": "600406", "name": "国电南瑞", "role": "core"},
+        {"market": "A", "symbol": "000400", "name": "许继电气", "role": "core"},
+        {"market": "KR", "symbol": "267260", "name": "HD 现代电气", "role": "core"},
+        {"market": "JP", "symbol": "6501", "name": "日立制作所", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "power-grid",
+      "name": "电网",
+      "constituents": [
+        {"market": "US", "symbol": "ETN", "name": "伊顿", "role": "core"},
+        {"market": "US", "symbol": "PWR", "name": "广达服务", "role": "core"},
+        {"market": "A", "symbol": "600406", "name": "国电南瑞", "role": "core"},
+        {"market": "A", "symbol": "000400", "name": "许继电气", "role": "core"},
+        {"market": "A", "symbol": "601179", "name": "中国西电", "role": "secondary"},
+        {"market": "KR", "symbol": "010120", "name": "LS 电气", "role": "secondary"},
+        {"market": "JP", "symbol": "6501", "name": "日立制作所", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "liquid-cooling",
+      "name": "液冷",
+      "constituents": [
+        {"market": "US", "symbol": "VRT", "name": "维谛技术", "role": "core"},
+        {"market": "A", "symbol": "300499", "name": "高澜股份", "role": "core"},
+        {"market": "A", "symbol": "300990", "name": "同飞股份", "role": "core"},
+        {"market": "A", "symbol": "301018", "name": "申菱环境", "role": "secondary"},
+        {"market": "A", "symbol": "002837", "name": "英维克", "role": "core"}
+      ]
+    },
+    {
+      "id": "cloud-computing",
+      "name": "云计算",
+      "constituents": [
+        {"market": "US", "symbol": "MSFT", "name": "微软", "role": "core"},
+        {"market": "US", "symbol": "AMZN", "name": "亚马逊", "role": "core"},
+        {"market": "US", "symbol": "GOOGL", "name": "谷歌", "role": "core"},
+        {"market": "A", "symbol": "600588", "name": "用友网络", "role": "secondary"},
+        {"market": "A", "symbol": "000977", "name": "浪潮信息", "role": "secondary"},
+        {"market": "KR", "symbol": "035420", "name": "NAVER", "role": "secondary"},
+        {"market": "JP", "symbol": "9984", "name": "软银集团", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "compute-rental",
+      "name": "算力租赁",
+      "constituents": [
+        {"market": "US", "symbol": "CORZ", "name": "Core Scientific", "role": "core"},
+        {"market": "US", "symbol": "IREN", "name": "IREN", "role": "core"},
+        {"market": "A", "symbol": "300442", "name": "润泽科技", "role": "core"},
+        {"market": "A", "symbol": "300383", "name": "光环新网", "role": "secondary"},
+        {"market": "A", "symbol": "603881", "name": "数据港", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "ai-platform",
+      "name": "AI 平台",
+      "constituents": [
+        {"market": "US", "symbol": "MSFT", "name": "微软", "role": "core"},
+        {"market": "US", "symbol": "GOOGL", "name": "谷歌", "role": "core"},
+        {"market": "US", "symbol": "META", "name": "Meta", "role": "core"},
+        {"market": "A", "symbol": "002230", "name": "科大讯飞", "role": "core"},
+        {"market": "A", "symbol": "688111", "name": "金山办公", "role": "secondary"},
+        {"market": "KR", "symbol": "035420", "name": "NAVER", "role": "secondary"},
+        {"market": "JP", "symbol": "9984", "name": "软银集团", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "commercial-space",
+      "name": "商业航天",
+      "constituents": [
+        {"market": "US", "symbol": "RKLB", "name": "火箭实验室", "role": "core"},
+        {"market": "US", "symbol": "ASTS", "name": "AST SpaceMobile", "role": "core"},
+        {"market": "A", "symbol": "600118", "name": "中国卫星", "role": "core"},
+        {"market": "A", "symbol": "002025", "name": "航天电器", "role": "secondary"},
+        {"market": "JP", "symbol": "7011", "name": "三菱重工", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "satellite",
+      "name": "卫星",
+      "constituents": [
+        {"market": "US", "symbol": "ASTS", "name": "AST SpaceMobile", "role": "core"},
+        {"market": "US", "symbol": "IRDM", "name": "铱星通信", "role": "core"},
+        {"market": "A", "symbol": "600118", "name": "中国卫星", "role": "core"},
+        {"market": "A", "symbol": "002025", "name": "航天电器", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "robotics",
+      "name": "机器人",
+      "constituents": [
+        {"market": "US", "symbol": "ISRG", "name": "直觉外科", "role": "core"},
+        {"market": "US", "symbol": "TER", "name": "泰瑞达", "role": "secondary"},
+        {"market": "A", "symbol": "300024", "name": "机器人", "role": "core"},
+        {"market": "A", "symbol": "002747", "name": "埃斯顿", "role": "core"},
+        {"market": "A", "symbol": "688017", "name": "绿的谐波", "role": "core"},
+        {"market": "JP", "symbol": "6861", "name": "基恩士", "role": "core"},
+        {"market": "JP", "symbol": "6954", "name": "发那科", "role": "core"}
+      ]
+    },
+    {
+      "id": "autonomous-driving",
+      "name": "自动驾驶",
+      "constituents": [
+        {"market": "US", "symbol": "TSLA", "name": "特斯拉", "role": "core"},
+        {"market": "US", "symbol": "MBLY", "name": "Mobileye", "role": "core"},
+        {"market": "US", "symbol": "QCOM", "name": "高通", "role": "secondary"},
+        {"market": "A", "symbol": "002920", "name": "德赛西威", "role": "core"},
+        {"market": "A", "symbol": "002405", "name": "四维图新", "role": "secondary"},
+        {"market": "JP", "symbol": "7203", "name": "丰田汽车", "role": "core"},
+        {"market": "JP", "symbol": "7267", "name": "本田汽车", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "nuclear-power",
+      "name": "核电",
+      "constituents": [
+        {"market": "US", "symbol": "CEG", "name": "星座能源", "role": "core"},
+        {"market": "US", "symbol": "CCJ", "name": "卡梅科", "role": "core"},
+        {"market": "A", "symbol": "601985", "name": "中国核电", "role": "core"},
+        {"market": "A", "symbol": "003816", "name": "中国广核", "role": "core"},
+        {"market": "A", "symbol": "600875", "name": "东方电气", "role": "secondary"},
+        {"market": "JP", "symbol": "7011", "name": "三菱重工", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "defense",
+      "name": "军工",
+      "constituents": [
+        {"market": "US", "symbol": "LMT", "name": "洛克希德·马丁", "role": "core"},
+        {"market": "US", "symbol": "RTX", "name": "RTX", "role": "core"},
+        {"market": "US", "symbol": "NOC", "name": "诺斯罗普·格鲁曼", "role": "core"},
+        {"market": "A", "symbol": "600760", "name": "中航沈飞", "role": "core"},
+        {"market": "A", "symbol": "600893", "name": "航发动力", "role": "core"},
+        {"market": "A", "symbol": "002179", "name": "中航光电", "role": "secondary"},
+        {"market": "JP", "symbol": "7011", "name": "三菱重工", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "new-energy",
+      "name": "新能源",
+      "constituents": [
+        {"market": "US", "symbol": "TSLA", "name": "特斯拉", "role": "core"},
+        {"market": "US", "symbol": "FSLR", "name": "第一太阳能", "role": "core"},
+        {"market": "A", "symbol": "300750", "name": "宁德时代", "role": "core"},
+        {"market": "A", "symbol": "002594", "name": "比亚迪", "role": "core"},
+        {"market": "A", "symbol": "601012", "name": "隆基绿能", "role": "secondary"},
+        {"market": "KR", "symbol": "373220", "name": "LG 新能源", "role": "core"},
+        {"market": "JP", "symbol": "6752", "name": "松下控股", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "solar",
+      "name": "光伏",
+      "constituents": [
+        {"market": "US", "symbol": "FSLR", "name": "第一太阳能", "role": "core"},
+        {"market": "US", "symbol": "ENPH", "name": "Enphase Energy", "role": "core"},
+        {"market": "A", "symbol": "601012", "name": "隆基绿能", "role": "core"},
+        {"market": "A", "symbol": "300274", "name": "阳光电源", "role": "core"},
+        {"market": "A", "symbol": "688599", "name": "天合光能", "role": "core"}
+      ]
+    },
+    {
+      "id": "lithium-battery",
+      "name": "锂电池",
+      "constituents": [
+        {"market": "US", "symbol": "ALB", "name": "雅保", "role": "secondary"},
+        {"market": "US", "symbol": "TSLA", "name": "特斯拉", "role": "core"},
+        {"market": "A", "symbol": "300750", "name": "宁德时代", "role": "core"},
+        {"market": "A", "symbol": "002594", "name": "比亚迪", "role": "core"},
+        {"market": "A", "symbol": "002466", "name": "天齐锂业", "role": "secondary"},
+        {"market": "KR", "symbol": "006400", "name": "三星 SDI", "role": "core"},
+        {"market": "KR", "symbol": "373220", "name": "LG 新能源", "role": "core"},
+        {"market": "JP", "symbol": "6752", "name": "松下控股", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "oil-gas",
+      "name": "石油与天然气",
+      "constituents": [
+        {"market": "US", "symbol": "XOM", "name": "埃克森美孚", "role": "core"},
+        {"market": "US", "symbol": "CVX", "name": "雪佛龙", "role": "core"},
+        {"market": "US", "symbol": "LNG", "name": "切尼尔能源", "role": "secondary"},
+        {"market": "A", "symbol": "601857", "name": "中国石油", "role": "core"},
+        {"market": "A", "symbol": "600028", "name": "中国石化", "role": "core"},
+        {"market": "A", "symbol": "600938", "name": "中国海油", "role": "core"},
+        {"market": "JP", "symbol": "5020", "name": "ENEOS 控股", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "nonferrous",
+      "name": "铜与有色金属",
+      "constituents": [
+        {"market": "US", "symbol": "FCX", "name": "自由港麦克莫兰", "role": "core"},
+        {"market": "US", "symbol": "SCCO", "name": "南方铜业", "role": "core"},
+        {"market": "A", "symbol": "601899", "name": "紫金矿业", "role": "core"},
+        {"market": "A", "symbol": "603993", "name": "洛阳钼业", "role": "core"},
+        {"market": "A", "symbol": "600362", "name": "江西铜业", "role": "core"},
+        {"market": "KR", "symbol": "010130", "name": "高丽亚铅", "role": "secondary"},
+        {"market": "JP", "symbol": "5713", "name": "住友金属矿山", "role": "core"}
+      ]
+    },
+    {
+      "id": "gold",
+      "name": "黄金",
+      "constituents": [
+        {"market": "US", "symbol": "NEM", "name": "纽蒙特", "role": "core"},
+        {"market": "US", "symbol": "GOLD", "name": "巴里克黄金", "role": "core"},
+        {"market": "A", "symbol": "600547", "name": "山东黄金", "role": "core"},
+        {"market": "A", "symbol": "601899", "name": "紫金矿业", "role": "core"},
+        {"market": "A", "symbol": "002155", "name": "湖南黄金", "role": "secondary"},
+        {"market": "JP", "symbol": "5713", "name": "住友金属矿山", "role": "secondary"}
+      ]
+    },
+    {
+      "id": "banking",
+      "name": "银行金融",
+      "constituents": [
+        {"market": "US", "symbol": "JPM", "name": "摩根大通", "role": "core"},
+        {"market": "US", "symbol": "BAC", "name": "美国银行", "role": "core"},
+        {"market": "US", "symbol": "GS", "name": "高盛", "role": "secondary"},
+        {"market": "A", "symbol": "600036", "name": "招商银行", "role": "core"},
+        {"market": "A", "symbol": "601398", "name": "工商银行", "role": "core"},
+        {"market": "A", "symbol": "601318", "name": "中国平安", "role": "secondary"},
+        {"market": "KR", "symbol": "105560", "name": "KB 金融", "role": "core"},
+        {"market": "JP", "symbol": "8316", "name": "三井住友金融", "role": "core"},
+        {"market": "JP", "symbol": "8306", "name": "三菱日联金融", "role": "core"}
+      ]
+    },
+    {
+      "id": "biopharma",
+      "name": "生物医药",
+      "constituents": [
+        {"market": "US", "symbol": "LLY", "name": "礼来", "role": "core"},
+        {"market": "US", "symbol": "ABBV", "name": "艾伯维", "role": "core"},
+        {"market": "US", "symbol": "MRK", "name": "默沙东", "role": "core"},
+        {"market": "A", "symbol": "600276", "name": "恒瑞医药", "role": "core"},
+        {"market": "A", "symbol": "300760", "name": "迈瑞医疗", "role": "core"},
+        {"market": "A", "symbol": "688180", "name": "君实生物", "role": "secondary"},
+        {"market": "KR", "symbol": "207940", "name": "三星生物制剂", "role": "core"},
+        {"market": "JP", "symbol": "4502", "name": "武田药品", "role": "core"},
+        {"market": "JP", "symbol": "4568", "name": "第一三共", "role": "core"}
+      ]
+    },
+    {
+      "id": "consumer",
+      "name": "消费",
+      "constituents": [
+        {"market": "US", "symbol": "AMZN", "name": "亚马逊", "role": "core"},
+        {"market": "US", "symbol": "WMT", "name": "沃尔玛", "role": "core"},
+        {"market": "US", "symbol": "COST", "name": "开市客", "role": "core"},
+        {"market": "A", "symbol": "600519", "name": "贵州茅台", "role": "core"},
+        {"market": "A", "symbol": "000858", "name": "五粮液", "role": "core"},
+        {"market": "A", "symbol": "000333", "name": "美的集团", "role": "secondary"},
+        {"market": "JP", "symbol": "9983", "name": "迅销", "role": "core"},
+        {"market": "JP", "symbol": "7974", "name": "任天堂", "role": "secondary"}
+      ]
+    }
+  ],
+  "global_industry_ids": [
+    "ai-compute",
+    "cpo",
+    "semiconductor",
+    "storage",
+    "data-center",
+    "cloud-computing",
+    "commercial-space",
+    "satellite",
+    "robotics",
+    "autonomous-driving",
+    "nuclear-power",
+    "power-grid",
+    "defense",
+    "new-energy",
+    "solar",
+    "lithium-battery",
+    "oil-gas",
+    "nonferrous",
+    "gold",
+    "banking",
+    "biopharma",
+    "consumer"
+  ],
+  "ai_categories": [
+    {"id": "compute-chips", "name": "算力芯片", "industry_ids": ["ai-compute", "gpu", "cpu"]},
+    {"id": "storage-systems", "name": "存储系统", "industry_ids": ["dram", "nand", "hbm", "ssd"]},
+    {"id": "high-speed-interconnect", "name": "高速互联", "industry_ids": ["cpo", "optical-module", "fiber", "high-speed-switching"]},
+    {"id": "servers-network", "name": "服务器与网络", "industry_ids": ["ai-server", "network-switch", "pcb"]},
+    {"id": "semiconductor-manufacturing", "name": "半导体制造", "industry_ids": ["advanced-process", "foundry", "packaging"]},
+    {"id": "core-components", "name": "核心元件", "industry_ids": ["mlcc", "power-management", "cooling"]},
+    {"id": "data-center-infrastructure", "name": "数据中心基础设施", "industry_ids": ["data-center", "power-equipment", "power-grid", "liquid-cooling"]},
+    {"id": "compute-services", "name": "算力服务", "industry_ids": ["cloud-computing", "compute-rental", "ai-platform"]}
+  ]
+}
