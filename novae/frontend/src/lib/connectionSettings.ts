@@ -36,5 +36,9 @@ export function saveConnectionSettings(settings: ConnectionSettings): boolean {
 }
 
 export function clearConnectionSettings(): void {
-  window.localStorage.removeItem(CONNECTION_STORAGE_KEY);
+  try {
+    window.localStorage.removeItem(CONNECTION_STORAGE_KEY);
+  } catch {
+    // The in-memory connection can still be cleared when browser storage is blocked.
+  }
 }

@@ -258,6 +258,7 @@ export function WatchlistProvider({
   }, []);
 
   const sync = useCallback(async () => {
+    if (!mountedRef.current) return;
     if (syncingRef.current) {
       resyncRequestedRef.current = true;
       return;
@@ -280,14 +281,17 @@ export function WatchlistProvider({
             await api.remove({ market: operation.market, symbol: operation.symbol });
           }
         } catch (error) {
+          if (!mountedRef.current) return;
           retryable = !isUnauthorized(error);
           setSyncState(isUnauthorized(error) ? "local" : "pending");
           return;
         }
+        if (!mountedRef.current) return;
         commitPending(pendingRef.current.filter((item) => item !== operation));
       }
 
       const server = await api.read();
+      if (!mountedRef.current) return;
       if (readVersion === entriesVersionRef.current) {
         const merged = new Map(entriesRef.current.map((entry) => [instrumentKey(entry), entry]));
         for (const item of server.items) {
@@ -308,14 +312,17 @@ export function WatchlistProvider({
       completed = true;
       setSyncState("synced");
     } catch (error) {
+      if (!mountedRef.current) return;
       retryable = !isUnauthorized(error);
       setSyncState(isUnauthorized(error) ? "local" : "pending");
     } finally {
       if (completed) retryAttemptsRef.current = 0;
       syncingRef.current = false;
-      if (resyncRequestedRef.current) {
+      if (mountedRef.current && resyncRequestedRef.current) {
         resyncRequestedRef.current = false;
-        queueMicrotask(() => void sync());
+        queueMicrotask(() => {
+          if (mountedRef.current) void sync();
+        });
       } else if (
         retryable
         && mountedRef.current
@@ -328,6 +335,8 @@ export function WatchlistProvider({
           retryTimerRef.current = null;
           if (mountedRef.current) void sync();
         }, delay);
+      } else if (!mountedRef.current) {
+        resyncRequestedRef.current = false;
       }
     }
   }, [api, commitEntries, commitPending]);
