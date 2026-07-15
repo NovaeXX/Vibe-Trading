@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import type { RankingColumn, RankingSort } from "./RankingTable";
@@ -69,6 +69,7 @@ export function MobileRankingList<Row extends { code: string }>({
   initialScrollOffset = 0,
   onScrollOffsetChange,
 }: MobileRankingListProps<Row>) {
+  const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
   const sortableColumns = columns.filter((column) => column.sortValue);
@@ -86,7 +87,7 @@ export function MobileRankingList<Row extends { code: string }>({
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => 216,
+    estimateSize: () => 188,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -97,9 +98,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * 216,
-        end: (index + 1) * 216,
-        size: 216,
+        start: index * 188,
+        end: (index + 1) * 188,
+        size: 188,
         lane: 0,
       }));
   const visibleSignature = renderedRows
@@ -118,83 +119,103 @@ export function MobileRankingList<Row extends { code: string }>({
       onSelect(row);
     }
   };
+  const sortLabel = sortableColumns.find((column) => column.id === sort?.columnId)?.label;
 
   return (
-    <section className="mobile-ranking-list" aria-label="移动榜单">
-      <div className="mobile-ranking-controls">
-        <label>
-          <span>排序</span>
-          <select
-            aria-label="移动榜单排序"
-            value={sort?.columnId ?? ""}
-            onChange={(event) => {
-              const columnId = event.target.value;
-              onSortChange(columnId ? { columnId, direction: "desc" } : null);
-            }}
-          >
-            <option value="">默认排序</option>
-            {sortableColumns.map((column) => (
-              <option key={column.id} value={column.id}>{column.label}</option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="mobile-sort-direction"
-          type="button"
-          aria-label="切换排序方向"
-          title="切换排序方向"
-          disabled={!sort}
-          onClick={() => sort && onSortChange({
-            ...sort,
-            direction: sort.direction === "desc" ? "asc" : "desc",
-          })}
-        >
-          {sort?.direction === "asc" ? <ArrowUp aria-hidden="true" size={17} /> : <ArrowDown aria-hidden="true" size={17} />}
-        </button>
-      </div>
-      <div
-        className="mobile-ranking-viewport"
-        ref={viewportRef}
-        role="list"
-        onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
-      >
-        <div className="mobile-ranking-virtual-body" style={{ height: virtualizer.getTotalSize() }}>
-          {renderedRows.map((virtualRow) => {
-            const row = sortedRows[virtualRow.index];
-            return (
-              <div
-                className="mobile-ranking-card"
-                data-index={virtualRow.index}
-                data-selected={row.code === selectedCode}
-                data-testid="mobile-ranking-row"
-                key={row.code}
-                ref={virtualizer.measureElement}
-                role="listitem"
-                tabIndex={0}
-                aria-label={`打开 ${row.code} 详情`}
-                onClick={() => onSelect(row)}
-                onKeyDown={(event) => activateRow(event, row)}
-                style={{ transform: `translateY(${virtualRow.start}px)` }}
-              >
-                <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
-                  <div className="mobile-ranking-card-heading">
-                    {rankColumn ? <span className="mobile-rank">{rankColumn.render(row)}</span> : null}
-                    <div className="mobile-stock">{stockColumn?.render(row) ?? row.code}</div>
-                  </div>
-                  <dl className="mobile-ranking-metrics">
-                    {metricColumns.map((column) => (
-                      <div key={column.id}>
-                        <dt>{column.label}</dt>
-                        <dd>{column.render(row)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              </div>
-            );
-          })}
+    <>
+      <section className="mobile-ranking-list" aria-label="移动榜单">
+        <div className="mobile-ranking-controls">
+          <button className="mobile-sort-trigger" type="button" aria-label="打开排序" onClick={() => setSortOpen(true)}>
+            <ArrowUpDown aria-hidden="true" size={17} />
+            <span>{sortLabel ? `${sortLabel} · ${sort?.direction === "asc" ? "升序" : "降序"}` : "默认排序"}</span>
+          </button>
         </div>
-      </div>
-    </section>
+        <div
+          className="mobile-ranking-viewport"
+          ref={viewportRef}
+          role="list"
+          onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
+        >
+          <div className="mobile-ranking-virtual-body" style={{ height: virtualizer.getTotalSize() }}>
+            {renderedRows.map((virtualRow) => {
+              const row = sortedRows[virtualRow.index];
+              return (
+                <div
+                  className="mobile-ranking-card"
+                  data-index={virtualRow.index}
+                  data-selected={row.code === selectedCode}
+                  data-testid="mobile-ranking-row"
+                  key={row.code}
+                  ref={virtualizer.measureElement}
+                  role="listitem"
+                  tabIndex={0}
+                  aria-label={`打开 ${row.code} 详情`}
+                  onClick={() => onSelect(row)}
+                  onKeyDown={(event) => activateRow(event, row)}
+                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                >
+                  <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
+                    <div className="mobile-ranking-card-heading">
+                      {rankColumn ? <span className="mobile-rank">{rankColumn.render(row)}</span> : null}
+                      <div className="mobile-stock">{stockColumn?.render(row) ?? row.code}</div>
+                    </div>
+                    <dl className="mobile-ranking-metrics">
+                      {metricColumns.map((column) => (
+                        <div key={column.id}>
+                          <dt>{column.label}</dt>
+                          <dd>{column.render(row)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {sortOpen ? (
+        <div className="ranking-sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setSortOpen(false)}>
+          <section className="ranking-sheet ranking-sort-sheet" role="dialog" aria-modal="true" aria-labelledby="ranking-sort-title" onKeyDown={(event) => event.key === "Escape" && setSortOpen(false)}>
+            <header className="ranking-sheet-header">
+              <h2 id="ranking-sort-title">排序方式</h2>
+              <button type="button" aria-label="关闭排序" title="关闭" onClick={() => setSortOpen(false)}>
+                <X aria-hidden="true" size={19} />
+              </button>
+            </header>
+            <div className="ranking-sort-fields">
+              <label>
+                <span>排序指标</span>
+                <select
+                  aria-label="移动榜单排序"
+                  value={sort?.columnId ?? ""}
+                  onChange={(event) => {
+                    const columnId = event.target.value;
+                    onSortChange(columnId ? { columnId, direction: "desc" } : null);
+                  }}
+                >
+                  <option value="">默认排序</option>
+                  {sortableColumns.map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
+                </select>
+              </label>
+              <button
+                className="mobile-sort-direction"
+                type="button"
+                aria-label="切换排序方向"
+                title="切换排序方向"
+                disabled={!sort}
+                onClick={() => sort && onSortChange({ ...sort, direction: sort.direction === "desc" ? "asc" : "desc" })}
+              >
+                {sort?.direction === "asc" ? <ArrowUp aria-hidden="true" size={17} /> : <ArrowDown aria-hidden="true" size={17} />}
+              </button>
+            </div>
+            <footer className="ranking-sheet-actions">
+              <button className="ranking-sheet-primary" type="button" aria-label="完成排序" onClick={() => setSortOpen(false)}>完成</button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
+    </>
   );
 }

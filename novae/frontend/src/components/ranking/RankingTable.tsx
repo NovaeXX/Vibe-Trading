@@ -3,7 +3,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -11,6 +10,7 @@ import {
 
 import { ColumnHeader } from "./ColumnHeader";
 import { MobileRankingList, sortRankingRows } from "./MobileRankingList";
+import { useMobileBreakpoint } from "./useMobileBreakpoint";
 
 export type SortDirection = "desc" | "asc";
 
@@ -41,25 +41,6 @@ export interface RankingTableProps<Row extends { code: string }> {
   onVisibleCodes?: (codes: string[]) => void;
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
-}
-
-function useMobileBreakpoint() {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : false,
-  );
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const mediaQuery = window.matchMedia("(max-width: 767px)");
-    const onChange = () => setIsMobile(mediaQuery.matches);
-    onChange();
-    mediaQuery.addEventListener?.("change", onChange);
-    return () => mediaQuery.removeEventListener?.("change", onChange);
-  }, []);
-
-  return isMobile;
 }
 
 function DesktopRankingTable<Row extends { code: string }>({
@@ -134,7 +115,7 @@ function DesktopRankingTable<Row extends { code: string }>({
             </div>
           ))}
         </div>
-        <div className="ranking-virtual-body" style={{ height: virtualizer.getTotalSize() + 42, width: tableWidth }}>
+        <div className="ranking-virtual-body" style={{ height: virtualizer.getTotalSize(), width: tableWidth }}>
           {renderedRows.map((virtualRow) => {
             const row = sortedRows[virtualRow.index];
             return (
@@ -148,7 +129,7 @@ function DesktopRankingTable<Row extends { code: string }>({
                 aria-rowindex={virtualRow.index + 2}
                 onClick={() => onSelect(row)}
                 onKeyDown={(event) => activateRow(event, row)}
-                style={{ gridTemplateColumns, width: tableWidth, height: virtualRow.size, transform: `translateY(${virtualRow.start + 42}px)` }}
+                style={{ gridTemplateColumns, width: tableWidth, height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
               >
                 {columns.map((column) => (
                   <div

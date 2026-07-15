@@ -65,6 +65,14 @@ describe("RankingTable", () => {
     expect(renderedOrder()[0]).toContain("甲公司");
   });
 
+  it("starts the first desktop data row directly below the sticky header", () => {
+    render(<Harness />);
+
+    expect(screen.getAllByTestId("ranking-row")[0]).toHaveStyle({
+      transform: "translateY(0px)",
+    });
+  });
+
   it("uses a card list instead of a horizontal table when matchMedia enters the mobile breakpoint", () => {
     const original = window.matchMedia;
     const listeners = new Set<(event: MediaQueryListEvent) => void>();

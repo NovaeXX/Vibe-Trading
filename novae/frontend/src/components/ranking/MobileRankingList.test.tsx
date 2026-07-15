@@ -36,11 +36,16 @@ describe("MobileRankingList", () => {
     await waitFor(() => expect(onVisibleCodes).toHaveBeenCalledWith(expect.arrayContaining(["600001", "600002"])));
     expect(screen.getByTestId("mobile-ranking-row-600002").parentElement).toHaveAttribute("data-selected", "true");
 
+    expect(screen.queryByRole("dialog", { name: "排序方式" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "打开排序" }));
     await user.selectOptions(screen.getByLabelText("移动榜单排序"), "score");
     expect(screen.getAllByTestId("mobile-ranking-row")[0]).toHaveTextContent("乙公司");
 
     await user.click(screen.getByRole("button", { name: "切换排序方向" }));
     expect(screen.getAllByTestId("mobile-ranking-row")[0]).toHaveTextContent("甲公司");
+
+    await user.click(screen.getByRole("button", { name: "完成排序" }));
+    expect(screen.queryByRole("dialog", { name: "排序方式" })).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId("mobile-ranking-row-600002"));
     expect(onSelect).toHaveBeenLastCalledWith(rows[1]);
