@@ -10,6 +10,7 @@ import type {
 import { formatNumber, formatPct, movementClass } from "../../lib/format";
 import { WatchButton } from "../watchlist/WatchButton";
 import type { WatchableStock } from "../watchlist/WatchlistContext";
+import { InfoPopover } from "./InfoPopover";
 
 
 const marketLabels: Record<MarketCode, string> = {
@@ -77,6 +78,9 @@ export function IndustryDetailPanel({
   onClose: () => void;
 }) {
   if (summary === null) return null;
+  const currentSummary = detail?.summary ?? summary;
+  const showCoverage = currentSummary.method === "novae_basket"
+    && currentSummary.coverage_pct < 100;
 
   return (
     <div className="industry-detail-layer">
@@ -85,12 +89,12 @@ export function IndustryDetailPanel({
         className="industry-detail-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={`${summary.name} 成分股`}
+        aria-label={`${currentSummary.name} 成分股`}
       >
         <header className="industry-detail-header">
           <div>
-            <span>{summary.category}</span>
-            <h2>{summary.name}</h2>
+            <span>{currentSummary.category}</span>
+            <h2>{currentSummary.name}</h2>
           </div>
           <button
             className="icon-button"
@@ -103,21 +107,29 @@ export function IndustryDetailPanel({
           </button>
         </header>
 
-        <div className="industry-detail-summary">
+        <div className="industry-detail-summary" data-has-coverage={showCoverage}>
           <div>
             <span>指数</span>
-            <strong>{formatNumber(summary.value)}</strong>
+            <strong>{formatNumber(currentSummary.value)}</strong>
           </div>
           <div>
             <span>涨跌</span>
-            <strong className={movementClass(summary.change_pct)}>
-              {formatPct(summary.change_pct)}
+            <strong className={movementClass(currentSummary.change_pct)}>
+              {formatPct(currentSummary.change_pct)}
             </strong>
           </div>
-          <div>
-            <span>有效覆盖</span>
-            <strong>{summary.coverage_pct.toFixed(0)}%</strong>
-          </div>
+          {showCoverage ? (
+            <div className="industry-coverage-summary">
+              <span>有效覆盖</span>
+              <span className="industry-coverage-value">
+                <strong>覆盖 {currentSummary.coverage_pct.toFixed(0)}%</strong>
+                <InfoPopover label="查看有效覆盖率说明">
+                  <strong>有效覆盖率</strong>
+                  <p>表示当前成功取得行情的成分权重占计划总权重的比例，会随数据源可用性变化；低于 60% 时不输出指数值。</p>
+                </InfoPopover>
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {loading ? (
@@ -160,4 +172,3 @@ export function IndustryDetailPanel({
     </div>
   );
 }
-

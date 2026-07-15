@@ -102,12 +102,16 @@ function IndustryCard({
     <button
       className="industry-index-card"
       data-availability={industry.stamp.availability}
+      data-method={industry.method}
       type="button"
       aria-label={`查看 ${industry.name} 成分股`}
       onClick={() => onSelect(industry)}
     >
       <span className="industry-index-card-header">
         <strong>{industry.name}</strong>
+        <span className="industry-method-badge">
+          {industry.method === "official" ? "板块指数" : "龙头综合"}
+        </span>
       </span>
       <span className="industry-index-card-value">
         <strong>{formatNumber(industry.value)}</strong>
@@ -460,7 +464,7 @@ export function MarketOverview({
                     infoLabel="查看全球宏观因子的计算方法和来源"
                   >
                     <strong>来源</strong>
-                    <p>全球驱动因子来自 FRED；市场指数来自腾讯财经、新浪和日韩公开行情回退源。卡片仅展示决策所需数值，详细时间和来源保留在数据详情中。</p>
+                    <p>布油、VIX 和美债来自 FRED；美元指数、黄金和白银来自新浪财经；市场指数来自腾讯财经、新浪和日韩公开行情回退源。</p>
                   </SectionHeading>
                   <div className="observation-value-grid">
                     {visibleMacroFactors.map((factor) => (

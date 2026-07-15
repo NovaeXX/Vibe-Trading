@@ -4394,6 +4394,27 @@ button {
   white-space: nowrap;
 }
 
+.industry-method-badge {
+  display: inline-flex;
+  min-height: 22px;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid rgba(167, 255, 63, 0.22);
+  border-radius: 4px;
+  color: var(--accent);
+  background: rgba(167, 255, 63, 0.07);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.industry-index-card[data-method="official"] .industry-method-badge {
+  border-color: rgba(88, 189, 255, 0.28);
+  color: #77c8f7;
+  background: rgba(88, 189, 255, 0.08);
+}
+
 .observation-availability {
   display: inline-flex;
   min-height: 22px;
@@ -4638,9 +4659,13 @@ button {
 
 .industry-detail-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   flex: 0 0 auto;
   border-bottom: 1px solid var(--border);
+}
+
+.industry-detail-summary[data-has-coverage="true"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .industry-detail-summary > div {
@@ -4666,6 +4691,22 @@ button {
 .industry-detail-summary strong {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
+}
+
+.industry-coverage-value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.industry-coverage-value .observation-info > button {
+  width: 28px;
+  height: 28px;
+}
+
+.industry-coverage-value .observation-info-panel {
+  right: -10px;
 }
 
 .industry-detail-loading,
@@ -4898,6 +4939,12 @@ button {
   .observation-value-card header > strong,
   .industry-index-card-header > strong {
     font-size: 14px;
+  }
+
+  .industry-method-badge {
+    min-height: 20px;
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .observation-value-line > span,

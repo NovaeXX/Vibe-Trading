@@ -189,6 +189,7 @@ describe("MarketOverview", () => {
     expect(screen.getByText("布伦特原油")).toBeInTheDocument();
     expect(screen.getByText("全球产业数据")).toBeInTheDocument();
     expect(screen.getByText("AI算力")).toBeInTheDocument();
+    expect(screen.getByText("龙头综合")).toBeInTheDocument();
     expect(screen.queryByText("设备现货价格")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "全球市场" })).toHaveAttribute("aria-selected", "true");
   });
@@ -209,6 +210,59 @@ describe("MarketOverview", () => {
     expect(screen.getByRole("tab", { name: "A股" })).toBeInTheDocument();
     expect(screen.queryByText("覆盖 100%")).not.toBeInTheDocument();
     expect(screen.queryByText("NOVAE 指数")).not.toBeInTheDocument();
+  });
+
+  it("labels configured official indices separately from leader baskets", async () => {
+    const officialSnapshot: GlobalObservationPayload = {
+      ...snapshot,
+      global_industries: [
+        {
+          ...snapshot.global_industries[0],
+          id: "official-tech",
+          name: "美股科技板块",
+          method: "official",
+          stamp: {
+            ...snapshot.global_industries[0].stamp,
+            source: "official-index",
+          },
+        },
+      ],
+    };
+
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(officialSnapshot)}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    expect(await screen.findByText("板块指数")).toBeInTheDocument();
+    expect(screen.queryByText("龙头综合")).not.toBeInTheDocument();
+  });
+
+  it("discloses changing coverage only when a basket is below full coverage", async () => {
+    const user = userEvent.setup();
+    const partialDetail: IndustryIndexDetail = {
+      summary: {
+        ...cpoDetail.summary,
+        coverage_pct: 75,
+      },
+      constituents: [],
+    };
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(snapshot)}
+        loadIndustry={vi.fn().mockResolvedValue(partialDetail)}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "AI 产业链" }));
+    await user.click(screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }));
+
+    expect(await screen.findByText("覆盖 75%")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "查看有效覆盖率说明" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("成功取得行情的成分权重");
   });
 
   it("persists market selection and renders the independently calculated market value", async () => {
@@ -271,6 +325,7 @@ describe("MarketOverview", () => {
     await user.click(screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }));
 
     expect(await screen.findByText("中际旭创")).toBeInTheDocument();
+    expect(screen.queryByText("覆盖 100%")).not.toBeInTheDocument();
     expect(industryLoader).toHaveBeenCalledWith(
       "cpo",
       "高速互联",

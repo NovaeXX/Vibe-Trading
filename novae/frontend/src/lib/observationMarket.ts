@@ -16,6 +16,14 @@ export const observationMarketLabels: Record<ObservationMarket, string> = {
   KR: "韩股",
   JP: "日股",
 };
+const ALL_ONLY_FACTOR_IDS = new Set([
+  "brent",
+  "dollar-index",
+  "gold",
+  "silver",
+  "treasury-2y",
+  "treasury-10y",
+]);
 
 interface StorageReader {
   getItem(key: string): string | null;
@@ -82,7 +90,11 @@ export function filterObservationsForMarket(
   market: ObservationMarket,
 ): ObservationValue[] {
   if (market === "ALL") return values;
-  return values.filter((value) => value.market == null || value.market === market);
+  return values.filter((value) => {
+    if (ALL_ONLY_FACTOR_IDS.has(value.id)) return false;
+    if (value.id === "vix") return market === "US";
+    return value.market === market;
+  });
 }
 
 export function projectIndustryForMarket(

@@ -98,16 +98,25 @@ describe("observation market preference", () => {
     expect(projectIndustryForMarket(summary, "JP")).toBeNull();
   });
 
-  it("keeps global drivers while filtering market-specific observations", () => {
+  it("keeps global factors in ALL and limits VIX to ALL and US", () => {
     const values = [
       { ...summary, id: "brent", name: "布伦特原油", market: null },
+      { ...summary, id: "dollar-index", name: "美元指数", market: null },
+      { ...summary, id: "gold", name: "黄金", market: null },
+      { ...summary, id: "silver", name: "白银", market: null },
+      { ...summary, id: "treasury-10y", name: "美国10年期国债", market: null },
+      { ...summary, id: "vix", name: "恐慌指数", market: null },
       { ...summary, id: "shanghai", name: "上证指数", market: "A" },
       { ...summary, id: "sp500", name: "标普500", market: "US" },
     ] as ObservationValue[];
 
     expect(filterObservationsForMarket(values, "A").map((item) => item.id)).toEqual([
-      "brent",
       "shanghai",
     ]);
+    expect(filterObservationsForMarket(values, "US").map((item) => item.id)).toEqual([
+      "vix",
+      "sp500",
+    ]);
+    expect(filterObservationsForMarket(values, "ALL")).toEqual(values);
   });
 });
