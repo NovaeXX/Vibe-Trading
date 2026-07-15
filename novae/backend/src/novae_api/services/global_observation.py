@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from threading import Lock
+from threading import Lock, Thread
 
 from pydantic import TypeAdapter
 
@@ -57,9 +57,12 @@ def _is_usable(
     )
 
 
-def _stale_copy(value: ObservationValue) -> ObservationValue:
+def _stale_copy(
+    value: ObservationValue,
+    *,
+    suffix: str = "上游刷新失败，使用上次成功数据",
+) -> ObservationValue:
     previous_message = value.stamp.message
-    suffix = "上游刷新失败，使用上次成功数据"
     message = f"{previous_message}；{suffix}" if previous_message else suffix
     stamp = value.stamp.model_copy(
         update={
@@ -87,6 +90,7 @@ class GlobalObservationService:
         market_index_ttl_seconds: int = 30,
         quote_ttl_seconds: Mapping[MarketCode, int] | None = None,
         refresh_cooldown_seconds: int = 5,
+        background_submit: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         self._catalog = catalog
         self._macro_provider = macro_provider
@@ -110,12 +114,48 @@ class GlobalObservationService:
         self._latest_details: dict[tuple[str, str], IndustryIndexDetail] = {}
         self._last_forced_refresh_at: datetime | None = None
         self._refresh_lock = Lock()
+        self._background_lock = Lock()
+        self._background_refreshing = False
+        self._background_submit = background_submit or self._submit_daemon
+        self._latest_snapshot: GlobalObservationSnapshot | None = None
 
     def get_snapshot(self, *, force_refresh: bool = False) -> GlobalObservationSnapshot:
+        now = self._now()
+        if force_refresh:
+            with self._refresh_lock:
+                effective_force = self._allow_force_refresh(True, now)
+                if not effective_force and self._latest_snapshot is not None:
+                    return self._latest_snapshot
+                snapshot, refresh_needed = self._build_snapshot(
+                    now=now,
+                    force_refresh=effective_force,
+                    allow_expired_cache=not effective_force,
+                )
+                self._latest_snapshot = snapshot
+            if refresh_needed:
+                self._schedule_background_refresh()
+            return snapshot
+
+        snapshot = self._latest_snapshot
+        if snapshot is not None:
+            if self._snapshot_cache_expired(now):
+                self._schedule_background_refresh()
+            return snapshot
+
         with self._refresh_lock:
-            now = self._now()
-            effective_force = self._allow_force_refresh(force_refresh, now)
-            return self._build_snapshot(now=now, force_refresh=effective_force)
+            if self._latest_snapshot is not None:
+                snapshot = self._latest_snapshot
+                refresh_needed = self._snapshot_cache_expired(now)
+            else:
+                snapshot, refresh_needed = self._build_snapshot(
+                    now=now,
+                    force_refresh=False,
+                    allow_expired_cache=True,
+                )
+                self._latest_snapshot = snapshot
+        if refresh_needed:
+            self._schedule_background_refresh()
+        return snapshot
 
     def get_industry(
         self,
@@ -164,9 +204,11 @@ class GlobalObservationService:
         *,
         now: datetime,
         force_refresh: bool,
-    ) -> GlobalObservationSnapshot:
+        allow_expired_cache: bool,
+    ) -> tuple[GlobalObservationSnapshot, bool]:
         warnings: list[DataWarning] = []
-        macro_values, section_warnings = self._load_section(
+        refresh_needed = False
+        macro_values, section_warnings, section_refresh_needed = self._load_section(
             key="macro",
             scope="macro",
             expected_ids=self._macro_factor_ids,
@@ -176,12 +218,14 @@ class GlobalObservationService:
             now=now,
             force_refresh=force_refresh,
             require_change=False,
+            allow_expired_cache=allow_expired_cache,
         )
         warnings.extend(section_warnings)
+        refresh_needed = refresh_needed or section_refresh_needed
 
         market_index_values: dict[str, ObservationValue] = {}
         if self._market_index_factor_ids:
-            market_index_values, section_warnings = self._load_section(
+            market_index_values, section_warnings, section_refresh_needed = self._load_section(
                 key="market-indices",
                 scope="market-indices",
                 expected_ids=self._market_index_factor_ids,
@@ -193,8 +237,10 @@ class GlobalObservationService:
                 now=now,
                 force_refresh=force_refresh,
                 require_change=True,
+                allow_expired_cache=allow_expired_cache,
             )
             warnings.extend(section_warnings)
+            refresh_needed = refresh_needed or section_refresh_needed
 
         instruments = self._catalog_instruments()
         quote_values: dict[str, ObservationValue] = {}
@@ -208,7 +254,7 @@ class GlobalObservationService:
                 if provider is not None
                 else lambda: {}
             )
-            market_values, section_warnings = self._load_section(
+            market_values, section_warnings, section_refresh_needed = self._load_section(
                 key=f"quotes:{market.value}",
                 scope=market.value,
                 expected_ids=tuple(instrument_key(item) for item in market_instruments),
@@ -222,9 +268,11 @@ class GlobalObservationService:
                 now=now,
                 force_refresh=force_refresh,
                 require_change=True,
+                allow_expired_cache=allow_expired_cache,
             )
             quote_values.update(market_values)
             warnings.extend(section_warnings)
+            refresh_needed = refresh_needed or section_refresh_needed
 
         details: dict[tuple[str, str], IndustryIndexDetail] = {}
         global_summaries = []
@@ -273,7 +321,7 @@ class GlobalObservationService:
             global_industries=global_summaries,
             ai_categories=ai_categories,
             warnings=self._deduplicate_warnings(warnings),
-        )
+        ), refresh_needed
 
     def _load_section(
         self,
@@ -287,12 +335,37 @@ class GlobalObservationService:
         now: datetime,
         force_refresh: bool,
         require_change: bool,
-    ) -> tuple[dict[str, ObservationValue], list[DataWarning]]:
+        allow_expired_cache: bool,
+    ) -> tuple[dict[str, ObservationValue], list[DataWarning], bool]:
         cached = self._load_cached(key)
         if cached is not None and not force_refresh:
             age = (now - cached.fetched_at).total_seconds()
             if age <= ttl_seconds:
-                return cached.values, list(cached.warnings)
+                return cached.values, list(cached.warnings), False
+            if allow_expired_cache:
+                values = {
+                    item_id: (
+                        _stale_copy(
+                            cached.values[item_id],
+                            suffix="缓存已过期，正在后台刷新",
+                        )
+                        if _is_usable(
+                            cached.values.get(item_id),
+                            require_change=require_change,
+                        )
+                        else cached.values.get(item_id) or missing_factory(item_id)
+                    )
+                    for item_id in expected_ids
+                }
+                warnings = list(cached.warnings)
+                warnings.append(
+                    DataWarning(
+                        scope=scope,
+                        code="stale_cache_served",
+                        message=f"{scope} 正在后台刷新，当前展示最近缓存",
+                    ),
+                )
+                return values, warnings, True
 
         loader_failed = False
         try:
@@ -348,7 +421,51 @@ class GlobalObservationService:
             now=completed_at,
             ttl_seconds=ttl_seconds,
         )
-        return values, warnings
+        return values, warnings, False
+
+    @staticmethod
+    def _submit_daemon(task: Callable[[], None]) -> None:
+        Thread(
+            target=task,
+            name="novae-global-observation-refresh",
+            daemon=True,
+        ).start()
+
+    def _schedule_background_refresh(self) -> None:
+        with self._background_lock:
+            if self._background_refreshing:
+                return
+            self._background_refreshing = True
+        try:
+            self._background_submit(self._run_background_refresh)
+        except Exception:
+            with self._background_lock:
+                self._background_refreshing = False
+
+    def _run_background_refresh(self) -> None:
+        try:
+            with self._refresh_lock:
+                snapshot, _ = self._build_snapshot(
+                    now=self._now(),
+                    force_refresh=False,
+                    allow_expired_cache=False,
+                )
+                self._latest_snapshot = snapshot
+        finally:
+            with self._background_lock:
+                self._background_refreshing = False
+
+    def _snapshot_cache_expired(self, now: datetime) -> bool:
+        sections: list[tuple[str, int]] = [("macro", self._macro_ttl)]
+        if self._market_index_factor_ids:
+            sections.append(("market-indices", self._market_index_ttl))
+        for market in self._catalog_instruments():
+            sections.append((f"quotes:{market.value}", self._quote_ttls[market]))
+        return any(
+            (entry := self._cache.get(key)) is None
+            or (now - entry.fetched_at).total_seconds() > ttl_seconds
+            for key, ttl_seconds in sections
+        )
 
     def _load_cached(self, key: str) -> _CacheEntry | None:
         cached = self._cache.get(key)

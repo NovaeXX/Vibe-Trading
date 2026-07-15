@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from time import monotonic
 
 from novae_api.models.global_observation import (
     DataAvailability,
@@ -27,6 +28,18 @@ class MutableClock:
 
     def advance(self, seconds: int) -> None:
         self.value += timedelta(seconds=seconds)
+
+
+class QueuedBackgroundSubmitter:
+    def __init__(self) -> None:
+        self.tasks = []
+
+    def __call__(self, task) -> None:
+        self.tasks.append(task)
+
+    def run_next(self) -> None:
+        task = self.tasks.pop(0)
+        task()
 
 
 def observation(
@@ -198,6 +211,7 @@ def make_service(
     clock: MutableClock,
     *,
     persistent_cache: CacheStore | None = None,
+    background_submit=None,
 ):
     macro = FakeMacroProvider(clock)
     us = FakeQuoteProvider(MarketCode.US, clock)
@@ -211,6 +225,7 @@ def make_service(
         macro_ttl_seconds=300,
         quote_ttl_seconds={MarketCode.US: 30, MarketCode.A: 30},
         refresh_cooldown_seconds=5,
+        background_submit=background_submit,
     )
     return service, macro, us, a_stock
 
@@ -240,6 +255,7 @@ def test_snapshot_appends_market_indices_without_changing_macro_cache() -> None:
     clock = MutableClock(datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc))
     macro = FakeMacroProvider(clock)
     indices = FakeMarketIndexProvider(clock)
+    background = QueuedBackgroundSubmitter()
     service = GlobalObservationService(
         catalog=catalog(),
         macro_provider=macro,
@@ -252,6 +268,7 @@ def test_snapshot_appends_market_indices_without_changing_macro_cache() -> None:
         now=clock,
         macro_ttl_seconds=300,
         market_index_ttl_seconds=30,
+        background_submit=background,
     )
 
     first = service.get_snapshot()
@@ -262,6 +279,11 @@ def test_snapshot_appends_market_indices_without_changing_macro_cache() -> None:
     assert first.macro_factors[-1].market is MarketCode.A
     assert second.macro_factors[-1].value == 3510.2
     assert macro.calls == 1
+    assert indices.calls == 1
+    assert len(background.tasks) == 1
+
+    background.run_next()
+
     assert indices.calls == 2
 
 
@@ -306,6 +328,46 @@ def test_failed_refresh_uses_persisted_values_as_stale_instead_of_blank(tmp_path
     assert {warning.code for warning in recovered.warnings} == {"stale_cache_used"}
 
 
+def test_expired_persisted_snapshot_returns_immediately_and_refreshes_once(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    persistent_cache = CacheStore(database)
+    clock = MutableClock(datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc))
+    first_service, _, _, _ = make_service(clock, persistent_cache=persistent_cache)
+    first_service.get_snapshot()
+
+    clock.advance(301)
+    background = QueuedBackgroundSubmitter()
+    restarted, macro, us, a_stock = make_service(
+        clock,
+        persistent_cache=persistent_cache,
+        background_submit=background,
+    )
+
+    started = monotonic()
+    stale = restarted.get_snapshot()
+    elapsed = monotonic() - started
+    restarted.get_snapshot()
+
+    assert elapsed < 0.5
+    assert stale.global_industries[0].value is not None
+    assert stale.global_industries[0].stamp.availability is DataAvailability.STALE
+    assert "stale_cache_served" in {warning.code for warning in stale.warnings}
+    assert macro.calls == 0
+    assert us.calls == 0
+    assert a_stock.calls == 0
+    assert len(background.tasks) == 1
+
+    background.run_next()
+    refreshed = restarted.get_snapshot()
+
+    assert macro.calls == 1
+    assert us.calls == 1
+    assert a_stock.calls == 1
+    assert refreshed.global_industries[0].stamp.availability is DataAvailability.LIVE
+    assert "stale_cache_served" not in {warning.code for warning in refreshed.warnings}
+
+
 def test_industry_detail_is_available_after_snapshot_calculation() -> None:
     clock = MutableClock(datetime(2026, 7, 15, 2, 0, tzinfo=timezone.utc))
     service, _, _, _ = make_service(clock)
@@ -324,7 +386,7 @@ def test_quote_without_change_does_not_replace_last_complete_value() -> None:
     clock.advance(31)
     us.missing_change = True
     a_stock.missing_change = True
-    recovered = service.get_snapshot()
+    recovered = service.get_snapshot(force_refresh=True)
     detail = service.get_industry("ai-compute", category="全球产业")
 
     assert recovered.global_industries[0].value == first.global_industries[0].value
