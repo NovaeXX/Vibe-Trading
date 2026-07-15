@@ -38,6 +38,12 @@ def test_default_model_api_host_allowlist_contains_only_openai() -> None:
     assert settings.model_api_allowed_hosts == ("api.openai.com",)
 
 
+def test_default_codex_model_matches_chatgpt_account_support() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.codex_model == "gpt-5.5"
+
+
 def test_global_market_credentials_are_optional_and_redacted(monkeypatch) -> None:
     monkeypatch.setenv("NOVAE_FRED_API_KEY", "fred-private-key")
     monkeypatch.setenv("NOVAE_ALPACA_API_KEY_ID", "alpaca-private-id")

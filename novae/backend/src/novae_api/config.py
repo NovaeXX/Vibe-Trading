@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     auth_failure_window_seconds: int = 600
     member_identity_secret: SecretStr | None = None
     model_api_allowed_hosts: tuple[str, ...] = ("api.openai.com",)
-    codex_model: str = "gpt-5-codex"
+    codex_model: str = "gpt-5.5"
     analysis_timeout_seconds: float = Field(default=180.0, gt=0, le=600)
     news_base_url: str = "http://127.0.0.1:8000"
     news_page_size: int = 100
