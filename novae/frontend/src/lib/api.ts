@@ -26,10 +26,71 @@ export type GrowthStage =
   | "insufficient_data";
 
 export type MarketCode = "A" | "US" | "KR" | "JP";
+export type DataAvailability = "live" | "delayed" | "stale" | "unavailable";
 
 export interface InstrumentId {
   market: MarketCode;
   symbol: string;
+}
+
+export interface DataStamp {
+  source: string;
+  as_of: string | null;
+  availability: DataAvailability;
+  delay_minutes: number | null;
+  message: string | null;
+}
+
+export interface ObservationValue {
+  id: string;
+  name: string;
+  value: number | null;
+  change_pct: number | null;
+  unit: string | null;
+  stamp: DataStamp;
+}
+
+export interface IndustryIndexSummary extends ObservationValue {
+  category: string;
+  method: "official" | "novae_basket";
+  markets: MarketCode[];
+  coverage_pct: number;
+  missing_markets: MarketCode[];
+}
+
+export interface IndustryConstituent {
+  instrument: InstrumentId;
+  name: string;
+  role: "core" | "secondary";
+  price: number | null;
+  change_pct: number | null;
+  weight: number | null;
+  stamp: DataStamp;
+}
+
+export interface IndustryIndexDetail {
+  summary: IndustryIndexSummary;
+  constituents: IndustryConstituent[];
+}
+
+export interface AiIndustryCategory {
+  id: string;
+  name: string;
+  industries: IndustryIndexSummary[];
+}
+
+export interface DataWarning {
+  scope: string;
+  code: string;
+  message: string;
+}
+
+export interface GlobalObservationPayload {
+  generated_at: string;
+  macro_factors: ObservationValue[];
+  global_industries: IndustryIndexSummary[];
+  ai_categories: AiIndustryCategory[];
+  warnings: DataWarning[];
 }
 
 export interface DataMeta {
@@ -414,6 +475,16 @@ export type MarketOverviewLoader = (
   request?: MarketOverviewRequest,
 ) => Promise<MarketOverviewPayload>;
 
+export type GlobalObservationLoader = (
+  request?: MarketOverviewRequest,
+) => Promise<GlobalObservationPayload>;
+
+export type GlobalIndustryLoader = (
+  industryId: string,
+  category: string,
+  request?: MarketOverviewRequest,
+) => Promise<IndustryIndexDetail>;
+
 export interface ApiRequest {
   signal?: AbortSignal;
 }
@@ -501,6 +572,31 @@ export async function getMarketOverview(
     throw new Error(`市场数据请求失败（${response.status}）`);
   }
   return (await response.json()) as MarketOverviewPayload;
+}
+
+export async function getGlobalObservation(
+  request: MarketOverviewRequest = {},
+): Promise<GlobalObservationPayload> {
+  const query = request.force ? "?refresh=true" : "";
+  return readJson(
+    `/api/novae/v1/global-observation${query}`,
+    "全球市场数据请求失败",
+    request,
+  );
+}
+
+export async function getGlobalIndustry(
+  industryId: string,
+  category: string,
+  request: MarketOverviewRequest = {},
+): Promise<IndustryIndexDetail> {
+  const params = new URLSearchParams({ category });
+  if (request.force) params.set("refresh", "true");
+  return readJson(
+    `/api/novae/v1/global-observation/industries/${encodeURIComponent(industryId)}?${params.toString()}`,
+    "产业成分数据请求失败",
+    request,
+  );
 }
 
 export function getRadarRanking(request: ApiRequest = {}): Promise<RadarReadResponse> {

@@ -52,7 +52,7 @@ interface WatchlistRow {
   risk_gate: RiskGate | null;
   sector: string | null;
   fund_flow: number | null;
-  source: "radar" | "potential" | null;
+  source: "radar" | "potential" | "industry" | null;
   quote: MarketQuote;
   detail: StockDetailRow | null;
 }
@@ -84,10 +84,10 @@ function matchesFilters(row: WatchlistRow, filters: RankingFilters) {
 
 function chooseDetail(
   code: string,
-  preferred: "radar" | "potential" | undefined,
+  preferred: "radar" | "potential" | "industry" | undefined,
   radar: Map<string, RadarRow>,
   potential: Map<string, PotentialRow>,
-): { detail: StockDetailRow | null; source: "radar" | "potential" | null } {
+): { detail: StockDetailRow | null; source: "radar" | "potential" | "industry" | null } {
   if (preferred === "potential" && potential.has(code)) return { detail: potential.get(code)!, source: "potential" };
   if (preferred === "radar" && radar.has(code)) return { detail: radar.get(code)!, source: "radar" };
   if (radar.has(code)) return { detail: radar.get(code)!, source: "radar" };
@@ -192,7 +192,7 @@ export function WatchlistPage({
     { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 248, sortValue: (row) => (row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote).pct, render: (row) => { const quote = row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
     { id: "score", label: "评分", width: 86, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
     { id: "confidence", label: "确信度", width: 90, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence?.toFixed(1) ?? "--" },
-    { id: "source", label: "来源", width: 88, render: (row) => row.source === "radar" ? "实时雷达" : row.source === "potential" ? "高倍潜力" : "本地自选" },
+    { id: "source", label: "来源", width: 88, render: (row) => row.source === "radar" ? "实时雷达" : row.source === "potential" ? "高倍潜力" : row.source === "industry" ? "产业链" : "本地自选" },
     { id: "sector", label: "板块", width: 120, sortValue: (row) => row.sector, render: (row) => row.sector ?? "待更新" },
     { id: "fund", label: "资金分", width: 88, align: "right", sortValue: (row) => row.fund_flow, render: (row) => row.fund_flow?.toFixed(1) ?? "缺失" },
     { id: "market_cap", label: "总市值", width: 104, align: "right", sortValue: (row) => row.quote.market_cap, render: (row) => formatMarketCap(row.quote.market_cap) },
@@ -212,7 +212,7 @@ export function WatchlistPage({
         {watchlist.entries.length === 0 ? (
           <section className="watchlist-empty" aria-label="自选股空状态">
             <span aria-hidden="true"><Star size={24} /></span>
-            <div><h2>还没有自选股</h2><p>从实时雷达、高倍潜力或个股详情点击星标即可加入。</p></div>
+            <div><h2>还没有自选股</h2><p>从实时雷达、高倍潜力、产业链或个股详情点击星标即可加入。</p></div>
             <button type="button" onClick={onOpenRadar}>前往实时雷达</button>
           </section>
         ) : (

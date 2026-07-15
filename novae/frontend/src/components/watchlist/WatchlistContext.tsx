@@ -28,7 +28,7 @@ const PENDING_STORAGE_KEY = "novae:watchlist-pending:v2";
 const LEGACY_PENDING_STORAGE_KEY = "novae:watchlist-pending:v1";
 const RETRY_DELAYS_MS = [500, 1_000] as const;
 
-export type WatchlistSource = "radar" | "potential";
+export type WatchlistSource = "radar" | "potential" | "industry";
 export type WatchlistSyncState = "checking" | "local" | "syncing" | "synced" | "pending";
 
 export interface WatchableStock {
@@ -37,9 +37,9 @@ export interface WatchableStock {
   market?: MarketCode;
   symbol?: string;
   name: string;
-  score: number;
-  confidence: number;
-  risk_gate: RiskGate;
+  score: number | null;
+  confidence: number | null;
+  risk_gate: RiskGate | null;
   sector: string | null;
   dimension_scores: Record<string, number | null>;
   quote: MarketQuote;
@@ -47,9 +47,9 @@ export interface WatchableStock {
 
 export interface WatchlistSnapshot {
   source: WatchlistSource;
-  score: number;
-  confidence: number;
-  riskGate: RiskGate;
+  score: number | null;
+  confidence: number | null;
+  riskGate: RiskGate | null;
   sector: string | null;
   fundFlow: number | null;
   price: number | null;

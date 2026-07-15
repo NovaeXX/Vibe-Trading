@@ -1,55 +1,32 @@
 # NOVAE 视觉验收记录
 
-- source visual truth path: `C:/Users/MAFANG~1/AppData/Local/Temp/codex-clipboard-d9d4f182-d6b0-4758-b4b6-9b1147c7f553.png`
-- implementation URL: `http://127.0.0.1:5173/`
-- implementation screenshot path: unavailable
-- intended viewport: 1440 x 900, desktop
-- state: A 股市场总览，真实数据已加载
+## 验收范围
 
-## Full-view Comparison Evidence
+- 页面：市场总览（全球市场、AI 产业链）
+- 参考视觉：深墨绿色金融终端、荧光绿强调色、细描边、紧凑信息密度
+- 桌面视口：1920 x 1378、1440 x 900
+- 移动视口：390 x 844
+- 浏览器：用户外部 Chrome
 
-参考图已按原始尺寸检查。实现页面未通过浏览器截图复核：Codex 内置浏览器在本项目中连续触发桌面进程重启，因此本轮禁止再次调用，以免中断工作和丢失上下文。
+## 验收结果
 
-## Focused Region Comparison Evidence
+**视觉与交互验收：通过。**
 
-未执行。缺少同一视口下的实现截图，无法对侧栏、顶部状态栏、市场面板、表格和 K 线抽屉做可靠的像素级对比。
+- 页面四周无额外留白，桌面端采用固定侧栏和独立内容滚动区。
+- 移动端无横向溢出，导航固定在底部，产业详情为全屏抽屉。
+- 全球市场与 AI 产业链为顶部双 Tab，分类标题不再展示无意义的数量说明。
+- 产业卡仅展示实际纳入的市场；产业详情可对单只股票加入或取消自选。
+- 计算方法与来源收口在信息按钮中，点击可展开；桌面端组件同时支持悬停和键盘聚焦。
+- 空值明确显示“暂不可用”，未用样例值或伪造数据填充。
 
-## Findings
+## 数据限制
 
-- [P1] 缺少浏览器渲染证据
-  - Location: 整体页面及关键交互状态。
-  - Evidence: 参考图可用，但实现截图不可用。
-  - Impact: 当前只能确认代码令牌、布局规则和自动化测试正确，不能确认最终字体渲染、密度、溢出与视觉比例完全符合参考图。
-  - Fix: 使用系统 Chrome 或 Edge 打开本地预览，提供 1440 x 900 的市场总览截图后完成对比与收尾修正。
+本地环境未配置 FRED、Alpaca、J-Quants 等跨市场密钥，因此部分宏观数据和海外股票显示“暂不可用”。A 股成分股已通过当前行情源返回实时数据。该限制不影响布局和交互验收，但生产数据完整度需在部署环境配置相应数据源后复验。
 
-## Automated Evidence
+## 自动验证
 
-- production build: passed
-- frontend tests: 5 files, 10 tests passed
-- preview HTTP status: 200，已引用本轮新 CSS 产物
-- API health: 200
-- market overview API: 200
-- primary interactions tested: 导航切换、刷新状态、榜单筛选与排序、榜单行选择（组件测试）
-- console errors checked: blocked，未打开浏览器运行时控制台
+- 前端测试：49 项通过
+- TypeScript 与生产构建：通过
+- `git diff --check`：通过，仅有 Windows 换行符提示
+- 浏览器横向溢出：桌面与移动端均未发现
 
-## Comparison History
-
-### Iteration 1
-
-- Earlier finding: 无实现截图，无法开始视觉差异判断。
-- Fixes made: 完成深色青黑壳体、荧光绿主交互色、A 股红涨绿跌、深色 K 线、固定工作区滚动和移动端视口规则；构建与测试通过。
-- Post-fix visual evidence: blocked，仍缺浏览器渲染截图。
-
-## Implementation Checklist
-
-- [x] 全局颜色、字体、边框、圆角与阴影令牌统一
-- [x] 市场总览、榜单、筛选器、状态标签和抽屉适配深色主题
-- [x] K 线图、成交量和缩放控件适配深色主题
-- [x] 桌面与移动端固定高度、滚动区域和底部导航规则调整
-- [x] 构建、组件测试和 HTTP 服务检查
-- [ ] 同视口浏览器截图对比
-- [ ] 浏览器控制台与真实交互状态复核
-
-final result: blocked
-
-blocker: Codex 内置浏览器会触发桌面进程重启，当前缺少浏览器渲染截图和控制台证据。

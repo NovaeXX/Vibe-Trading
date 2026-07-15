@@ -1,58 +1,225 @@
-import { Cat, RotateCcw, TriangleAlert } from "lucide-react";
+import {
+  Cat,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  TriangleAlert,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { IndustryDetailPanel } from "../components/observation/IndustryDetailPanel";
+import { InfoPopover } from "../components/observation/InfoPopover";
 import {
-  BoardTable,
-  type RadarBoardFilter,
-} from "../components/market/BoardTable";
-import { IndexStrip } from "../components/market/IndexStrip";
-import { MarketStatusBar } from "../components/market/MarketStatusBar";
-import { SentimentPanel } from "../components/market/SentimentPanel";
-import {
-  getMarketOverview,
-  type MarketOverviewLoader,
-  type MarketOverviewPayload,
+  getGlobalIndustry,
+  getGlobalObservation,
+  type DataAvailability,
+  type GlobalIndustryLoader,
+  type GlobalObservationLoader,
+  type GlobalObservationPayload,
+  type IndustryIndexDetail,
+  type IndustryIndexSummary,
+  type MarketCode,
+  type ObservationValue,
 } from "../lib/api";
+import { formatNumber, formatPct, movementClass } from "../lib/format";
+
+
+type ObservationTab = "global" | "ai";
 
 interface MarketOverviewProps {
-  loadOverview?: MarketOverviewLoader;
-  onOpenRadar?: (filter: RadarBoardFilter) => void;
+  loadObservation?: GlobalObservationLoader;
+  loadIndustry?: GlobalIndustryLoader;
   onOpenSettings?: () => void;
   refreshIntervalMs?: number;
 }
 
-function OverviewLoading({ showRunner }: { showRunner: boolean }) {
+const availabilityLabels: Record<DataAvailability, string> = {
+  live: "实时",
+  delayed: "延迟",
+  stale: "缓存",
+  unavailable: "暂不可用",
+};
+
+const marketLabels: Record<MarketCode, string> = {
+  A: "A股",
+  US: "美股",
+  KR: "韩股",
+  JP: "日股",
+};
+
+function generatedTime(value: string | undefined): string {
+  if (!value) return "--";
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "--";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function ObservationLoading({ showRunner }: { showRunner: boolean }) {
   return (
-    <div className="overview-loading" role="status" aria-label="正在加载市场数据">
+    <div
+      className="observation-loading"
+      role="status"
+      aria-label="正在加载全球市场数据"
+    >
       <div className="loading-lines" aria-hidden="true">
         <span />
         <span />
         <span />
       </div>
-      {showRunner && (
+      {showRunner ? (
         <div className="cat-runner" aria-hidden="true">
           <span className="cat-track" />
-          <Cat className="running-cat" size={28} strokeWidth={1.8} />
+          <Cat className="running-cat" size={30} strokeWidth={1.8} />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
 
+function AvailabilityBadge({ availability }: { availability: DataAvailability }) {
+  return (
+    <span className="observation-availability" data-availability={availability}>
+      {availabilityLabels[availability]}
+    </span>
+  );
+}
+
+function ObservationCard({ value }: { value: ObservationValue }) {
+  return (
+    <article className="observation-value-card" data-availability={value.stamp.availability}>
+      <header>
+        <strong>{value.name}</strong>
+        <AvailabilityBadge availability={value.stamp.availability} />
+      </header>
+      <div className="observation-value-line">
+        <span>{formatNumber(value.value)}</span>
+        <strong className={movementClass(value.change_pct)}>
+          {formatPct(value.change_pct)}
+        </strong>
+      </div>
+      <footer>
+        <span>{value.unit ?? "指数"}</span>
+        <span>{value.stamp.source}</span>
+      </footer>
+    </article>
+  );
+}
+
+function IndustryCard({
+  industry,
+  onSelect,
+}: {
+  industry: IndustryIndexSummary;
+  onSelect: (industry: IndustryIndexSummary) => void;
+}) {
+  return (
+    <button
+      className="industry-index-card"
+      data-availability={industry.stamp.availability}
+      type="button"
+      aria-label={`查看 ${industry.name} 成分股`}
+      onClick={() => onSelect(industry)}
+    >
+      <span className="industry-index-card-header">
+        <strong>{industry.name}</strong>
+        <AvailabilityBadge availability={industry.stamp.availability} />
+      </span>
+      <span className="industry-index-card-value">
+        <strong>{formatNumber(industry.value)}</strong>
+        <span className={movementClass(industry.change_pct)}>
+          {formatPct(industry.change_pct)}
+        </span>
+      </span>
+      <span className="industry-market-tags" aria-label="纳入市场">
+        {industry.markets.map((market) => (
+          <span key={market}>{marketLabels[market]}</span>
+        ))}
+      </span>
+      <span className="industry-index-card-foot">
+        <span>覆盖 {industry.coverage_pct.toFixed(0)}%</span>
+        <span>{industry.method === "official" ? "官方指数" : "NOVAE 指数"}</span>
+      </span>
+    </button>
+  );
+}
+
+function SectionHeading({
+  title,
+  infoLabel,
+  children,
+}: {
+  title: string;
+  infoLabel: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <header className="observation-section-heading">
+      <h2>{title}</h2>
+      <InfoPopover label={infoLabel}>{children}</InfoPopover>
+    </header>
+  );
+}
+
 export function MarketOverview({
-  loadOverview = getMarketOverview,
-  onOpenRadar,
+  loadObservation = getGlobalObservation,
+  loadIndustry = getGlobalIndustry,
   onOpenSettings,
   refreshIntervalMs = 30_000,
 }: MarketOverviewProps) {
-  const [overview, setOverview] = useState<MarketOverviewPayload | null>(null);
+  const [tab, setTab] = useState<ObservationTab>("global");
+  const [snapshot, setSnapshot] = useState<GlobalObservationPayload | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showRunner, setShowRunner] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const overviewRef = useRef<MarketOverviewPayload | null>(null);
+  const [selectedIndustry, setSelectedIndustry] = useState<IndustryIndexSummary | null>(null);
+  const [industryDetail, setIndustryDetail] = useState<IndustryIndexDetail | null>(null);
+  const [industryLoading, setIndustryLoading] = useState(false);
+  const [industryError, setIndustryError] = useState<string | null>(null);
+  const snapshotRef = useRef<GlobalObservationPayload | null>(null);
+  const selectedIndustryRef = useRef<IndustryIndexSummary | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const industryAbortRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
+
+  const loadSelectedIndustry = useCallback(
+    async (industry: IndustryIndexSummary, force: boolean) => {
+      industryAbortRef.current?.abort();
+      const controller = new AbortController();
+      industryAbortRef.current = controller;
+      setIndustryLoading(true);
+      setIndustryError(null);
+      try {
+        const detail = await loadIndustry(
+          industry.id,
+          industry.category,
+          {
+            force,
+            signal: controller.signal,
+          },
+        );
+        const selected = selectedIndustryRef.current;
+        if (
+          controller.signal.aborted
+          || selected?.id !== industry.id
+          || selected.category !== industry.category
+        ) return;
+        setIndustryDetail(detail);
+      } catch (caught) {
+        if (controller.signal.aborted) return;
+        setIndustryError(caught instanceof Error ? caught.message : "产业成分数据暂时无法获取");
+      } finally {
+        if (!controller.signal.aborted) setIndustryLoading(false);
+      }
+    },
+    [loadIndustry],
+  );
 
   const load = useCallback(
     async (force: boolean) => {
@@ -60,18 +227,20 @@ export function MarketOverview({
       const controller = new AbortController();
       abortRef.current = controller;
       const requestId = ++requestIdRef.current;
-      if (overviewRef.current === null) setInitialLoading(true);
+      if (snapshotRef.current === null) setInitialLoading(true);
       setRefreshing(true);
 
       try {
-        const next = await loadOverview({ force, signal: controller.signal });
-        if (requestId !== requestIdRef.current) return;
-        overviewRef.current = next;
-        setOverview(next);
+        const next = await loadObservation({ force, signal: controller.signal });
+        if (controller.signal.aborted || requestId !== requestIdRef.current) return;
+        snapshotRef.current = next;
+        setSnapshot(next);
         setError(null);
+        const selected = selectedIndustryRef.current;
+        if (selected) void loadSelectedIndustry(selected, force);
       } catch (caught) {
         if (controller.signal.aborted || requestId !== requestIdRef.current) return;
-        setError(caught instanceof Error ? caught.message : "市场数据暂时无法获取");
+        setError(caught instanceof Error ? caught.message : "全球市场数据暂时无法获取");
       } finally {
         if (requestId === requestIdRef.current) {
           setInitialLoading(false);
@@ -79,7 +248,7 @@ export function MarketOverview({
         }
       }
     },
-    [loadOverview],
+    [loadObservation, loadSelectedIndustry],
   );
 
   useEffect(() => {
@@ -95,6 +264,7 @@ export function MarketOverview({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibility);
       abortRef.current?.abort();
+      industryAbortRef.current?.abort();
     };
   }, [load, refreshIntervalMs]);
 
@@ -107,59 +277,129 @@ export function MarketOverview({
     return () => window.clearTimeout(timer);
   }, [initialLoading]);
 
-  const hasStaleData =
-    overview?.meta.cache_state === "stale" ||
-    overview?.meta.cache_state === "unavailable" ||
-    Object.values(overview?.sections ?? {}).some(
-      (state) => state === "stale" || state === "unavailable",
-    );
+  const selectIndustry = (industry: IndustryIndexSummary) => {
+    selectedIndustryRef.current = industry;
+    setSelectedIndustry(industry);
+    setIndustryDetail(null);
+    void loadSelectedIndustry(industry, false);
+  };
+
+  const closeIndustry = () => {
+    industryAbortRef.current?.abort();
+    selectedIndustryRef.current = null;
+    setSelectedIndustry(null);
+    setIndustryDetail(null);
+    setIndustryError(null);
+    setIndustryLoading(false);
+  };
+
+  const warningCount = snapshot?.warnings.length ?? 0;
+  const statusText = refreshing
+    ? "正在刷新"
+    : warningCount > 0
+      ? "部分数据延迟"
+      : snapshot
+        ? "数据已更新"
+        : "正在连接";
 
   return (
     <>
-      <MarketStatusBar
-        meta={overview?.meta ?? null}
-        dataMode={overview?.data_mode ?? null}
-        refreshing={refreshing}
-        onRefresh={() => void load(true)}
-        onOpenSettings={onOpenSettings}
-      />
+      <header className="topbar observation-topbar">
+        <section className="market-status" aria-label="市场状态">
+          <div className="market-identity">
+            <span className="market-badge">全球观察</span>
+            <span className={warningCount ? "connection-state is-stale" : "connection-state"}>
+              <span className="environment-dot" aria-hidden="true" />
+              {statusText}
+            </span>
+          </div>
+          <dl className="status-metadata observation-status-metadata">
+            <div>
+              <dt>刷新频率</dt>
+              <dd>30 秒</dd>
+            </div>
+            <div>
+              <dt>生成时间</dt>
+              <dd>{generatedTime(snapshot?.generated_at)}</dd>
+            </div>
+          </dl>
+        </section>
+        <div className="topbar-actions">
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="刷新全球市场数据"
+            title="刷新全球市场数据"
+            disabled={refreshing}
+            onClick={() => void load(true)}
+          >
+            <RefreshCw className={refreshing ? "is-spinning" : ""} aria-hidden="true" size={18} />
+          </button>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="打开设置"
+            title="打开设置"
+            onClick={onOpenSettings}
+          >
+            <Settings aria-hidden="true" size={18} />
+          </button>
+        </div>
+      </header>
 
-      <main className="workspace-content market-overview-page">
-        <header className="overview-heading">
+      <main className="workspace-content market-overview-page global-observation-page">
+        <header className="overview-heading observation-heading">
           <div>
-            <p>当前位置</p>
+            <p>跨市场产业信号</p>
             <h1>市场总览</h1>
           </div>
-          <div className="overview-date">
-            <span>数据日期</span>
-            <strong>{overview?.meta.trade_date ?? "--"}</strong>
-          </div>
+          <span className="observation-updated-at">
+            最近更新 {generatedTime(snapshot?.generated_at)}
+          </span>
         </header>
 
-        {hasStaleData && (
+        <div className="observation-tabs" role="tablist" aria-label="市场总览视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "global"}
+            data-active={tab === "global"}
+            onClick={() => setTab("global")}
+          >
+            全球市场
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "ai"}
+            data-active={tab === "ai"}
+            onClick={() => setTab("ai")}
+          >
+            AI 产业链
+          </button>
+        </div>
+
+        {warningCount > 0 ? (
+          <div className="data-warning" role="status">
+            <TriangleAlert aria-hidden="true" size={17} />
+            <span>部分数据使用缓存或暂不可用</span>
+            <small>{warningCount} 项数据提示</small>
+          </div>
+        ) : null}
+        {error && snapshot ? (
           <div className="data-warning" role="alert">
             <TriangleAlert aria-hidden="true" size={17} />
-            <span>部分数据可能已过期</span>
-            {overview?.meta.warnings.length ? (
-              <small>数据源异常 {overview.meta.warnings.length} 项</small>
-            ) : null}
+            <span>刷新失败，继续显示上次成功数据</span>
           </div>
-        )}
+        ) : null}
 
-        {error && overview && (
-          <div className="data-warning" role="alert">
-            <TriangleAlert aria-hidden="true" size={17} />
-            <span>刷新失败，正在显示上次数据</span>
-          </div>
-        )}
-
-        {initialLoading && !overview ? (
-          <OverviewLoading showRunner={showRunner} />
-        ) : error && !overview ? (
+        {initialLoading && !snapshot ? (
+          <ObservationLoading showRunner={showRunner} />
+        ) : error && !snapshot ? (
           <div className="overview-error" role="alert">
             <TriangleAlert aria-hidden="true" size={22} />
             <div>
-              <h2>市场数据暂时无法获取</h2>
+              <h2>全球市场数据暂时无法获取</h2>
               <p>{error}</p>
             </div>
             <button type="button" onClick={() => void load(true)}>
@@ -167,36 +407,78 @@ export function MarketOverview({
               重新加载
             </button>
           </div>
-        ) : overview ? (
-          <div className="overview-sections">
-            <IndexStrip quotes={overview.indices} state={overview.sections.indices} />
-            <SentimentPanel
-              data={overview.sentiment}
-              state={overview.sections.sentiment}
-            />
-            <div className="board-grid">
-              <BoardTable
-                title="行业轮动"
-                eyebrow="涨幅排序"
-                unavailableText="行业板块暂不可用"
-                rows={overview.industries}
-                state={overview.sections.industries}
-                onSelect={onOpenRadar}
-              />
-              <BoardTable
-                title="概念热度"
-                eyebrow="主题方向"
-                unavailableText="概念板块暂不可用"
-                rows={overview.concepts}
-                state={overview.sections.concepts}
-                onSelect={onOpenRadar}
-              />
-            </div>
-          </div>
+        ) : snapshot ? (
+          <>
+            {tab === "global" ? (
+              <div className="observation-tab-panel" role="tabpanel" aria-label="全球市场">
+                <section className="observation-section">
+                  <SectionHeading
+                    title="全球宏观因子"
+                    infoLabel="查看全球宏观因子的计算方法和来源"
+                  >
+                    <strong>来源</strong>
+                    <p>FRED 官方宏观序列。日频指标展示最近一次有效观测及相邻观测变化。</p>
+                  </SectionHeading>
+                  <div className="observation-value-grid">
+                    {snapshot.macro_factors.map((factor) => (
+                      <ObservationCard key={factor.id} value={factor} />
+                    ))}
+                  </div>
+                </section>
+
+                <section className="observation-section">
+                  <SectionHeading
+                    title="全球产业数据"
+                    infoLabel="查看全球产业数据的计算方法和来源"
+                  >
+                    <strong>市场权重</strong>
+                    <p>常规产业按美股 35%、A股 30%、韩股 20%、日股 15% 建模；存储与 HBM 提高韩股权重。仅结构性纳入的市场会显示。</p>
+                    <strong>成分权重</strong>
+                    <p>核心标的权重为跟踪标的的两倍，单一标的最高 15%。覆盖不足 60% 时不输出指数值。</p>
+                  </SectionHeading>
+                  <div className="industry-index-grid global-industry-grid">
+                    {snapshot.global_industries.map((industry) => (
+                      <IndustryCard key={industry.id} industry={industry} onSelect={selectIndustry} />
+                    ))}
+                  </div>
+                </section>
+              </div>
+            ) : (
+              <div className="observation-tab-panel ai-chain-panel" role="tabpanel" aria-label="AI 产业链">
+                <div className="ai-chain-heading">
+                  <h2>AI 产业链指数</h2>
+                  <InfoPopover label="查看 AI 产业链指数的计算方法和来源">
+                    <strong>分类方法</strong>
+                    <p>按算力芯片、存储系统、高速互联、服务器与网络、半导体制造、核心元件、数据中心基础设施、算力服务八类组织。</p>
+                  </InfoPopover>
+                </div>
+                {snapshot.ai_categories.map((category) => (
+                  <section className="ai-category-section" key={category.id}>
+                    <header>
+                      <h2>{category.name}</h2>
+                    </header>
+                    <div className="industry-index-grid">
+                      {category.industries.map((industry) => (
+                        <IndustryCard key={industry.id} industry={industry} onSelect={selectIndustry} />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </>
         ) : null}
       </main>
+
+      <IndustryDetailPanel
+        summary={selectedIndustry}
+        detail={industryDetail}
+        loading={industryLoading}
+        error={industryError}
+        onClose={closeIndustry}
+      />
     </>
   );
 }
 
-export type { RadarBoardFilter };
+export type { RadarBoardFilter } from "../components/market/BoardTable";

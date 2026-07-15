@@ -3,7 +3,7 @@ import {
   ChartNoAxesCombined,
 } from "lucide-react";
 
-import type { MarketOverviewLoader, PotentialLoader, RadarLoader } from "../lib/api";
+import type { GlobalObservationLoader, PotentialLoader, RadarLoader } from "../lib/api";
 import { WorkspaceNavigation } from "../components/navigation/WorkspaceNavigation";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 import { WatchlistProvider } from "../components/watchlist/WatchlistContext";
@@ -26,7 +26,7 @@ function loadRadarFilter(): RadarBoardFilter | null {
 }
 
 interface AppProps {
-  marketOverviewLoader?: MarketOverviewLoader;
+  marketOverviewLoader?: GlobalObservationLoader;
   radarLoader?: RadarLoader;
   potentialLoader?: PotentialLoader;
 }
@@ -59,7 +59,7 @@ export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppP
           <div className="sidebar-foot"><span className="environment-dot" aria-hidden="true" /><span>独立运行环境</span></div>
         </aside>
         <div className="workspace">
-          {activeWorkspace === "overview" ? <MarketOverview loadOverview={marketOverviewLoader} onOpenRadar={openRadar} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+          {activeWorkspace === "overview" ? <MarketOverview loadObservation={marketOverviewLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "radar" ? <RadarPage boardFilter={radarFilter} onClearBoardFilter={clearRadarFilter} loadRanking={radarLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "potential" ? <MultibaggerPage loadRanking={potentialLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "watchlist" ? <WatchlistPage loadRadar={radarLoader} loadPotential={potentialLoader} onOpenRadar={openRadarWithoutFilter} onOpenSettings={() => setSettingsOpen(true)} /> : null}
