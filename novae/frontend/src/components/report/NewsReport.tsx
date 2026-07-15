@@ -97,10 +97,6 @@ function EventCard({ event }: { event: NewsEventAnalysis }) {
           <CategoryIcon aria-hidden="true" size={15} />
           {category.label}
         </span>
-        <span className="news-impact-direction" data-direction={event.direction}>
-          <DirectionIcon aria-hidden="true" size={15} />
-          {direction.label}
-        </span>
       </header>
       <h3>{event.title}</h3>
       <div className="news-event-source">
@@ -115,9 +111,13 @@ function EventCard({ event }: { event: NewsEventAnalysis }) {
         <span>影响对象</span>
         <div>
           {event.targets.map((target) => (
-            <span key={`${target.kind}:${target.id}`} className="news-target" data-kind={target.kind}>
+            <span key={`${target.kind}:${target.id}`} className="news-target" data-kind={target.kind} data-direction={event.direction}>
+              <DirectionIcon aria-hidden="true" size={14} />
+              <strong>{direction.label}</strong>
+              <span className="news-target-separator" aria-hidden="true">·</span>
               <small>{TARGET_LABELS[target.kind]}</small>
-              {targetText(target)}
+              <span className="news-target-separator" aria-hidden="true">·</span>
+              <span>{targetText(target)}</span>
             </span>
           ))}
         </div>
@@ -137,11 +137,6 @@ function EventCard({ event }: { event: NewsEventAnalysis }) {
 }
 
 export function NewsReport({ content, compact = false }: NewsReportProps) {
-  const directionCounts = content.events.reduce<Record<ImpactDirection, number>>(
-    (counts, event) => ({ ...counts, [event.direction]: counts[event.direction] + 1 }),
-    { bullish: 0, bearish: 0, neutral: 0, unknown: 0 },
-  );
-
   return (
     <article className="news-report" data-compact={compact || undefined}>
       <header className="news-report-title">
@@ -149,19 +144,6 @@ export function NewsReport({ content, compact = false }: NewsReportProps) {
         <h1>NOVAE A股新闻日报</h1>
         <p>{formatDateTime(content.window_start)} 至 {formatDateTime(content.window_end)} · 北京时间</p>
       </header>
-
-      <section className="news-direction-overview" aria-label="新闻影响摘要">
-        {(["bullish", "bearish", "neutral", "unknown"] as const).map((value) => {
-          const config = DIRECTION_CONFIG[value];
-          const Icon = config.icon;
-          return (
-            <div key={value} data-direction={value}>
-              <span><Icon aria-hidden="true" size={16} />{config.label}</span>
-              <strong>{directionCounts[value]}</strong>
-            </div>
-          );
-        })}
-      </section>
 
       {content.status === "facts_only" ? (
         <div className="news-analysis-fallback" role="status">
