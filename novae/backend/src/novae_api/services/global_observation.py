@@ -29,8 +29,8 @@ DEFAULT_MACRO_FACTOR_IDS = tuple(MACRO_FACTORS)
 DEFAULT_QUOTE_TTLS = {
     MarketCode.A: 30,
     MarketCode.US: 30,
-    MarketCode.KR: 3_600,
-    MarketCode.JP: 21_600,
+    MarketCode.KR: 30,
+    MarketCode.JP: 30,
 }
 
 

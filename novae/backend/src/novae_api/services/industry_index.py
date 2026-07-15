@@ -50,6 +50,9 @@ def _market_targets(industry: IndustryDefinition, category: str) -> dict[MarketC
 def _allocate_with_cap(
     base_weights: Mapping[str, float],
 ) -> dict[str, float]:
+    if not base_weights:
+        return {}
+    effective_cap = max(MAX_CONSTITUENT_WEIGHT, 1.0 / len(base_weights))
     remaining = dict(base_weights)
     remaining_target = 1.0
     allocated: dict[str, float] = {}
@@ -64,14 +67,14 @@ def _allocate_with_cap(
         capped = [
             key
             for key in remaining
-            if proposals[key] > MAX_CONSTITUENT_WEIGHT + 1e-12
+            if proposals[key] > effective_cap + 1e-12
         ]
         if not capped:
             allocated.update(proposals)
             break
         for key in capped:
-            allocated[key] = MAX_CONSTITUENT_WEIGHT
-            remaining_target -= MAX_CONSTITUENT_WEIGHT
+            allocated[key] = effective_cap
+            remaining_target -= effective_cap
             remaining.pop(key)
     return allocated
 

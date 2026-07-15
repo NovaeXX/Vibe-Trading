@@ -166,3 +166,49 @@ def test_service_is_created_once_when_first_requests_arrive_together(monkeypatch
 
     assert len(instances) == 1
     assert services[0] is services[1]
+
+
+def test_service_factory_uses_one_tencent_provider_for_us_jp_and_kr(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    global_provider = object()
+    a_stock_provider = object()
+    macro_provider = object()
+    monkeypatch.setattr(
+        route_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            database_path=tmp_path / "novae.db",
+            global_market_timeout_seconds=9,
+            fred_api_key=None,
+        ),
+    )
+    monkeypatch.setattr(route_module, "EastmoneyClient", lambda: object())
+    monkeypatch.setattr(route_module, "EastmoneyQuoteProvider", lambda **_kwargs: object())
+    monkeypatch.setattr(route_module, "MootdxQuoteProvider", lambda: object())
+    monkeypatch.setattr(route_module, "TencentQuoteProvider", lambda: object())
+    monkeypatch.setattr(route_module, "AStockRouter", lambda **_kwargs: object())
+    monkeypatch.setattr(
+        route_module,
+        "AStockGlobalQuoteProvider",
+        lambda **_kwargs: a_stock_provider,
+    )
+    monkeypatch.setattr(
+        route_module,
+        "TencentGlobalQuoteProvider",
+        lambda **_kwargs: global_provider,
+    )
+    monkeypatch.setattr(
+        route_module,
+        "FredMacroProvider",
+        lambda **_kwargs: macro_provider,
+    )
+
+    service = route_module.create_global_observation_service()
+
+    assert service._quote_providers[MarketCode.A] is a_stock_provider
+    assert service._quote_providers[MarketCode.US] is global_provider
+    assert service._quote_providers[MarketCode.JP] is global_provider
+    assert service._quote_providers[MarketCode.KR] is global_provider
+    assert service._macro_provider is macro_provider

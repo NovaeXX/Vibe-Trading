@@ -13,10 +13,8 @@ from novae_api.providers.astock.mootdx import MootdxQuoteProvider
 from novae_api.providers.astock.router import AStockRouter
 from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.global_market.equities import (
-    AlpacaIexQuoteProvider,
     AStockGlobalQuoteProvider,
-    JQuantsDailyQuoteProvider,
-    UnavailableMarketQuoteProvider,
+    TencentGlobalQuoteProvider,
 )
 from novae_api.providers.global_market.macro import FredMacroProvider
 from novae_api.services.global_observation import GlobalObservationService
@@ -39,6 +37,7 @@ def create_global_observation_service() -> GlobalObservationService:
         eastmoney=EastmoneyQuoteProvider(client=eastmoney_client),
     )
     timeout = settings.global_market_timeout_seconds
+    global_quote_provider = TencentGlobalQuoteProvider(timeout=timeout)
     return GlobalObservationService(
         catalog=load_industry_catalog(),
         macro_provider=FredMacroProvider(
@@ -47,20 +46,9 @@ def create_global_observation_service() -> GlobalObservationService:
         ),
         quote_providers={
             MarketCode.A: AStockGlobalQuoteProvider(router=a_stock_router),
-            MarketCode.US: AlpacaIexQuoteProvider(
-                api_key_id=settings.alpaca_api_key_id,
-                api_secret_key=settings.alpaca_api_secret_key,
-                timeout=timeout,
-            ),
-            MarketCode.KR: UnavailableMarketQuoteProvider(
-                market=MarketCode.KR,
-                source="kr_market",
-                message="韩股尚未配置授权数据源",
-            ),
-            MarketCode.JP: JQuantsDailyQuoteProvider(
-                api_key=settings.jquants_api_key,
-                timeout=timeout,
-            ),
+            MarketCode.US: global_quote_provider,
+            MarketCode.KR: global_quote_provider,
+            MarketCode.JP: global_quote_provider,
         },
         persistent_cache=CacheStore(database),
     )

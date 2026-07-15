@@ -1,6 +1,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import csv
 import logging
 from math import isfinite
 import re
@@ -17,6 +18,7 @@ from novae_api.providers.global_market.base import delay_minutes
 
 
 FRED_OBSERVATIONS_URL = "https://api.stlouisfed.org/fred/series/observations"
+FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_SECRET_PATTERN = re.compile(r"([?&]api_key=)[^&\s\"]+")
 
 
@@ -113,11 +115,48 @@ class FredMacroProvider:
 
         if self._api_key is None or not self._api_key.get_secret_value().strip():
             return {
-                factor.id: _unavailable(factor, "未配置 FRED API Key")
+                factor.id: self._fetch_factor_csv(factor)
                 for factor in requested
             }
 
         return {factor.id: self._fetch_factor(factor) for factor in requested}
+
+    def _fetch_factor_csv(self, factor: MacroFactor) -> ObservationValue:
+        start_date = (self._now() - timedelta(days=45)).date().isoformat()
+        try:
+            response = self._client.get(
+                FRED_CSV_URL,
+                params={"id": factor.series_id, "cosd": start_date},
+                timeout=self._timeout,
+                follow_redirects=False,
+            )
+            response.raise_for_status()
+        except httpx.TimeoutException:
+            return _unavailable(factor, "FRED 免密数据请求超时")
+        except httpx.HTTPError:
+            return _unavailable(factor, "FRED 免密数据源暂不可用")
+
+        observations: list[tuple[datetime, float]] = []
+        try:
+            rows = csv.DictReader(response.text.splitlines())
+            for row in rows:
+                number = _number(row.get(factor.series_id))
+                observed_date = row.get("observation_date") or row.get("DATE")
+                try:
+                    observed_at = datetime.strptime(str(observed_date), "%Y-%m-%d").replace(
+                        tzinfo=timezone.utc,
+                    )
+                except ValueError:
+                    continue
+                if number is not None:
+                    observations.append((observed_at, number))
+        except (csv.Error, UnicodeError):
+            return _unavailable(factor, "FRED 免密响应格式异常")
+        return self._build_observation(
+            factor,
+            observations,
+            message="FRED 官方日频数据（免密 CSV）",
+        )
 
     def _fetch_factor(self, factor: MacroFactor) -> ObservationValue:
         try:
@@ -156,6 +195,19 @@ class FredMacroProvider:
                 continue
             if number is not None:
                 observations.append((observed_at, number))
+        return self._build_observation(
+            factor,
+            observations,
+            message="FRED 日频宏观数据",
+        )
+
+    def _build_observation(
+        self,
+        factor: MacroFactor,
+        observations: list[tuple[datetime, float]],
+        *,
+        message: str,
+    ) -> ObservationValue:
         observations.sort(key=lambda item: item[0], reverse=True)
         if not observations:
             return _unavailable(factor, "FRED 响应缺少有效观测值")
@@ -181,6 +233,6 @@ class FredMacroProvider:
                 as_of=as_of,
                 availability=availability,
                 delay_minutes=age,
-                message="FRED 日频宏观数据",
+                message=message,
             ),
         )

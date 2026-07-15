@@ -220,14 +220,14 @@ def test_cap_shortfall_is_redistributed_across_markets_without_diluting_return()
     assert result.summary.value == pytest.approx(1100.0)
 
 
-def test_basket_that_cannot_fill_one_hundred_percent_is_explicitly_unavailable() -> None:
+def test_small_basket_relaxes_weight_cap_and_remains_available() -> None:
     industry = make_industry((MarketCode.US,), per_market=4)
     quotes = quotes_for(industry, {MarketCode.US: 10.0})
 
     result = IndustryIndexEngine().calculate(industry, category="卫星", quotes=quotes)
 
-    assert sum(item.weight or 0 for item in result.constituents) == pytest.approx(0.60)
-    assert result.summary.stamp.availability is DataAvailability.UNAVAILABLE
-    assert result.summary.change_pct is None
-    assert result.summary.value is None
-    assert "权重无法完整分配" in (result.summary.stamp.message or "")
+    assert sum(item.weight or 0 for item in result.constituents) == pytest.approx(1.0)
+    assert max(item.weight or 0 for item in result.constituents) == pytest.approx(0.25)
+    assert result.summary.stamp.availability is DataAvailability.LIVE
+    assert result.summary.change_pct == pytest.approx(10.0)
+    assert result.summary.value == pytest.approx(1100.0)

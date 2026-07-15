@@ -13,11 +13,65 @@ from novae_api.providers.global_market.equities import (
     AStockGlobalQuoteProvider,
     AlpacaIexQuoteProvider,
     JQuantsDailyQuoteProvider,
+    TencentGlobalQuoteProvider,
     UnavailableMarketQuoteProvider,
 )
 
 
 NOW = datetime(2026, 7, 15, 2, 30, tzinfo=timezone.utc)
+
+
+def test_tencent_global_normalizes_us_jp_and_kr_quotes_without_credentials() -> None:
+    nvda = InstrumentId(market=MarketCode.US, symbol="NVDA")
+    toyota = InstrumentId(market=MarketCode.JP, symbol="7203")
+    samsung = InstrumentId(market=MarketCode.KR, symbol="005930")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/q=usNVDA,jp7203,kr005930"
+        body = (
+            'v_usNVDA="200~NVIDIA~NVDA~190.50~185.00~188.00~100~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~2026-07-14 16:00:00~0~2.97297";'
+            'v_jp7203="100~Toyota~7203~2875.50~2839.00~2840.00~100~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~2026-07-15 11:29:00~0~1.28566";'
+            'v_kr005930="100~Samsung~005930~279500~263000~265000~100~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~2026-07-15 11:29:00~0~6.27376";'
+        )
+        return httpx.Response(200, content=body.encode("gbk"))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = TencentGlobalQuoteProvider(client=client, now=lambda: NOW).quotes(
+            [nvda, toyota, samsung],
+        )
+
+    assert result[instrument_key(nvda)].value == 190.5
+    assert result[instrument_key(nvda)].change_pct == pytest.approx((190.5 / 185 - 1) * 100)
+    assert result[instrument_key(nvda)].unit == "USD"
+    assert result[instrument_key(nvda)].stamp.availability is DataAvailability.DELAYED
+    assert result[instrument_key(toyota)].value == 2875.5
+    assert result[instrument_key(toyota)].unit == "JPY"
+    assert result[instrument_key(toyota)].stamp.availability is DataAvailability.LIVE
+    assert result[instrument_key(samsung)].value == 279500
+    assert result[instrument_key(samsung)].unit == "KRW"
+    assert result[instrument_key(samsung)].stamp.availability is DataAvailability.LIVE
+
+
+def test_tencent_global_marks_only_missing_or_malformed_symbols_unavailable() -> None:
+    nvda = InstrumentId(market=MarketCode.US, symbol="NVDA")
+    amd = InstrumentId(market=MarketCode.US, symbol="AMD")
+    toyota = InstrumentId(market=MarketCode.JP, symbol="7203")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        body = (
+            'v_usNVDA="200~NVIDIA~NVDA~190.50~185.00~188.00~100~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~2026-07-14 16:00:00~0~2.97297";'
+            'v_usAMD="200~AMD~AMD~not-a-price~180.00";'
+        )
+        return httpx.Response(200, content=body.encode("gbk"))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = TencentGlobalQuoteProvider(client=client, now=lambda: NOW).quotes(
+            [nvda, amd, toyota],
+        )
+
+    assert result[instrument_key(nvda)].value == 190.5
+    assert result[instrument_key(amd)].stamp.availability is DataAvailability.UNAVAILABLE
+    assert result[instrument_key(toyota)].stamp.availability is DataAvailability.UNAVAILABLE
 
 
 def test_alpaca_iex_normalizes_snapshot_and_marks_partial_feed() -> None:
