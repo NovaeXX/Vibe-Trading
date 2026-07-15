@@ -5,23 +5,30 @@ import {
   Settings,
   TriangleAlert,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { IndustryDetailPanel } from "../components/observation/IndustryDetailPanel";
 import { InfoPopover } from "../components/observation/InfoPopover";
 import {
   getGlobalIndustry,
   getGlobalObservation,
-  type DataAvailability,
   type GlobalIndustryLoader,
   type GlobalObservationLoader,
   type GlobalObservationPayload,
   type IndustryIndexDetail,
   type IndustryIndexSummary,
-  type MarketCode,
   type ObservationValue,
 } from "../lib/api";
 import { formatNumber, formatPct, movementClass } from "../lib/format";
+import {
+  filterObservationsForMarket,
+  OBSERVATION_MARKETS,
+  observationMarketLabels,
+  projectIndustryForMarket,
+  resolveInitialObservationMarket,
+  storeObservationMarket,
+  type ObservationMarket,
+} from "../lib/observationMarket";
 
 
 type ObservationTab = "global" | "ai";
@@ -32,20 +39,6 @@ interface MarketOverviewProps {
   onOpenSettings?: () => void;
   refreshIntervalMs?: number;
 }
-
-const availabilityLabels: Record<DataAvailability, string> = {
-  live: "实时",
-  delayed: "延迟",
-  stale: "缓存",
-  unavailable: "暂不可用",
-};
-
-const marketLabels: Record<MarketCode, string> = {
-  A: "A股",
-  US: "美股",
-  KR: "韩股",
-  JP: "日股",
-};
 
 function generatedTime(value: string | undefined): string {
   if (!value) return "--";
@@ -82,20 +75,11 @@ function ObservationLoading({ showRunner }: { showRunner: boolean }) {
   );
 }
 
-function AvailabilityBadge({ availability }: { availability: DataAvailability }) {
-  return (
-    <span className="observation-availability" data-availability={availability}>
-      {availabilityLabels[availability]}
-    </span>
-  );
-}
-
 function ObservationCard({ value }: { value: ObservationValue }) {
   return (
     <article className="observation-value-card" data-availability={value.stamp.availability}>
       <header>
         <strong>{value.name}</strong>
-        <AvailabilityBadge availability={value.stamp.availability} />
       </header>
       <div className="observation-value-line">
         <span>{formatNumber(value.value)}</span>
@@ -103,10 +87,6 @@ function ObservationCard({ value }: { value: ObservationValue }) {
           {formatPct(value.change_pct)}
         </strong>
       </div>
-      <footer>
-        <span>{value.unit ?? "指数"}</span>
-        <span>{value.stamp.source}</span>
-      </footer>
     </article>
   );
 }
@@ -128,7 +108,6 @@ function IndustryCard({
     >
       <span className="industry-index-card-header">
         <strong>{industry.name}</strong>
-        <AvailabilityBadge availability={industry.stamp.availability} />
       </span>
       <span className="industry-index-card-value">
         <strong>{formatNumber(industry.value)}</strong>
@@ -136,16 +115,32 @@ function IndustryCard({
           {formatPct(industry.change_pct)}
         </span>
       </span>
-      <span className="industry-market-tags" aria-label="纳入市场">
-        {industry.markets.map((market) => (
-          <span key={market}>{marketLabels[market]}</span>
-        ))}
-      </span>
-      <span className="industry-index-card-foot">
-        <span>覆盖 {industry.coverage_pct.toFixed(0)}%</span>
-        <span>{industry.method === "official" ? "官方指数" : "NOVAE 指数"}</span>
-      </span>
     </button>
+  );
+}
+
+function MarketTabs({
+  value,
+  onChange,
+}: {
+  value: ObservationMarket;
+  onChange: (market: ObservationMarket) => void;
+}) {
+  return (
+    <div className="observation-market-tabs" role="tablist" aria-label="观察市场">
+      {OBSERVATION_MARKETS.map((market) => (
+        <button
+          key={market}
+          type="button"
+          role="tab"
+          aria-selected={value === market}
+          data-active={value === market}
+          onClick={() => onChange(market)}
+        >
+          {observationMarketLabels[market]}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -173,6 +168,11 @@ export function MarketOverview({
   refreshIntervalMs = 30_000,
 }: MarketOverviewProps) {
   const [tab, setTab] = useState<ObservationTab>("global");
+  const [market, setMarket] = useState<ObservationMarket>(() =>
+    typeof window === "undefined"
+      ? "ALL"
+      : resolveInitialObservationMarket(window.localStorage, new Date()),
+  );
   const [snapshot, setSnapshot] = useState<GlobalObservationPayload | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -293,6 +293,48 @@ export function MarketOverview({
     setIndustryLoading(false);
   };
 
+  const changeMarket = (next: ObservationMarket) => {
+    closeIndustry();
+    setMarket(next);
+    try {
+      storeObservationMarket(window.localStorage, next);
+    } catch {
+      // The selected market still applies for this session when storage is unavailable.
+    }
+  };
+
+  const visibleMacroFactors = useMemo(
+    () => filterObservationsForMarket(snapshot?.macro_factors ?? [], market),
+    [market, snapshot?.macro_factors],
+  );
+  const visibleGlobalIndustries = useMemo(
+    () => (snapshot?.global_industries ?? [])
+      .map((industry) => projectIndustryForMarket(industry, market))
+      .filter((industry): industry is IndustryIndexSummary => industry !== null),
+    [market, snapshot?.global_industries],
+  );
+  const visibleAiCategories = useMemo(
+    () => (snapshot?.ai_categories ?? [])
+      .map((category) => ({
+        ...category,
+        industries: category.industries
+          .map((industry) => projectIndustryForMarket(industry, market))
+          .filter((industry): industry is IndustryIndexSummary => industry !== null),
+      }))
+      .filter((category) => category.industries.length > 0),
+    [market, snapshot?.ai_categories],
+  );
+  const displayedIndustryDetail = useMemo(() => {
+    if (!industryDetail || market === "ALL") return industryDetail;
+    return {
+      ...industryDetail,
+      summary: selectedIndustry ?? industryDetail.summary,
+      constituents: industryDetail.constituents.filter(
+        (item) => item.instrument.market === market,
+      ),
+    };
+  }, [industryDetail, market, selectedIndustry]);
+
   const warningCount = snapshot?.warnings.length ?? 0;
   const statusText = refreshing
     ? "正在刷新"
@@ -378,6 +420,7 @@ export function MarketOverview({
             AI 产业链
           </button>
         </div>
+        <MarketTabs value={market} onChange={changeMarket} />
 
         {warningCount > 0 ? (
           <div className="data-warning" role="status">
@@ -417,10 +460,10 @@ export function MarketOverview({
                     infoLabel="查看全球宏观因子的计算方法和来源"
                   >
                     <strong>来源</strong>
-                    <p>FRED 官方宏观序列。日频指标展示最近一次有效观测及相邻观测变化。</p>
+                    <p>全球驱动因子来自 FRED；市场指数来自腾讯财经、新浪和日韩公开行情回退源。卡片仅展示决策所需数值，详细时间和来源保留在数据详情中。</p>
                   </SectionHeading>
                   <div className="observation-value-grid">
-                    {snapshot.macro_factors.map((factor) => (
+                    {visibleMacroFactors.map((factor) => (
                       <ObservationCard key={factor.id} value={factor} />
                     ))}
                   </div>
@@ -437,7 +480,7 @@ export function MarketOverview({
                     <p>核心标的权重为跟踪标的的两倍，单一标的最高 15%。覆盖不足 60% 时不输出指数值。</p>
                   </SectionHeading>
                   <div className="industry-index-grid global-industry-grid">
-                    {snapshot.global_industries.map((industry) => (
+                    {visibleGlobalIndustries.map((industry) => (
                       <IndustryCard key={industry.id} industry={industry} onSelect={selectIndustry} />
                     ))}
                   </div>
@@ -452,7 +495,7 @@ export function MarketOverview({
                     <p>按算力芯片、存储系统、高速互联、服务器与网络、半导体制造、核心元件、数据中心基础设施、算力服务八类组织。</p>
                   </InfoPopover>
                 </div>
-                {snapshot.ai_categories.map((category) => (
+                {visibleAiCategories.map((category) => (
                   <section className="ai-category-section" key={category.id}>
                     <header>
                       <h2>{category.name}</h2>
@@ -464,6 +507,15 @@ export function MarketOverview({
                     </div>
                   </section>
                 ))}
+                {visibleAiCategories.length === 0 ? (
+                  <div className="observation-empty-state" role="status">
+                    <span>{observationMarketLabels[market]}暂无可展示的产业指数</span>
+                    <button type="button" aria-label="刷新市场数据" onClick={() => void load(true)}>
+                      <RotateCcw aria-hidden="true" size={16} />
+                      刷新数据
+                    </button>
+                  </div>
+                ) : null}
               </div>
             )}
           </>
@@ -472,7 +524,7 @@ export function MarketOverview({
 
       <IndustryDetailPanel
         summary={selectedIndustry}
-        detail={industryDetail}
+        detail={displayedIndustryDetail}
         loading={industryLoading}
         error={industryError}
         onClose={closeIndustry}

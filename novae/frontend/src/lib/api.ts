@@ -49,8 +49,15 @@ export interface ObservationValue {
   name: string;
   value: number | null;
   change_pct: number | null;
+  market?: MarketCode | null;
   unit: string | null;
   stamp: DataStamp;
+}
+
+export interface IndustryMarketSummary extends ObservationValue {
+  market: MarketCode;
+  method: "official" | "novae_basket";
+  coverage_pct: number;
 }
 
 export interface IndustryIndexSummary extends ObservationValue {
@@ -59,6 +66,7 @@ export interface IndustryIndexSummary extends ObservationValue {
   markets: MarketCode[];
   coverage_pct: number;
   missing_markets: MarketCode[];
+  market_summaries?: IndustryMarketSummary[];
 }
 
 export interface IndustryConstituent {

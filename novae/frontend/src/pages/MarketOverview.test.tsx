@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WatchlistProvider } from "../components/watchlist/WatchlistContext";
 import type {
@@ -48,6 +48,25 @@ const snapshot: GlobalObservationPayload = {
       markets: ["US", "A"],
       coverage_pct: 100,
       missing_markets: [],
+      market_summaries: [
+        {
+          id: "ai-compute:A",
+          name: "AI算力",
+          value: 1040,
+          change_pct: 4,
+          unit: "点",
+          market: "A",
+          method: "novae_basket",
+          coverage_pct: 100,
+          stamp: {
+            source: "novae_basket:tencent",
+            as_of: "2026-07-15T02:00:00Z",
+            availability: "live",
+            delay_minutes: 0,
+            message: null,
+          },
+        },
+      ],
     },
   ],
   ai_categories: [
@@ -73,6 +92,25 @@ const snapshot: GlobalObservationPayload = {
           markets: ["US", "A"],
           coverage_pct: 100,
           missing_markets: [],
+          market_summaries: [
+            {
+              id: "cpo:A",
+              name: "CPO / 共封装光学",
+              value: 1042,
+              change_pct: 4.2,
+              unit: "点",
+              market: "A",
+              method: "novae_basket",
+              coverage_pct: 100,
+              stamp: {
+                source: "novae_basket:tencent",
+                as_of: "2026-07-15T02:00:00Z",
+                availability: "live",
+                delay_minutes: 0,
+                message: null,
+              },
+            },
+          ],
         },
       ],
     },
@@ -124,6 +162,11 @@ const emptyServerWatchlist: ServerWatchlist = {
 
 
 describe("MarketOverview", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem("novae.observation.market", "ALL");
+  });
+
   it("shows a themed loading state while the first request is pending", () => {
     const loader = vi.fn(() => new Promise<GlobalObservationPayload>(() => undefined));
 
@@ -163,10 +206,40 @@ describe("MarketOverview", () => {
 
     expect(screen.getByRole("heading", { name: "高速互联" })).toBeInTheDocument();
     expect(screen.getByText("CPO / 共封装光学")).toBeInTheDocument();
-    expect(screen.getByText("美股")).toBeInTheDocument();
-    expect(screen.getByText("A股")).toBeInTheDocument();
-    expect(screen.queryByText("韩股")).not.toBeInTheDocument();
-    expect(screen.queryByText("日股")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "A股" })).toBeInTheDocument();
+    expect(screen.queryByText("覆盖 100%")).not.toBeInTheDocument();
+    expect(screen.queryByText("NOVAE 指数")).not.toBeInTheDocument();
+  });
+
+  it("persists market selection and renders the independently calculated market value", async () => {
+    const user = userEvent.setup();
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(snapshot)}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "A股" }));
+
+    expect(screen.getByText("+4.00%")).toBeInTheDocument();
+    expect(window.localStorage.getItem("novae.observation.market")).toBe("A");
+  });
+
+  it("shows a useful empty state when the selected market has no AI constituents", async () => {
+    const user = userEvent.setup();
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(snapshot)}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "AI 产业链" }));
+    await user.click(screen.getByRole("tab", { name: "日股" }));
+
+    expect(screen.getByText("日股暂无可展示的产业指数")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "刷新市场数据" })).toBeInTheDocument();
   });
 
   it("loads an industry detail and lets the user add a constituent to watchlist", async () => {
