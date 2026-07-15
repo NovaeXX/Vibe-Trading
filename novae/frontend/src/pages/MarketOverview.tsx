@@ -79,6 +79,12 @@ function ObservationCard({ value }: { value: ObservationValue }) {
   );
 }
 
+function industryMethodLabel(industry: IndustryIndexSummary): string {
+  if (industry.method === "official") return "板块指数";
+  if (industry.market) return "成分代理";
+  return "龙头综合";
+}
+
 function IndustryCard({
   industry,
   onSelect,
@@ -98,7 +104,7 @@ function IndustryCard({
       <span className="industry-index-card-header">
         <strong>{industry.name}</strong>
         <span className="industry-method-badge">
-          {industry.method === "official" ? "板块指数" : "龙头综合"}
+          {industryMethodLabel(industry)}
         </span>
       </span>
       <span className="industry-index-card-value">

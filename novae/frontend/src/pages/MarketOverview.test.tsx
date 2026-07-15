@@ -241,6 +241,22 @@ describe("MarketOverview", () => {
     expect(screen.queryByText("龙头综合")).not.toBeInTheDocument();
   });
 
+  it("labels a single-market basket fallback as a constituent proxy", async () => {
+    const user = userEvent.setup();
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(snapshot)}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "A股" }));
+
+    expect(screen.getByRole("tab", { name: "A股" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("成分代理")).toBeInTheDocument();
+    expect(screen.queryByText("龙头综合")).not.toBeInTheDocument();
+  });
+
   it("discloses changing coverage only when a basket is below full coverage", async () => {
     const user = userEvent.setup();
     const partialDetail: IndustryIndexDetail = {
