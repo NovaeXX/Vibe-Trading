@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "./App";
 
@@ -8,6 +8,10 @@ const primaryEntries = ["市场总览", "实时雷达", "高倍潜力", "自选�
 const idleMarketLoader = () => new Promise<never>(() => undefined);
 
 describe("NOVAE application shell", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/?view=overview");
+  });
+
   it("shows the brand, market status and five primary entries", () => {
     render(<App marketOverviewLoader={idleMarketLoader} />);
 
@@ -19,11 +23,17 @@ describe("NOVAE application shell", () => {
     }
   });
 
-  it("switches the current workspace without changing the page shell", async () => {
+  it("restores the workspace from the URL and browser history", async () => {
     const user = userEvent.setup();
+    window.history.replaceState({}, "", "/?view=radar");
     render(<App marketOverviewLoader={idleMarketLoader} />);
 
-    await user.click(screen.getByRole("button", { name: "实时雷达" }));
+    expect(screen.getByRole("heading", { name: "实时雷达", level: 1 })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "自选股" }));
+    expect(window.location.search).toBe("?view=watchlist");
+
+    window.history.back();
+    await waitFor(() => expect(window.location.search).toBe("?view=radar"));
 
     expect(screen.getByRole("heading", { name: "实时雷达", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "NOVAE" })).toBeInTheDocument();

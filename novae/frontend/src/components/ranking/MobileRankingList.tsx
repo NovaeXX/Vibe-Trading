@@ -1,0 +1,200 @@
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+
+import type { RankingColumn, RankingSort } from "./RankingTable";
+
+interface MobileRankingListProps<Row extends { code: string }> {
+  rows: Row[];
+  columns: RankingColumn<Row>[];
+  sort: RankingSort | null;
+  onSortChange: (sort: RankingSort | null) => void;
+  onSelect: (row: Row) => void;
+  selectedCode?: string | null;
+  onVisibleCodes?: (codes: string[]) => void;
+  initialScrollOffset?: number;
+  onScrollOffsetChange?: (offset: number) => void;
+}
+
+function compareValues(
+  left: string | number | null | undefined,
+  right: string | number | null | undefined,
+): number {
+  if (left === null || left === undefined) return right === null || right === undefined ? 0 : 1;
+  if (right === null || right === undefined) return -1;
+  if (typeof left === "number" && typeof right === "number") return left - right;
+  return String(left).localeCompare(String(right), "zh-CN");
+}
+
+export function sortRankingRows<Row>(
+  rows: Row[],
+  columns: RankingColumn<Row>[],
+  sort: RankingSort | null,
+): Row[] {
+  if (!sort) return rows;
+  const column = columns.find((item) => item.id === sort.columnId);
+  if (!column?.sortValue) return rows;
+  const direction = sort.direction === "desc" ? -1 : 1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const compared = compareValues(column.sortValue?.(left.row), column.sortValue?.(right.row));
+      return compared === 0 ? left.index - right.index : compared * direction;
+    })
+    .map((item) => item.row);
+}
+
+const preferredMobileColumns = [
+  "price",
+  "score",
+  "confidence",
+  "stage",
+  "risk",
+  "entry",
+  "growth",
+  "fund",
+  "sector",
+  "source",
+  "history",
+];
+
+export function MobileRankingList<Row extends { code: string }>({
+  rows,
+  columns,
+  sort,
+  onSortChange,
+  onSelect,
+  selectedCode = null,
+  onVisibleCodes,
+  initialScrollOffset = 0,
+  onScrollOffsetChange,
+}: MobileRankingListProps<Row>) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
+  const sortableColumns = columns.filter((column) => column.sortValue);
+  const rankColumn = columns.find((column) => column.id === "rank");
+  const stockColumn = columns.find((column) => column.id === "stock");
+  const metricColumns = useMemo(() => {
+    const preferred = preferredMobileColumns
+      .map((id) => columns.find((column) => column.id === id))
+      .filter((column): column is RankingColumn<Row> => Boolean(column));
+    const remaining = columns.filter(
+      (column) => !["rank", "stock"].includes(column.id) && !preferred.includes(column),
+    );
+    return [...preferred, ...remaining].slice(0, 6);
+  }, [columns]);
+  const virtualizer = useVirtualizer({
+    count: sortedRows.length,
+    getScrollElement: () => viewportRef.current,
+    estimateSize: () => 216,
+    overscan: 4,
+    initialOffset: initialScrollOffset,
+    initialRect: { width: 390, height: 640 },
+  });
+  const virtualRows = virtualizer.getVirtualItems();
+  const renderedRows = virtualRows.length
+    ? virtualRows
+    : sortedRows.slice(0, 20).map((_, index) => ({
+        index,
+        key: index,
+        start: index * 216,
+        end: (index + 1) * 216,
+        size: 216,
+        lane: 0,
+      }));
+  const visibleSignature = renderedRows
+    .map((item) => sortedRows[item.index]?.code)
+    .filter(Boolean)
+    .join(",");
+
+  useEffect(() => {
+    onVisibleCodes?.(visibleSignature ? visibleSignature.split(",") : []);
+  }, [onVisibleCodes, visibleSignature]);
+
+  const activateRow = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(row);
+    }
+  };
+
+  return (
+    <section className="mobile-ranking-list" aria-label="移动榜单">
+      <div className="mobile-ranking-controls">
+        <label>
+          <span>排序</span>
+          <select
+            aria-label="移动榜单排序"
+            value={sort?.columnId ?? ""}
+            onChange={(event) => {
+              const columnId = event.target.value;
+              onSortChange(columnId ? { columnId, direction: "desc" } : null);
+            }}
+          >
+            <option value="">默认排序</option>
+            {sortableColumns.map((column) => (
+              <option key={column.id} value={column.id}>{column.label}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="mobile-sort-direction"
+          type="button"
+          aria-label="切换排序方向"
+          title="切换排序方向"
+          disabled={!sort}
+          onClick={() => sort && onSortChange({
+            ...sort,
+            direction: sort.direction === "desc" ? "asc" : "desc",
+          })}
+        >
+          {sort?.direction === "asc" ? <ArrowUp aria-hidden="true" size={17} /> : <ArrowDown aria-hidden="true" size={17} />}
+        </button>
+      </div>
+      <div
+        className="mobile-ranking-viewport"
+        ref={viewportRef}
+        role="list"
+        onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
+      >
+        <div className="mobile-ranking-virtual-body" style={{ height: virtualizer.getTotalSize() }}>
+          {renderedRows.map((virtualRow) => {
+            const row = sortedRows[virtualRow.index];
+            return (
+              <div
+                className="mobile-ranking-card"
+                data-index={virtualRow.index}
+                data-selected={row.code === selectedCode}
+                data-testid="mobile-ranking-row"
+                key={row.code}
+                ref={virtualizer.measureElement}
+                role="listitem"
+                tabIndex={0}
+                aria-label={`打开 ${row.code} 详情`}
+                onClick={() => onSelect(row)}
+                onKeyDown={(event) => activateRow(event, row)}
+                style={{ transform: `translateY(${virtualRow.start}px)` }}
+              >
+                <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
+                  <div className="mobile-ranking-card-heading">
+                    {rankColumn ? <span className="mobile-rank">{rankColumn.render(row)}</span> : null}
+                    <div className="mobile-stock">{stockColumn?.render(row) ?? row.code}</div>
+                  </div>
+                  <dl className="mobile-ranking-metrics">
+                    {metricColumns.map((column) => (
+                      <div key={column.id}>
+                        <dt>{column.label}</dt>
+                        <dd>{column.render(row)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
