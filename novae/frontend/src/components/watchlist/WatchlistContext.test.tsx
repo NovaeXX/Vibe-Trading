@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -77,7 +77,10 @@ describe("WatchlistProvider", () => {
     vi.clearAllMocks();
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("keeps local changes when server sync is unavailable and restores them", async () => {
     const user = userEvent.setup();
@@ -330,5 +333,38 @@ describe("WatchlistProvider", () => {
 
     expect(storageWrite).not.toHaveBeenCalled();
     expect(window.localStorage.getItem(WATCHLIST_STORAGE_KEY)).toBe("[]");
+  });
+
+  it("does not start a queued resync after the provider unmounts", async () => {
+    const firstRead = deferred<{ market: "A"; name: string; items: [] }>();
+    const api: WatchlistSyncApi = {
+      read: vi.fn().mockReturnValue(firstRead.promise),
+      add: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    const view = render(<WatchlistProvider api={api}><Harness /></WatchlistProvider>);
+
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "切换关注" }));
+    const queuedMicrotasks: VoidFunction[] = [];
+    vi.spyOn(globalThis, "queueMicrotask").mockImplementation((callback) => {
+      queuedMicrotasks.push(callback);
+    });
+
+    await act(async () => {
+      firstRead.resolve({ market: "A", name: "默认自选", items: [] });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(queuedMicrotasks.length).toBeGreaterThan(0);
+
+    view.unmount();
+    await act(async () => {
+      queuedMicrotasks.splice(0).forEach((callback) => callback());
+      await Promise.resolve();
+    });
+
+    expect(api.read).toHaveBeenCalledTimes(1);
+    expect(api.add).not.toHaveBeenCalled();
   });
 });

@@ -258,6 +258,7 @@ export function WatchlistProvider({
   }, []);
 
   const sync = useCallback(async () => {
+    if (!mountedRef.current) return;
     if (syncingRef.current) {
       resyncRequestedRef.current = true;
       return;
@@ -319,7 +320,9 @@ export function WatchlistProvider({
       syncingRef.current = false;
       if (mountedRef.current && resyncRequestedRef.current) {
         resyncRequestedRef.current = false;
-        queueMicrotask(() => void sync());
+        queueMicrotask(() => {
+          if (mountedRef.current) void sync();
+        });
       } else if (
         retryable
         && mountedRef.current
