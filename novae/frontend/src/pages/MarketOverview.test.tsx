@@ -175,6 +175,7 @@ describe("MarketOverview", () => {
     expect(
       screen.getByRole("status", { name: "正在加载全球市场数据" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("NOVAE 正在巡视数据")).toBeInTheDocument();
   });
 
   it("defaults to global macro factors followed by global industries", async () => {

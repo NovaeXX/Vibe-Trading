@@ -82,6 +82,25 @@ const row: RadarRow = {
 };
 
 describe("StockDrawer", () => {
+  it("labels the primary chart as a daily K-line view", () => {
+    const loadKline = vi.fn(() => new Promise<never>(() => undefined));
+    render(
+      <StockDrawer
+        row={row}
+        onClose={vi.fn()}
+        loadKline={loadKline}
+      />,
+    );
+
+    expect(screen.getByRole("tab", { name: "日K线" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "日K线" })).toBeInTheDocument();
+    expect(screen.queryByText("1分钟K线")).not.toBeInTheDocument();
+    expect(loadKline).toHaveBeenCalledWith(
+      "600001",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
   it("shows risk evidence and keeps the source link when a PDF cannot be parsed", async () => {
     const user = userEvent.setup();
     const loadAnnouncement = vi.fn().mockResolvedValue({

@@ -264,7 +264,7 @@ export function StockDrawer({
         </div>
 
         <div className="drawer-tabs" role="tablist" aria-label="股票详情视图">
-          <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>1分钟K线</button>
+          <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>日K线</button>
           <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button>
           <button type="button" role="tab" aria-selected={activeTab === "risk"} onClick={() => setActiveTab("risk")}>风险与缺失</button>
           <button type="button" role="tab" aria-selected={activeTab === "announcements"} onClick={() => setActiveTab("announcements")}>公司公告</button>
@@ -272,7 +272,7 @@ export function StockDrawer({
 
         <div className="stock-drawer-body">
           {activeTab === "chart" ? (
-            <section className="drawer-chart-panel" aria-label="1分钟K线">
+            <section className="drawer-chart-panel" aria-label="日K线">
               {loading ? <div className="drawer-loading" role="status">正在读取真实 K 线...</div> : null}
               {error ? (
                 <div className="drawer-error" role="alert">

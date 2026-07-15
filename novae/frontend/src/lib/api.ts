@@ -687,7 +687,7 @@ export function getStockKline(
   request: ApiRequest = {},
 ): Promise<KlineSeries> {
   return readJson(
-    `/api/novae/v1/stocks/${encodeURIComponent(code)}/kline?interval=1m&limit=240`,
+    `/api/novae/v1/stocks/${encodeURIComponent(code)}/kline?interval=1d&limit=260`,
     "K 线请求失败",
     request,
   );

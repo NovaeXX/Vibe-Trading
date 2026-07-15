@@ -1,5 +1,4 @@
 import {
-  Cat,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -7,6 +6,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { NovaeScoutLoader } from "../components/feedback/NovaeScoutLoader";
 import { IndustryDetailPanel } from "../components/observation/IndustryDetailPanel";
 import { InfoPopover } from "../components/observation/InfoPopover";
 import {
@@ -55,23 +55,11 @@ function generatedTime(value: string | undefined): string {
 
 function ObservationLoading({ showRunner }: { showRunner: boolean }) {
   return (
-    <div
+    <NovaeScoutLoader
       className="observation-loading"
-      role="status"
-      aria-label="正在加载全球市场数据"
-    >
-      <div className="loading-lines" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
-      {showRunner ? (
-        <div className="cat-runner" aria-hidden="true">
-          <span className="cat-track" />
-          <Cat className="running-cat" size={30} strokeWidth={1.8} />
-        </div>
-      ) : null}
-    </div>
+      label="正在加载全球市场数据"
+      animated={showRunner}
+    />
   );
 }
 
