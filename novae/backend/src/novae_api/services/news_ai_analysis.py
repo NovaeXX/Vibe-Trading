@@ -47,8 +47,11 @@ def _facts_only(
 
 
 class NewsImpactAnalyzer:
-    def __init__(self, model: AnalysisModel | None) -> None:
+    def __init__(self, model: AnalysisModel | None, *, batch_size: int = 15) -> None:
+        if batch_size < 1:
+            raise ValueError("news analysis batch size must be positive")
         self._model = model
+        self._batch_size = batch_size
 
     async def analyze(
         self,
@@ -56,6 +59,26 @@ class NewsImpactAnalyzer:
     ) -> NewsImpactAnalysisResult:
         if self._model is None:
             return _facts_only(events, "未启用 AI 分析，已展示事实版")
+        analyzed: list[NewsEventAnalysis] = []
+        for start in range(0, len(events), self._batch_size):
+            batch = events[start : start + self._batch_size]
+            try:
+                rows = await self._analyze_batch(batch)
+            except AnalysisModelError:
+                return _facts_only(events, "AI 分析服务不可用，已回退到事实版")
+            if rows is None:
+                return _facts_only(events, "AI 分析未通过证据校验，已回退到事实版")
+            analyzed.extend(rows)
+        return NewsImpactAnalysisResult(
+            status=AnalysisStatus.COMPLETED,
+            events=tuple(analyzed),
+            warnings=(),
+        )
+
+    async def _analyze_batch(
+        self,
+        events: tuple[NewsEvent, ...],
+    ) -> tuple[NewsEventAnalysis, ...] | None:
         payload = self._payload(events)
         schema = {
             "type": "object",
@@ -81,16 +104,12 @@ class NewsImpactAnalyzer:
                 )
                 rows = self._validate(raw, events)
             except AnalysisModelError:
-                return _facts_only(events, "AI 分析服务不可用，已回退到事实版")
+                raise
             except (TypeError, ValueError, ValidationError) as error:
                 validation_errors = [self._safe_error(error)]
                 continue
-            return NewsImpactAnalysisResult(
-                status=AnalysisStatus.COMPLETED,
-                events=rows,
-                warnings=(),
-            )
-        return _facts_only(events, "AI 分析未通过证据校验，已回退到事实版")
+            return rows
+        return None
 
     @staticmethod
     def _payload(events: tuple[NewsEvent, ...]) -> dict[str, Any]:

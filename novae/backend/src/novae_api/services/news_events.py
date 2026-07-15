@@ -39,6 +39,91 @@ class StockEntity:
     sector: str | None = None
 
 
+class _StockTrieNode:
+    __slots__ = ("children", "stocks")
+
+    def __init__(self) -> None:
+        self.children: dict[str, _StockTrieNode] = {}
+        self.stocks: list[StockEntity] = []
+
+
+STOCK_CODE_PATTERN = re.compile(r"(?<!\d)\d{6}(?!\d)")
+SHORT_CJK_STOCK_NAME_PATTERN = re.compile(r"[\u3400-\u9fff]{1,4}")
+STOCK_CONTEXT_KEYWORDS = (
+    "股价",
+    "股票",
+    "个股",
+    "涨停",
+    "跌停",
+    "公司",
+    "公告",
+    "业绩",
+    "市值",
+    "董事会",
+    "股份",
+    "证券",
+    "上市",
+    "披露",
+    "表示",
+    "宣布",
+    "签署",
+    "中标",
+    "收购",
+    "投资",
+    "回购",
+    "减持",
+    "增持",
+    "分红",
+    "发行",
+    "停牌",
+    "复牌",
+    "上调",
+    "下调",
+)
+
+
+class StockEntityMatcher:
+    def __init__(self, stocks: Iterable[StockEntity]) -> None:
+        self._stocks = tuple(stocks)
+        self._by_code = {stock.code: stock for stock in self._stocks}
+        self._root = _StockTrieNode()
+        for stock in self._stocks:
+            name = stock.name.casefold().strip()
+            if not name:
+                continue
+            node = self._root
+            for character in name:
+                node = node.children.setdefault(character, _StockTrieNode())
+            node.stocks.append(stock)
+
+    def match(self, text: str) -> tuple[StockEntity, ...]:
+        normalized = text.casefold()
+        explicit_codes = {
+            code
+            for code in STOCK_CODE_PATTERN.findall(normalized)
+            if code in self._by_code
+        }
+        matched_codes = set(explicit_codes)
+        has_stock_context = any(
+            keyword in normalized for keyword in STOCK_CONTEXT_KEYWORDS
+        )
+        for start in range(len(normalized)):
+            node = self._root
+            for character in normalized[start:]:
+                child = node.children.get(character)
+                if child is None:
+                    break
+                node = child
+                matched_codes.update(
+                    stock.code
+                    for stock in node.stocks
+                    if stock.code in explicit_codes
+                    or not SHORT_CJK_STOCK_NAME_PATTERN.fullmatch(stock.name)
+                    or has_stock_context
+                )
+        return tuple(stock for stock in self._stocks if stock.code in matched_codes)
+
+
 @dataclass(frozen=True, slots=True)
 class TargetRule:
     id: str
@@ -49,7 +134,22 @@ class TargetRule:
 
 INDUSTRY_RULES = (
     TargetRule("memory-hbm", "存储与HBM", ("hbm", "dram", "nand", "存储芯片", "存储器")),
-    TargetRule("cpo-optics", "CPO与光通信", ("cpo", "co-packaged optics", "光模块", "光通信", "光纤")),
+    TargetRule(
+        "cpo-optics",
+        "CPO与光通信",
+        (
+            "cpo optical",
+            "cpo optics",
+            "co-packaged optics",
+            "co packaged optics",
+            "cpo光",
+            "cpo概念",
+            "cpo板块",
+            "光模块",
+            "光通信",
+            "光纤",
+        ),
+    ),
     TargetRule("ai-compute", "AI算力", ("gpu", "ai server", "ai服务器", "算力", "人工智能芯片")),
     TargetRule("semiconductor", "半导体", ("semiconductor", "chip", "半导体", "芯片", "先进制程")),
     TargetRule("data-center", "数据中心", ("data center", "datacenter", "数据中心", "云计算")),
@@ -59,6 +159,7 @@ INDUSTRY_RULES = (
 )
 
 COMMODITY_RULES = (
+    TargetRule("PALM_OIL", "棕榈油", ("palm oil", "crude palm oil", "棕榈油", "棕油")),
     TargetRule("BRENT", "布伦特原油", ("brent", "布伦特原油", "布油")),
     TargetRule("WTI", "WTI原油", ("wti", "west texas", "纽约原油")),
     TargetRule("CRUDE", "原油", ("crude oil", "oil price", "原油", "opec")),
@@ -130,11 +231,23 @@ def _target_from_rule(rule: TargetRule, kind: str) -> ImpactTarget:
     )
 
 
+def _keyword_matches(text: str, keyword: str) -> bool:
+    normalized = keyword.casefold()
+    if normalized.isascii():
+        return bool(
+            re.search(
+                rf"(?<![a-z0-9]){re.escape(normalized)}(?![a-z0-9])",
+                text,
+            )
+        )
+    return normalized in text
+
+
 def _rule_matches(text: str, rules: Iterable[TargetRule]) -> tuple[TargetRule, ...]:
     return tuple(
         rule
         for rule in rules
-        if any(keyword.casefold() in text for keyword in rule.keywords)
+        if any(_keyword_matches(text, keyword) for keyword in rule.keywords)
     )
 
 
@@ -150,7 +263,7 @@ def _macro_index(text: str) -> TargetRule:
 
 def _candidate(
     item: NewsItem,
-    stocks: tuple[StockEntity, ...],
+    stocks: StockEntityMatcher,
 ) -> NewsEvent | None:
     text = _combined_text(item)
     stock_targets = tuple(
@@ -161,9 +274,7 @@ def _candidate(
             market=stock.market,
             relation="explicit",
         )
-        for stock in stocks
-        if stock.name.casefold() in text
-        or re.search(rf"(?<!\d){re.escape(stock.code)}(?!\d)", text)
+        for stock in stocks.match(text)
     )
     if stock_targets:
         category = NewsCategory.COMPANY
@@ -218,16 +329,16 @@ def _similarity_text(item: NewsItem) -> str:
     return " ".join(tokens[:80])
 
 
-def _similarity(left: NewsItem, right: NewsItem) -> float:
-    left_tokens = set(_similarity_text(left).split())
-    right_tokens = set(_similarity_text(right).split())
+def _similarity(left: str, right: str) -> float:
+    left_tokens = set(left.split())
+    right_tokens = set(right.split())
     if not left_tokens or not right_tokens:
         return 0.0
     jaccard = len(left_tokens & right_tokens) / len(left_tokens | right_tokens)
     sequence = SequenceMatcher(
         None,
-        _similarity_text(left),
-        _similarity_text(right),
+        left,
+        right,
     ).ratio()
     return max(jaccard, sequence)
 
@@ -254,27 +365,38 @@ def build_news_events(
     *,
     stocks: Iterable[StockEntity] = (),
 ) -> tuple[NewsEvent, ...]:
-    references = tuple(stocks)
-    accepted: list[tuple[NewsItem, NewsEvent]] = []
+    matcher = StockEntityMatcher(stocks)
+    accepted: list[tuple[NewsItem, NewsEvent, str]] = []
+    indices_by_target: dict[tuple[tuple[str, str], ...], list[int]] = {}
     for item in sorted(items, key=lambda row: row.published_at, reverse=True):
-        candidate = _candidate(item, references)
+        candidate = _candidate(item, matcher)
         if candidate is None:
             continue
+        similarity_text = _similarity_text(item)
+        target_key = tuple(
+            sorted((target.kind, target.id) for target in candidate.targets)
+        )
+        target_indices = indices_by_target.setdefault(target_key, [])
         merged = False
-        for index, (representative, event) in enumerate(accepted):
-            same_target = {
-                (target.kind, target.id) for target in event.targets
-            } == {(target.kind, target.id) for target in candidate.targets}
-            close_in_time = abs(
-                (representative.published_at - item.published_at).total_seconds()
-            ) <= 90 * 60
-            if same_target and close_in_time and _similarity(representative, item) >= 0.68:
-                accepted[index] = (representative, _merge(event, candidate))
+        for index in reversed(target_indices):
+            representative, event, representative_text = accepted[index]
+            elapsed = (
+                representative.published_at - item.published_at
+            ).total_seconds()
+            if elapsed > 90 * 60:
+                break
+            if _similarity(representative_text, similarity_text) >= 0.68:
+                accepted[index] = (
+                    representative,
+                    _merge(event, candidate),
+                    representative_text,
+                )
                 merged = True
                 break
         if not merged:
-            accepted.append((item, candidate))
+            accepted.append((item, candidate, similarity_text))
+            target_indices.append(len(accepted) - 1)
 
-    events = [event for _, event in accepted]
+    events = [event for _, event, _ in accepted]
     events.sort(key=lambda event: (event.important, event.published_at), reverse=True)
     return tuple(events)

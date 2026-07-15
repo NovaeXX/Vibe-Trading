@@ -126,6 +126,7 @@ def build_service(
     *,
     model=None,
     news=None,
+    max_events: int = 60,
 ) -> tuple[DailyReportService, ReportStore]:
     database = Database(tmp_path / "novae.db")
     database.initialize()
@@ -136,6 +137,7 @@ def build_service(
             reports=store,
             stock_loader=stocks,
             now=lambda: NOW,
+            max_events=max_events,
         ),
         store,
     )
@@ -215,3 +217,18 @@ def test_needs_refresh_only_when_news_fingerprint_changes(tmp_path) -> None:
     loader.snapshot = news_snapshot(include_extra=True)
 
     assert service.needs_refresh("owner") is True
+
+
+def test_daily_report_caps_ai_events_and_records_the_full_match_count(tmp_path) -> None:
+    service, _ = build_service(
+        tmp_path,
+        news_snapshot(include_extra=True),
+        max_events=2,
+    )
+
+    report = service.generate("owner", model=None)
+
+    assert report.content is not None
+    assert report.content.retained_event_count == 2
+    assert report.metadata["matched_event_count"] == 3
+    assert any("3" in warning and "2" in warning for warning in report.content.warnings)

@@ -9,6 +9,7 @@ from typing import Protocol
 from novae_api.models.news_report import (
     AnalysisStatus,
     DailyNewsReportContent,
+    NewsEvent,
     NewsImpactAnalysisResult,
 )
 from novae_api.models.report import ReportVersion
@@ -42,14 +43,18 @@ class DailyReportService:
         stock_loader: StockLoader | None = None,
         now: Callable[[], datetime] | None = None,
         analysis_retry_after: timedelta = timedelta(minutes=10),
+        max_events: int = 60,
     ) -> None:
         if analysis_retry_after <= timedelta(0):
             raise ValueError("analysis retry interval must be positive")
+        if max_events < 1:
+            raise ValueError("daily report max events must be positive")
         self._news = news
         self._reports = reports
         self._stock_loader = stock_loader or (lambda: ())
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._analysis_retry_after = analysis_retry_after
+        self._max_events = max_events
 
     def latest(self, owner_id: str) -> ReportVersion | None:
         return self._reports.latest(owner_id, report_type=self.report_type)
@@ -109,8 +114,14 @@ class DailyReportService:
         warnings = list(window.warnings)
         stocks = self._load_stocks(warnings)
         source_events = build_news_events(window.items, stocks=stocks)
-        if source_events:
-            analysis = asyncio.run(NewsImpactAnalyzer(model).analyze(source_events))
+        report_events = self._select_material_events(source_events)
+        if len(report_events) < len(source_events):
+            warnings.append(
+                f"已从 {len(source_events)} 条相关事件中按重要性、时效和类别覆盖"
+                f"保留 {len(report_events)} 条进入日报分析"
+            )
+        if report_events:
+            analysis = asyncio.run(NewsImpactAnalyzer(model).analyze(report_events))
         else:
             analysis = NewsImpactAnalysisResult(
                 status=AnalysisStatus.FACTS_ONLY,
@@ -131,7 +142,7 @@ class DailyReportService:
         )
         news_fingerprint = self._window_fingerprint(window)
         content_hash = hashlib.sha256(
-            f"news-report-v1:{news_fingerprint}:{analysis.status.value}".encode("utf-8")
+            f"news-report-v2:{news_fingerprint}:{analysis.status.value}".encode("utf-8")
         ).hexdigest()
         category_counts = Counter(event.category.value for event in analysis.events)
         direction_counts = Counter(event.direction.value for event in analysis.events)
@@ -141,6 +152,7 @@ class DailyReportService:
             "news_latest_at": window.latest_at.isoformat() if window.latest_at else None,
             "news_freshness": window.freshness.value,
             "source_news_count": len(window.items),
+            "matched_event_count": len(source_events),
             "retained_event_count": len(analysis.events),
             "analysis_status": analysis.status.value,
             "news_fingerprint": news_fingerprint,
@@ -173,6 +185,36 @@ class DailyReportService:
             message = str(error).strip() or error.__class__.__name__
             warnings.append(f"A股证券名称表暂时不可用: {message[:160]}")
             return ()
+
+    def _select_material_events(
+        self,
+        events: tuple[NewsEvent, ...],
+    ) -> tuple[NewsEvent, ...]:
+        if len(events) <= self._max_events:
+            return events
+
+        selected: list[NewsEvent] = []
+        selected_ids: set[str] = set()
+        covered_categories = set()
+        for event in events:
+            if event.category in covered_categories:
+                continue
+            selected.append(event)
+            selected_ids.add(event.event_id)
+            covered_categories.add(event.category)
+            if len(selected) >= self._max_events:
+                return tuple(selected)
+
+        for event in events:
+            if event.event_id in selected_ids:
+                continue
+            selected.append(event)
+            if len(selected) >= self._max_events:
+                break
+
+        rank = {event.event_id: index for index, event in enumerate(events)}
+        selected.sort(key=lambda event: rank[event.event_id])
+        return tuple(selected)
 
     @staticmethod
     def _window_fingerprint(window: NewsWindowSnapshot) -> str:

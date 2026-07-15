@@ -10,6 +10,7 @@ from novae_api.models.news_report import (
     NewsCategory,
     NewsEvent,
 )
+from novae_api.providers.ai.base import AnalysisUnavailableError
 from novae_api.services.news_ai_analysis import NewsImpactAnalyzer
 
 
@@ -31,6 +32,16 @@ class FakeModel:
         del system, schema
         self.payloads.append(payload)
         return self.responses.pop(0)
+
+
+class FailingModel:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def generate_json(self, *, system, payload, schema):
+        del system, payload, schema
+        self.calls += 1
+        raise AnalysisUnavailableError("model unavailable")
 
 
 def event(event_id: str = "evt-1") -> NewsEvent:
@@ -88,6 +99,13 @@ def response_for(
             }
         ]
     }
+
+
+def response_for_many(sources: tuple[NewsEvent, ...]) -> dict[str, Any]:
+    rows: list[dict[str, Any]] = []
+    for source in sources:
+        rows.extend(response_for(source)["events"])
+    return {"events": rows}
 
 
 def test_valid_model_result_is_preserved_as_completed_analysis() -> None:
@@ -157,3 +175,37 @@ def test_missing_model_returns_facts_only_without_calling_ai() -> None:
     assert result.status is AnalysisStatus.FACTS_ONLY
     assert result.events[0].summary == source.summary
     assert result.events[0].direction is ImpactDirection.UNKNOWN
+
+
+def test_large_analysis_is_split_into_bounded_batches() -> None:
+    sources = tuple(event(f"evt-{index}") for index in range(5))
+    model = FakeModel(
+        [
+            response_for_many(sources[:2]),
+            response_for_many(sources[2:4]),
+            response_for_many(sources[4:]),
+        ]
+    )
+
+    result = asyncio.run(NewsImpactAnalyzer(model, batch_size=2).analyze(sources))
+
+    assert result.status is AnalysisStatus.COMPLETED
+    assert [len(payload["events"]) for payload in model.payloads] == [2, 2, 1]
+    assert [row.event_id for row in result.events] == [
+        "evt-0",
+        "evt-1",
+        "evt-2",
+        "evt-3",
+        "evt-4",
+    ]
+
+
+def test_model_outage_stops_after_first_failed_batch() -> None:
+    sources = tuple(event(f"evt-{index}") for index in range(5))
+    model = FailingModel()
+
+    result = asyncio.run(NewsImpactAnalyzer(model, batch_size=2).analyze(sources))
+
+    assert result.status is AnalysisStatus.FACTS_ONLY
+    assert model.calls == 1
+    assert len(result.events) == 5
