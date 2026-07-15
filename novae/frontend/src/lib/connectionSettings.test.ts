@@ -9,6 +9,8 @@ import {
 import {
   addServerWatchlistItem,
   connect,
+  ensureDailyReport,
+  generateDailyReport,
   removeServerWatchlistItem,
 } from "./api";
 
@@ -109,6 +111,42 @@ describe("connection settings", () => {
     }));
     expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/novae/v1/watchlists/items/JP/7203", expect.objectContaining({
       method: "DELETE",
+    }));
+  });
+
+  it("submits a personal key only with the current report task", async () => {
+    saveConnectionSettings({
+      provider: "openai",
+      model: "gpt-5-mini",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "browser-only-key",
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ report: null, refresh_job: null, message: null }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await ensureDailyReport();
+    await generateDailyReport();
+
+    const expectedBody = JSON.stringify({
+      analysis: {
+        kind: "personal_api",
+        provider: "openai",
+        model: "gpt-5-mini",
+        base_url: "https://api.openai.com/v1",
+        api_key: "browser-only-key",
+      },
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/novae/v1/reports/daily/ensure", expect.objectContaining({
+      method: "POST",
+      body: expectedBody,
+    }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/novae/v1/reports/daily/generate", expect.objectContaining({
+      method: "POST",
+      body: expectedBody,
     }));
   });
 });

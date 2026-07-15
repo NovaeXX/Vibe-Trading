@@ -1,3 +1,6 @@
+import { loadConnectionSettings } from "./connectionSettings";
+
+
 export type MarketPhase =
   | "pre_market"
   | "intraday"
@@ -334,6 +337,51 @@ export interface ConnectRequest {
   base_url?: string;
 }
 
+export type NewsCategory =
+  | "policy_macro"
+  | "industry_tech"
+  | "company"
+  | "capital_regulatory"
+  | "commodity"
+  | "index";
+export type ImpactDirection = "bullish" | "bearish" | "neutral" | "unknown";
+export type AnalysisStatus = "completed" | "facts_only";
+
+export interface ImpactTarget {
+  kind: "stock" | "industry" | "commodity" | "index";
+  id: string;
+  name: string;
+  market: MarketCode | null;
+  relation: "explicit" | "inferred";
+}
+
+export interface NewsEventAnalysis {
+  event_id: string;
+  title: string;
+  category: NewsCategory;
+  published_at: string;
+  source_names: string[];
+  summary: string;
+  targets: ImpactTarget[];
+  direction: ImpactDirection;
+  strength: "low" | "medium" | "high" | null;
+  horizon: "intraday" | "short" | "medium" | "long" | null;
+  evidence_event_ids: string[];
+  caveat: string | null;
+}
+
+export interface DailyNewsReportContent {
+  schema_version: "news-report-v1";
+  generated_at: string;
+  window_start: string;
+  window_end: string;
+  source_news_count: number;
+  retained_event_count: number;
+  status: AnalysisStatus;
+  events: NewsEventAnalysis[];
+  warnings: string[];
+}
+
 export interface ReportVersion {
   id: string;
   owner_id: string;
@@ -341,6 +389,7 @@ export interface ReportVersion {
   content_hash: string;
   status: "queued" | "running" | "succeeded" | "failed";
   content_markdown: string | null;
+  content: DailyNewsReportContent | null;
   data_as_of: string;
   created_at: string;
   metadata: Record<string, unknown>;
@@ -705,8 +754,36 @@ export function getLatestDailyReport(request: ApiRequest = {}): Promise<DailyRep
   return readJson("/api/novae/v1/reports/daily/latest", "每日日报读取失败", request);
 }
 
+function dailyReportRequestBody() {
+  const settings = loadConnectionSettings();
+  if (!settings) return undefined;
+  return {
+    analysis: {
+      kind: "personal_api" as const,
+      provider: settings.provider,
+      model: settings.model,
+      base_url: settings.baseUrl,
+      api_key: settings.apiKey,
+    },
+  };
+}
+
 export function generateDailyReport(): Promise<JobState> {
-  return writeJson("/api/novae/v1/reports/daily/generate", "POST", "每日日报生成失败");
+  return writeJson(
+    "/api/novae/v1/reports/daily/generate",
+    "POST",
+    "每日日报生成失败",
+    dailyReportRequestBody(),
+  );
+}
+
+export function ensureDailyReport(): Promise<DailyReportReadResponse> {
+  return writeJson(
+    "/api/novae/v1/reports/daily/ensure",
+    "POST",
+    "每日日报自动更新失败",
+    dailyReportRequestBody(),
+  );
 }
 
 export function getDailyReportStatus(request: ApiRequest = {}): Promise<JobState> {

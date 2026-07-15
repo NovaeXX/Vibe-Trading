@@ -13,6 +13,7 @@ import {
   type ReportHistoryResponse,
   type ReportVersion,
 } from "../../lib/api";
+import { NewsReport } from "./NewsReport";
 import { ReportBody } from "./ReportBody";
 
 
@@ -34,10 +35,10 @@ function historyLabel(report: ReportVersion): string {
     minute: "2-digit",
     hour12: false,
   }).format(new Date(report.created_at));
-  const phase = typeof report.metadata.market_phase_label === "string"
-    ? report.metadata.market_phase_label
-    : "阶段未知";
-  return `${formatted} · ${phase}`;
+  const analysis = report.metadata.analysis_status === "completed"
+    ? "AI 分析"
+    : "事实版";
+  return `${formatted} · ${analysis}`;
 }
 
 
@@ -133,7 +134,7 @@ export function ReportHistoryDialog({
           <aside className="report-history-index" aria-label="历史版本索引">
             <form onSubmit={(event) => { event.preventDefault(); void refreshHistory(query); }}>
               <Search aria-hidden="true" size={15} />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索日期、板块或股票" aria-label="搜索报告历史" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题、股票或行业" aria-label="搜索报告历史" />
             </form>
             <div className="report-history-list">
               {loadingList && reports.length === 0 ? (
@@ -143,7 +144,7 @@ export function ReportHistoryDialog({
               ) : reports.map((report) => (
                 <button key={report.id} type="button" data-active={selectedId === report.id} onClick={() => void selectReport(report.id)} aria-label={historyLabel(report)}>
                   <strong>{historyLabel(report)}</strong>
-                  <span>新闻 {typeof report.metadata.news_count === "number" ? report.metadata.news_count : "--"} 条</span>
+                  <span>原始 {typeof report.metadata.source_news_count === "number" ? report.metadata.source_news_count : "--"} · 有效 {typeof report.metadata.retained_event_count === "number" ? report.metadata.retained_event_count : "--"}</span>
                 </button>
               ))}
             </div>
@@ -151,6 +152,8 @@ export function ReportHistoryDialog({
           <div className="report-history-reader">
             {loadingDetail ? (
               <div className="report-reader-state" role="status"><LoaderCircle aria-hidden="true" size={18} />正在读取报告正文...</div>
+            ) : detail?.content ? (
+              <NewsReport content={detail.content} compact />
             ) : detail?.content_markdown ? (
               <ReportBody markdown={detail.content_markdown} compact />
             ) : (
