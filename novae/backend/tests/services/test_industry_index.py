@@ -182,3 +182,52 @@ def test_single_constituent_weight_is_capped_at_fifteen_percent() -> None:
     assert max(weights) == pytest.approx(0.15)
     assert sum(weights) == pytest.approx(1.0)
     assert result.summary.coverage_pct == pytest.approx(100)
+
+
+def test_cap_shortfall_is_redistributed_across_markets_without_diluting_return() -> None:
+    us = CatalogConstituent(
+        instrument=InstrumentId(market=MarketCode.US, symbol="US1"),
+        name="US 标的 1",
+        role="core",
+    )
+    a_stocks = tuple(
+        CatalogConstituent(
+            instrument=InstrumentId(market=MarketCode.A, symbol=f"A{index}"),
+            name=f"A 标的 {index}",
+            role="core",
+        )
+        for index in range(1, 7)
+    )
+    industry = IndustryDefinition(
+        id="cross-market-cap",
+        name="跨市场上限测试",
+        constituents=(us, *a_stocks),
+        official_indices={},
+    )
+    quotes = quotes_for(
+        industry,
+        {MarketCode.US: 10.0, MarketCode.A: 10.0},
+    )
+
+    result = IndustryIndexEngine().calculate(industry, category="高速互联", quotes=quotes)
+    weights = [item.weight or 0 for item in result.constituents]
+
+    assert max(weights) == pytest.approx(0.15)
+    assert sum(weights) == pytest.approx(1.0)
+    assert market_weight(result, MarketCode.US) == pytest.approx(0.15)
+    assert result.summary.coverage_pct == pytest.approx(100)
+    assert result.summary.change_pct == pytest.approx(10.0)
+    assert result.summary.value == pytest.approx(1100.0)
+
+
+def test_basket_that_cannot_fill_one_hundred_percent_is_explicitly_unavailable() -> None:
+    industry = make_industry((MarketCode.US,), per_market=4)
+    quotes = quotes_for(industry, {MarketCode.US: 10.0})
+
+    result = IndustryIndexEngine().calculate(industry, category="卫星", quotes=quotes)
+
+    assert sum(item.weight or 0 for item in result.constituents) == pytest.approx(0.60)
+    assert result.summary.stamp.availability is DataAvailability.UNAVAILABLE
+    assert result.summary.change_pct is None
+    assert result.summary.value is None
+    assert "权重无法完整分配" in (result.summary.stamp.message or "")

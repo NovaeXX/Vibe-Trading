@@ -26,11 +26,20 @@ TOKYO_TZ = ZoneInfo("Asia/Tokyo")
 
 
 def _number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         parsed = float(value)
     except (TypeError, ValueError):
         return None
     return parsed if isfinite(parsed) and parsed >= 0 else None
+
+
+def _change_pct(value: float, previous: float | None) -> float | None:
+    if previous in (None, 0):
+        return None
+    change = (value / previous - 1) * 100
+    return change if isfinite(change) else None
 
 
 def _timestamp(value: object) -> datetime | None:
@@ -88,7 +97,7 @@ class AlpacaIexQuoteProvider:
     ) -> None:
         self._api_key_id = api_key_id
         self._api_secret_key = api_secret_key
-        self._client = client or httpx.Client(timeout=timeout, follow_redirects=True)
+        self._client = client or httpx.Client(timeout=timeout, follow_redirects=False)
         self._owns_client = client is None
         self._timeout = timeout
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -124,6 +133,7 @@ class AlpacaIexQuoteProvider:
                     "APCA-API-SECRET-KEY": self._api_secret_key.get_secret_value(),
                 },
                 timeout=self._timeout,
+                follow_redirects=False,
             )
             response.raise_for_status()
             payload = response.json()
@@ -148,21 +158,38 @@ class AlpacaIexQuoteProvider:
             minute_bar = raw.get("minuteBar") if isinstance(raw.get("minuteBar"), dict) else {}
             daily_bar = raw.get("dailyBar") if isinstance(raw.get("dailyBar"), dict) else {}
             previous_bar = raw.get("prevDailyBar") if isinstance(raw.get("prevDailyBar"), dict) else {}
-            price = _number(latest_trade.get("p"))
-            if price is None:
-                price = _number(minute_bar.get("c"))
-            if price is None:
-                price = _number(daily_bar.get("c"))
-            as_of = _timestamp(latest_trade.get("t")) or _timestamp(minute_bar.get("t")) or _timestamp(daily_bar.get("t"))
-            if price is None or as_of is None:
+            candidates = (
+                (_number(latest_trade.get("p")), _timestamp(latest_trade.get("t"))),
+                (_number(minute_bar.get("c")), _timestamp(minute_bar.get("t"))),
+                (_number(daily_bar.get("c")), _timestamp(daily_bar.get("t"))),
+            )
+            price_record = next(
+                ((price, as_of) for price, as_of in candidates if price is not None and as_of is not None),
+                None,
+            )
+            if price_record is None:
                 result[instrument_key(instrument)] = _unavailable(
                     instrument,
                     self.name,
                     "Alpaca IEX 响应缺少价格或时间",
                 )
                 continue
+            price, as_of = price_record
             previous = _number(previous_bar.get("c"))
-            change_pct = (price / previous - 1) * 100 if previous not in (None, 0) else None
+            change_pct = _change_pct(price, previous)
+            availability = timed_availability(
+                as_of,
+                now,
+                live_minutes=5,
+                delayed_minutes=20,
+            )
+            if change_pct is None or availability is DataAvailability.UNAVAILABLE:
+                result[instrument_key(instrument)] = _unavailable(
+                    instrument,
+                    self.name,
+                    "Alpaca IEX 响应缺少有效涨跌幅或时间异常",
+                )
+                continue
             delay = delay_minutes(as_of, now)
             result[instrument_key(instrument)] = ObservationValue(
                 id=instrument_key(instrument),
@@ -173,12 +200,7 @@ class AlpacaIexQuoteProvider:
                 stamp=DataStamp(
                     source=self.name,
                     as_of=as_of,
-                    availability=timed_availability(
-                        as_of,
-                        now,
-                        live_minutes=5,
-                        delayed_minutes=20,
-                    ),
+                    availability=availability,
                     delay_minutes=delay,
                     message="IEX 单一交易所报价，覆盖面低于 SIP",
                 ),
@@ -213,7 +235,7 @@ class JQuantsDailyQuoteProvider:
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._api_key = api_key
-        self._client = client or httpx.Client(timeout=timeout, follow_redirects=True)
+        self._client = client or httpx.Client(timeout=timeout, follow_redirects=False)
         self._owns_client = client is None
         self._timeout = timeout
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -239,37 +261,121 @@ class JQuantsDailyQuoteProvider:
                 )
                 for instrument in requested
             }
-        return {
-            instrument_key(instrument): self._fetch(instrument)
-            for instrument in requested
-        }
+        return self._fetch_batch(requested)
 
-    def _fetch(self, instrument: InstrumentId) -> ObservationValue:
+    def _fetch_batch(
+        self,
+        requested: Sequence[InstrumentId],
+    ) -> dict[str, ObservationValue]:
         now = self._now()
+        requested_by_symbol = {
+            instrument.symbol.strip().upper(): instrument for instrument in requested
+        }
+        closes: dict[str, list[tuple[datetime, float]]] = {
+            symbol: [] for symbol in requested_by_symbol
+        }
+        latest_date = self._latest_completed_date(now)
+        recent_dates = self._weekdays_back(latest_date, 2)
+        request_count = 0
+        matched_recent_rows = 0
+
+        for trade_date in recent_dates:
+            rows, error = self._fetch_date(trade_date)
+            request_count += 1
+            if error is not None:
+                return self._failed_batch(requested, error)
+            matched_recent_rows += self._collect_rows(rows, closes)
+            if self._has_two_closes(closes):
+                break
+
+        if not self._has_two_closes(closes):
+            if matched_recent_rows == 0:
+                fallback_start = self._previous_weekday(latest_date - timedelta(days=84))
+                remaining_dates = self._weekdays_back(fallback_start, 5 - request_count)
+            else:
+                next_date = self._previous_weekday(recent_dates[-1] - timedelta(days=1))
+                remaining_dates = self._weekdays_back(next_date, 5 - request_count)
+
+            for trade_date in remaining_dates:
+                rows, error = self._fetch_date(trade_date)
+                request_count += 1
+                if error is not None:
+                    return self._failed_batch(requested, error)
+                self._collect_rows(rows, closes)
+                if self._has_two_closes(closes):
+                    break
+
+        result: dict[str, ObservationValue] = {}
+        for symbol, instrument in requested_by_symbol.items():
+            values = sorted(closes[symbol], key=lambda item: item[0], reverse=True)
+            if not values:
+                result[instrument_key(instrument)] = _unavailable(
+                    instrument,
+                    self.name,
+                    "J-Quants 响应缺少有效收盘价",
+                )
+                continue
+            as_of, price = values[0]
+            previous = values[1][1] if len(values) > 1 else None
+            change_pct = _change_pct(price, previous)
+            if change_pct is None:
+                result[instrument_key(instrument)] = _unavailable(
+                    instrument,
+                    self.name,
+                    "J-Quants 响应缺少可比交易日",
+                )
+                continue
+            delay = delay_minutes(as_of, now)
+            availability = DataAvailability.DELAYED if delay <= 5 * 24 * 60 else DataAvailability.STALE
+            result[instrument_key(instrument)] = ObservationValue(
+                id=instrument_key(instrument),
+                name=instrument.symbol,
+                value=price,
+                change_pct=change_pct,
+                unit="JPY",
+                stamp=DataStamp(
+                    source=self.name,
+                    as_of=as_of,
+                    availability=availability,
+                    delay_minutes=delay,
+                    message="日线收盘价；免费方案可能延迟 12 周",
+                ),
+            )
+        return result
+
+    def _fetch_date(self, trade_date) -> tuple[list[object], str | None]:
         try:
             response = self._client.get(
                 JQUANTS_DAILY_URL,
-                params={
-                    "code": instrument.symbol,
-                    "from": (now.date() - timedelta(days=14)).isoformat(),
-                    "to": now.date().isoformat(),
-                },
+                params={"date": trade_date.strftime("%Y%m%d")},
                 headers={"x-api-key": self._api_key.get_secret_value()},
                 timeout=self._timeout,
+                follow_redirects=False,
             )
             response.raise_for_status()
             payload = response.json()
         except httpx.TimeoutException:
-            return _unavailable(instrument, self.name, "J-Quants 请求超时")
+            return [], "J-Quants 请求超时"
         except (httpx.HTTPError, ValueError):
-            return _unavailable(instrument, self.name, "J-Quants 数据源暂不可用")
-
+            return [], "J-Quants 数据源暂不可用"
         rows = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(rows, list):
-            return _unavailable(instrument, self.name, "J-Quants 响应缺少日线数据")
-        closes: list[tuple[datetime, float]] = []
+            return [], "J-Quants 响应缺少日线数据"
+        return rows, None
+
+    @staticmethod
+    def _collect_rows(
+        rows: Sequence[object],
+        closes: dict[str, list[tuple[datetime, float]]],
+    ) -> int:
+        matched = 0
         for row in rows:
             if not isinstance(row, dict):
+                continue
+            code = str(row.get("Code", "")).strip().upper()
+            if len(code) == 5 and code.endswith("0"):
+                code = code[:-1]
+            if code not in closes:
                 continue
             close = _number(row.get("AdjC"))
             if close is None:
@@ -279,30 +385,48 @@ class JQuantsDailyQuoteProvider:
             except ValueError:
                 continue
             if close is not None:
-                closes.append((datetime.combine(trade_date, time(15, 30), tzinfo=TOKYO_TZ), close))
-        closes.sort(key=lambda item: item[0], reverse=True)
-        if not closes:
-            return _unavailable(instrument, self.name, "J-Quants 响应缺少有效收盘价")
+                closes[code].append(
+                    (datetime.combine(trade_date, time(15, 30), tzinfo=TOKYO_TZ), close),
+                )
+                matched += 1
+        return matched
 
-        as_of, price = closes[0]
-        previous = closes[1][1] if len(closes) > 1 else None
-        change_pct = (price / previous - 1) * 100 if previous not in (None, 0) else None
-        delay = delay_minutes(as_of, now)
-        availability = DataAvailability.DELAYED if delay <= 5 * 24 * 60 else DataAvailability.STALE
-        return ObservationValue(
-            id=instrument_key(instrument),
-            name=instrument.symbol,
-            value=price,
-            change_pct=change_pct,
-            unit="JPY",
-            stamp=DataStamp(
-                source=self.name,
-                as_of=as_of,
-                availability=availability,
-                delay_minutes=delay,
-                message="日线收盘价；免费方案可能延迟 12 周",
-            ),
-        )
+    @staticmethod
+    def _has_two_closes(closes: dict[str, list[tuple[datetime, float]]]) -> bool:
+        return bool(closes) and all(len(values) >= 2 for values in closes.values())
+
+    @classmethod
+    def _weekdays_back(cls, start, count: int):
+        dates = []
+        current = cls._previous_weekday(start)
+        while len(dates) < count:
+            dates.append(current)
+            current = cls._previous_weekday(current - timedelta(days=1))
+        return dates
+
+    @staticmethod
+    def _previous_weekday(value):
+        while value.weekday() >= 5:
+            value -= timedelta(days=1)
+        return value
+
+    @classmethod
+    def _latest_completed_date(cls, now: datetime):
+        local_now = now.astimezone(TOKYO_TZ)
+        candidate = local_now.date()
+        if local_now.time() < time(17, 0):
+            candidate -= timedelta(days=1)
+        return cls._previous_weekday(candidate)
+
+    def _failed_batch(
+        self,
+        requested: Sequence[InstrumentId],
+        message: str,
+    ) -> dict[str, ObservationValue]:
+        return {
+            instrument_key(instrument): _unavailable(instrument, self.name, message)
+            for instrument in requested
+        }
 
 
 class AStockGlobalQuoteProvider:

@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 
 import httpx
@@ -79,3 +80,53 @@ def test_fred_timeout_and_malformed_rows_do_not_create_fake_values() -> None:
     assert result["brent"].stamp.availability is DataAvailability.UNAVAILABLE
     assert result["vix"].value is None
     assert result["brent"].value is None
+
+
+def test_fred_rejects_boolean_values_and_nonfinite_changes() -> None:
+    payloads = {
+        "VIXCLS": {"observations": [{"date": "2026-07-14", "value": True}]},
+        "DCOILBRENTEU": {
+            "observations": [
+                {"date": "2026-07-13", "value": "1e-308"},
+                {"date": "2026-07-14", "value": "1e308"},
+            ],
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payloads[request.url.params["series_id"]])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = FredMacroProvider(
+            api_key=SecretStr("fred-secret"),
+            client=client,
+            now=lambda: NOW,
+        ).snapshot(["vix", "brent"])
+
+    assert result["vix"].stamp.availability is DataAvailability.UNAVAILABLE
+    assert result["brent"].stamp.availability is DataAvailability.UNAVAILABLE
+
+
+def test_fred_does_not_follow_redirects_or_write_api_key_to_http_logs(caplog) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(307, headers={"location": "https://redirect.invalid/data"})
+        return httpx.Response(200, json={"observations": []})
+
+    caplog.set_level(logging.INFO, logger="httpx")
+    with httpx.Client(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+    ) as client:
+        result = FredMacroProvider(
+            api_key=SecretStr("fred-secret"),
+            client=client,
+            now=lambda: NOW,
+        ).snapshot(["vix"])
+
+    assert result["vix"].stamp.availability is DataAvailability.UNAVAILABLE
+    assert len(seen) == 1
+    assert "fred-secret" not in caplog.text

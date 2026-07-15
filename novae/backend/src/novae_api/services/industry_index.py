@@ -48,32 +48,31 @@ def _market_targets(industry: IndustryDefinition, category: str) -> dict[MarketC
 
 
 def _allocate_with_cap(
-    target: float,
-    constituents: Sequence[CatalogConstituent],
+    base_weights: Mapping[str, float],
 ) -> dict[str, float]:
-    remaining = list(constituents)
-    remaining_target = target
+    remaining = dict(base_weights)
+    remaining_target = 1.0
     allocated: dict[str, float] = {}
     while remaining and remaining_target > 1e-12:
-        coefficient_total = sum(1.0 if item.role == "core" else 0.5 for item in remaining)
+        coefficient_total = sum(remaining.values())
+        if coefficient_total <= 1e-12:
+            break
         proposals = {
-            instrument_key(item.instrument): remaining_target
-            * (1.0 if item.role == "core" else 0.5)
-            / coefficient_total
-            for item in remaining
+            key: remaining_target * base_weight / coefficient_total
+            for key, base_weight in remaining.items()
         }
         capped = [
-            item
-            for item in remaining
-            if proposals[instrument_key(item.instrument)] > MAX_CONSTITUENT_WEIGHT
+            key
+            for key in remaining
+            if proposals[key] > MAX_CONSTITUENT_WEIGHT + 1e-12
         ]
         if not capped:
             allocated.update(proposals)
             break
-        for item in capped:
-            allocated[instrument_key(item.instrument)] = MAX_CONSTITUENT_WEIGHT
+        for key in capped:
+            allocated[key] = MAX_CONSTITUENT_WEIGHT
             remaining_target -= MAX_CONSTITUENT_WEIGHT
-            remaining.remove(item)
+            remaining.pop(key)
     return allocated
 
 
@@ -82,13 +81,22 @@ def _constituent_weights(
     category: str,
 ) -> dict[str, float]:
     targets = _market_targets(industry, category)
-    weights: dict[str, float] = {}
+    base_weights: dict[str, float] = {}
     for market, target in targets.items():
         market_constituents = [
             item for item in industry.constituents if item.instrument.market is market
         ]
-        weights.update(_allocate_with_cap(target, market_constituents))
-    return weights
+        coefficient_total = sum(
+            1.0 if item.role == "core" else 0.5
+            for item in market_constituents
+        )
+        for item in market_constituents:
+            base_weights[instrument_key(item.instrument)] = (
+                target
+                * (1.0 if item.role == "core" else 0.5)
+                / coefficient_total
+            )
+    return _allocate_with_cap(base_weights)
 
 
 def _missing_stamp() -> DataStamp:
@@ -171,6 +179,8 @@ class IndustryIndexEngine:
             if key in weights and _usable(quote)
         }
         covered_weight = sum(weights[key] for key in usable)
+        nominal_weight = sum(weights.values())
+        weights_complete = nominal_weight >= 1 - 1e-9
         coverage_pct = min(100.0, covered_weight * 100)
         missing_markets = [
             market
@@ -181,7 +191,10 @@ class IndustryIndexEngine:
                 if weight > 0 and key.startswith(f"{market.value}:")
             )
         ]
-        enough_coverage = covered_weight + 1e-12 >= MINIMUM_COVERAGE
+        enough_coverage = (
+            weights_complete
+            and covered_weight + 1e-12 >= MINIMUM_COVERAGE
+        )
         change_pct = (
             sum(weights[key] * (quote.change_pct or 0) for key, quote in usable.items())
             if enough_coverage
@@ -196,6 +209,8 @@ class IndustryIndexEngine:
             tuple(usable.values()),
             coverage_pct=coverage_pct,
             enough_coverage=enough_coverage,
+            weights_complete=weights_complete,
+            nominal_weight=nominal_weight,
         )
         return IndustryIndexDetail(
             summary=IndustryIndexSummary(
@@ -220,8 +235,10 @@ class IndustryIndexEngine:
         *,
         coverage_pct: float,
         enough_coverage: bool,
+        weights_complete: bool,
+        nominal_weight: float,
     ) -> DataStamp:
-        if not enough_coverage:
+        if not weights_complete or not enough_coverage:
             availability = DataAvailability.UNAVAILABLE
         elif coverage_pct < 100 - 1e-9:
             availability = DataAvailability.STALE
@@ -238,10 +255,15 @@ class IndustryIndexEngine:
             if quote.stamp.delay_minutes is not None
         ]
         sources = sorted({quote.stamp.source for quote in quotes})
+        message = (
+            f"NOVAE 篮子指数；权重无法完整分配（已分配 {nominal_weight * 100:.1f}%）"
+            if not weights_complete
+            else f"NOVAE 篮子指数；有效权重覆盖率 {coverage_pct:.1f}%"
+        )
         return DataStamp(
             source="novae_basket" + (f":{'+'.join(sources)}" if sources else ""),
             as_of=min(timestamps) if timestamps else None,
             availability=availability,
             delay_minutes=max(delays) if delays else None,
-            message=f"NOVAE 篮子指数；有效权重覆盖率 {coverage_pct:.1f}%",
+            message=message,
         )

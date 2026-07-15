@@ -1,7 +1,9 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import logging
 from math import isfinite
+import re
 
 import httpx
 from pydantic import SecretStr
@@ -15,6 +17,25 @@ from novae_api.providers.global_market.base import delay_minutes
 
 
 FRED_OBSERVATIONS_URL = "https://api.stlouisfed.org/fred/series/observations"
+FRED_SECRET_PATTERN = re.compile(r"([?&]api_key=)[^&\s\"]+")
+
+
+class _FredSecretFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = FRED_SECRET_PATTERN.sub(r"\1[REDACTED]", str(record.msg))
+        if isinstance(record.args, tuple):
+            cleaned = []
+            for value in record.args:
+                text = str(value)
+                redacted = FRED_SECRET_PATTERN.sub(r"\1[REDACTED]", text)
+                cleaned.append(redacted if redacted != text else value)
+            record.args = tuple(cleaned)
+        return True
+
+
+HTTPX_LOGGER = logging.getLogger("httpx")
+if not any(isinstance(item, _FredSecretFilter) for item in HTTPX_LOGGER.filters):
+    HTTPX_LOGGER.addFilter(_FredSecretFilter())
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +73,8 @@ def _unavailable(factor: MacroFactor, message: str) -> ObservationValue:
 
 
 def _number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         parsed = float(value)
     except (TypeError, ValueError):
@@ -71,7 +94,7 @@ class FredMacroProvider:
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._api_key = api_key
-        self._client = client or httpx.Client(timeout=timeout, follow_redirects=True)
+        self._client = client or httpx.Client(timeout=timeout, follow_redirects=False)
         self._owns_client = client is None
         self._timeout = timeout
         self._now = now or (lambda: datetime.now(timezone.utc))
@@ -108,6 +131,7 @@ class FredMacroProvider:
                     "limit": 10,
                 },
                 timeout=self._timeout,
+                follow_redirects=False,
             )
             response.raise_for_status()
             payload = response.json()
@@ -141,6 +165,8 @@ class FredMacroProvider:
         change_pct = None
         if previous not in (None, 0):
             change_pct = (value / previous - 1) * 100
+            if not isfinite(change_pct):
+                return _unavailable(factor, "FRED 响应包含无效涨跌幅")
         now = self._now()
         age = delay_minutes(as_of, now)
         availability = DataAvailability.DELAYED if age <= 5 * 24 * 60 else DataAvailability.STALE

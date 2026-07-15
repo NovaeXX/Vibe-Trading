@@ -1,3 +1,5 @@
+from threading import Lock
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from novae_api.config import get_settings
@@ -24,6 +26,7 @@ from novae_api.storage.database import Database
 
 
 router = APIRouter(tags=["global-observation"])
+SERVICE_CREATION_LOCK = Lock()
 
 
 def create_global_observation_service() -> GlobalObservationService:
@@ -66,8 +69,11 @@ def create_global_observation_service() -> GlobalObservationService:
 def get_global_observation_service(request: Request) -> GlobalObservationService:
     service = getattr(request.app.state, "global_observation_service", None)
     if service is None:
-        service = create_global_observation_service()
-        request.app.state.global_observation_service = service
+        with SERVICE_CREATION_LOCK:
+            service = getattr(request.app.state, "global_observation_service", None)
+            if service is None:
+                service = create_global_observation_service()
+                request.app.state.global_observation_service = service
     return service
 
 
@@ -85,14 +91,18 @@ def read_global_observation(
 )
 def read_global_observation_industry(
     industry_id: str,
+    category: str | None = Query(default=None),
     refresh: bool = Query(default=False),
     service: GlobalObservationService = Depends(get_global_observation_service),
 ) -> IndustryIndexDetail:
     try:
-        return service.get_industry(industry_id, force_refresh=refresh)
+        return service.get_industry(
+            industry_id,
+            category=category,
+            force_refresh=refresh,
+        )
     except KeyError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="未找到该产业指数",
         ) from exc
-

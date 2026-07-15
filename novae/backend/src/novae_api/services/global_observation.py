@@ -38,12 +38,18 @@ DEFAULT_QUOTE_TTLS = {
 class _CacheEntry:
     values: dict[str, ObservationValue]
     fetched_at: datetime
+    warnings: tuple[DataWarning, ...] = ()
 
 
-def _is_usable(value: ObservationValue | None) -> bool:
+def _is_usable(
+    value: ObservationValue | None,
+    *,
+    require_change: bool = False,
+) -> bool:
     return bool(
         value is not None
         and value.value is not None
+        and (not require_change or value.change_pct is not None)
         and value.stamp.availability is not DataAvailability.UNAVAILABLE
     )
 
@@ -87,7 +93,8 @@ class GlobalObservationService:
         self._quote_ttls = {**DEFAULT_QUOTE_TTLS, **(quote_ttl_seconds or {})}
         self._refresh_cooldown = refresh_cooldown_seconds
         self._cache: dict[str, _CacheEntry] = {}
-        self._latest_details: dict[str, IndustryIndexDetail] = {}
+        self._industry_contexts = self._build_industry_contexts()
+        self._latest_details: dict[tuple[str, str], IndustryIndexDetail] = {}
         self._last_forced_refresh_at: datetime | None = None
         self._refresh_lock = Lock()
 
@@ -101,13 +108,33 @@ class GlobalObservationService:
         self,
         industry_id: str,
         *,
+        category: str | None = None,
         force_refresh: bool = False,
     ) -> IndustryIndexDetail:
+        context_key = self._resolve_industry_context(industry_id, category)
         self.get_snapshot(force_refresh=force_refresh)
         try:
-            return self._latest_details[industry_id]
+            return self._latest_details[context_key]
         except KeyError as exc:
             raise KeyError(industry_id) from exc
+
+    def _resolve_industry_context(
+        self,
+        industry_id: str,
+        category: str | None,
+    ) -> tuple[str, str]:
+        if category is not None:
+            key = (industry_id, category)
+            if key not in self._industry_contexts:
+                raise KeyError(industry_id)
+            return key
+        global_key = (industry_id, "全球产业")
+        if global_key in self._industry_contexts:
+            return global_key
+        for key in self._industry_contexts:
+            if key[0] == industry_id:
+                return key
+        raise KeyError(industry_id)
 
     def _allow_force_refresh(self, requested: bool, now: datetime) -> bool:
         if not requested:
@@ -135,6 +162,7 @@ class GlobalObservationService:
             missing_factory=self._missing_macro,
             now=now,
             force_refresh=force_refresh,
+            require_change=False,
         )
         warnings.extend(section_warnings)
 
@@ -163,11 +191,12 @@ class GlobalObservationService:
                 ),
                 now=now,
                 force_refresh=force_refresh,
+                require_change=True,
             )
             quote_values.update(market_values)
             warnings.extend(section_warnings)
 
-        details: dict[str, IndustryIndexDetail] = {}
+        details: dict[tuple[str, str], IndustryIndexDetail] = {}
         global_summaries = []
         for industry in self._catalog.global_industries:
             detail = self._calculate_industry(
@@ -175,7 +204,7 @@ class GlobalObservationService:
                 category="全球产业",
                 quotes=quote_values,
             )
-            details[industry.id] = detail
+            details[(industry.id, "全球产业")] = detail
             global_summaries.append(detail.summary)
             self._append_index_warning(warnings, detail)
 
@@ -188,7 +217,7 @@ class GlobalObservationService:
                     category=category.name,
                     quotes=quote_values,
                 )
-                details[industry.id] = detail
+                details[(industry.id, category.name)] = detail
                 summaries.append(detail.summary)
                 self._append_index_warning(warnings, detail)
             ai_categories.append(
@@ -223,12 +252,13 @@ class GlobalObservationService:
         missing_factory: Callable[[str], ObservationValue],
         now: datetime,
         force_refresh: bool,
+        require_change: bool,
     ) -> tuple[dict[str, ObservationValue], list[DataWarning]]:
         cached = self._load_cached(key)
         if cached is not None and not force_refresh:
             age = (now - cached.fetched_at).total_seconds()
             if age <= ttl_seconds:
-                return cached.values, []
+                return cached.values, list(cached.warnings)
 
         loader_failed = False
         try:
@@ -243,9 +273,9 @@ class GlobalObservationService:
         for item_id in expected_ids:
             current = loaded.get(item_id)
             previous = cached.values.get(item_id) if cached is not None else None
-            if _is_usable(current):
+            if _is_usable(current, require_change=require_change):
                 values[item_id] = current
-            elif _is_usable(previous):
+            elif _is_usable(previous, require_change=require_change):
                 values[item_id] = _stale_copy(previous)
                 used_stale_cache = True
             else:
@@ -270,8 +300,20 @@ class GlobalObservationService:
                 ),
             )
 
-        self._cache[key] = _CacheEntry(values=values, fetched_at=now)
-        self._persist(key, values, now=now, ttl_seconds=ttl_seconds)
+        completed_at = self._now()
+        warning_tuple = tuple(warnings)
+        self._cache[key] = _CacheEntry(
+            values=values,
+            fetched_at=completed_at,
+            warnings=warning_tuple,
+        )
+        self._persist(
+            key,
+            values,
+            warnings=warning_tuple,
+            now=completed_at,
+            ttl_seconds=ttl_seconds,
+        )
         return values, warnings
 
     def _load_cached(self, key: str) -> _CacheEntry | None:
@@ -290,6 +332,11 @@ class GlobalObservationService:
         cached = _CacheEntry(
             values=persisted.result.data,
             fetched_at=persisted.updated_at,
+            warnings=tuple(
+                warning
+                for raw in persisted.result.warnings
+                if (warning := self._parse_warning(raw)) is not None
+            ),
         )
         self._cache[key] = cached
         return cached
@@ -299,6 +346,7 @@ class GlobalObservationService:
         key: str,
         values: dict[str, ObservationValue],
         *,
+        warnings: tuple[DataWarning, ...],
         now: datetime,
         ttl_seconds: int,
     ) -> None:
@@ -314,6 +362,7 @@ class GlobalObservationService:
             source="+".join(sources) or "unavailable",
             as_of=max(timestamps, default=now),
             data=values,
+            warnings=tuple(warning.model_dump_json() for warning in warnings),
         )
         try:
             self._persistent_cache.put(
@@ -335,6 +384,9 @@ class GlobalObservationService:
             for constituent in industry.constituents:
                 key = instrument_key(constituent.instrument)
                 grouped[constituent.instrument.market][key] = constituent.instrument
+            for market, symbol in industry.official_indices.items():
+                instrument = InstrumentId(market=market, symbol=symbol)
+                grouped[market][instrument_key(instrument)] = instrument
         return {
             market: tuple(values.values())
             for market, values in grouped.items()
@@ -361,7 +413,10 @@ class GlobalObservationService:
             (
                 quotes.get(f"{market.value}:{symbol}")
                 for market, symbol in industry.official_indices.items()
-                if _is_usable(quotes.get(f"{market.value}:{symbol}"))
+                if _is_usable(
+                    quotes.get(f"{market.value}:{symbol}"),
+                    require_change=True,
+                )
             ),
             None,
         )
@@ -371,6 +426,25 @@ class GlobalObservationService:
             quotes=quotes,
             official=official,
         )
+
+    def _build_industry_contexts(
+        self,
+    ) -> dict[tuple[str, str], IndustryDefinition]:
+        contexts = {
+            (industry.id, "全球产业"): industry
+            for industry in self._catalog.global_industries
+        }
+        for category in self._catalog.ai_categories:
+            for industry in category.industries:
+                contexts[(industry.id, category.name)] = industry
+        return contexts
+
+    @staticmethod
+    def _parse_warning(raw: str) -> DataWarning | None:
+        try:
+            return DataWarning.model_validate_json(raw)
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _append_index_warning(
@@ -429,4 +503,3 @@ class GlobalObservationService:
                 message=message,
             ),
         )
-

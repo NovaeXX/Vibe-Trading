@@ -21,6 +21,8 @@ def timed_availability(
     live_minutes: int,
     delayed_minutes: int,
 ) -> DataAvailability:
+    if (as_of - now).total_seconds() > 5 * 60:
+        return DataAvailability.UNAVAILABLE
     age = delay_minutes(as_of, now)
     if age <= live_minutes:
         return DataAvailability.LIVE

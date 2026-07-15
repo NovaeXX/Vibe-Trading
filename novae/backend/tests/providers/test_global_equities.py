@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -98,21 +98,139 @@ def test_alpaca_nonfinite_price_is_unavailable() -> None:
     assert result[instrument_key(nvda)].stamp.availability is DataAvailability.UNAVAILABLE
 
 
-def test_jquants_uses_v2_api_and_marks_daily_quote_delayed() -> None:
-    toyota = InstrumentId(market=MarketCode.JP, symbol="7203")
+def test_alpaca_uses_price_and_timestamp_from_the_same_snapshot_record() -> None:
+    nvda = InstrumentId(market=MarketCode.US, symbol="NVDA")
+    minute_at = NOW - timedelta(minutes=25)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v2/equities/bars/daily"
-        assert request.url.params["code"] == "7203"
-        assert request.headers["x-api-key"] == "jquants-key"
+    def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
             json={
-                "data": [
-                    {"Date": "2026-07-13", "Code": "72030", "C": 3000.0, "AdjC": 3000.0},
-                    {"Date": "2026-07-14", "Code": "72030", "C": 3030.0, "AdjC": 3030.0},
-                ],
+                "NVDA": {
+                    "latestTrade": {"p": "invalid", "t": "2026-07-15T02:29:50Z"},
+                    "minuteBar": {"c": 190.0, "t": minute_at.isoformat()},
+                    "prevDailyBar": {"c": 185.0},
+                },
             },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = AlpacaIexQuoteProvider(
+            api_key_id=SecretStr("key"),
+            api_secret_key=SecretStr("secret"),
+            client=client,
+            now=lambda: NOW,
+        ).quotes([nvda])
+
+    quote = result[instrument_key(nvda)]
+    assert quote.value == 190.0
+    assert quote.stamp.as_of == minute_at
+    assert quote.stamp.availability is DataAvailability.STALE
+
+
+def test_alpaca_rejects_boolean_price_and_nonfinite_change() -> None:
+    boolean_price = InstrumentId(market=MarketCode.US, symbol="BOOL")
+    infinite_change = InstrumentId(market=MarketCode.US, symbol="INF")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "BOOL": {
+                    "latestTrade": {"p": True, "t": "2026-07-15T02:29:30Z"},
+                    "prevDailyBar": {"c": 1.0},
+                },
+                "INF": {
+                    "latestTrade": {"p": 1e308, "t": "2026-07-15T02:29:30Z"},
+                    "prevDailyBar": {"c": 1e-308},
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = AlpacaIexQuoteProvider(
+            api_key_id=SecretStr("key"),
+            api_secret_key=SecretStr("secret"),
+            client=client,
+            now=lambda: NOW,
+        ).quotes([boolean_price, infinite_change])
+
+    assert result[instrument_key(boolean_price)].stamp.availability is DataAvailability.UNAVAILABLE
+    assert result[instrument_key(infinite_change)].stamp.availability is DataAvailability.UNAVAILABLE
+
+
+def test_alpaca_rejects_future_quotes_and_does_not_follow_secret_bearing_redirects() -> None:
+    future = InstrumentId(market=MarketCode.US, symbol="FUTURE")
+    redirected = InstrumentId(market=MarketCode.US, symbol="REDIRECT")
+
+    def future_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "FUTURE": {
+                    "latestTrade": {
+                        "p": 100.0,
+                        "t": (NOW + timedelta(minutes=10)).isoformat(),
+                    },
+                    "prevDailyBar": {"c": 99.0},
+                },
+            },
+        )
+
+    seen: list[httpx.Request] = []
+
+    def redirect_handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(307, headers={"location": "https://redirect.invalid/data"})
+        return httpx.Response(200, json={})
+
+    with httpx.Client(transport=httpx.MockTransport(future_handler)) as client:
+        future_result = AlpacaIexQuoteProvider(
+            api_key_id=SecretStr("key"),
+            api_secret_key=SecretStr("secret"),
+            client=client,
+            now=lambda: NOW,
+        ).quotes([future])
+    with httpx.Client(
+        transport=httpx.MockTransport(redirect_handler),
+        follow_redirects=True,
+    ) as client:
+        redirect_result = AlpacaIexQuoteProvider(
+            api_key_id=SecretStr("key"),
+            api_secret_key=SecretStr("secret"),
+            client=client,
+            now=lambda: NOW,
+        ).quotes([redirected])
+
+    assert future_result[instrument_key(future)].stamp.availability is DataAvailability.UNAVAILABLE
+    assert redirect_result[instrument_key(redirected)].stamp.availability is DataAvailability.UNAVAILABLE
+    assert len(seen) == 1
+
+
+def test_jquants_batches_all_symbols_by_date_and_marks_daily_quote_delayed() -> None:
+    toyota = InstrumentId(market=MarketCode.JP, symbol="7203")
+    sony = InstrumentId(market=MarketCode.JP, symbol="6758")
+    requested_dates: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v2/equities/bars/daily"
+        assert "code" not in request.url.params
+        assert request.headers["x-api-key"] == "jquants-key"
+        requested_dates.append(request.url.params["date"])
+        rows = {
+            "20260714": [
+                {"Date": "2026-07-14", "Code": "72030", "C": 3030.0, "AdjC": 3030.0},
+                {"Date": "2026-07-14", "Code": "67580", "C": 4200.0, "AdjC": 4200.0},
+            ],
+            "20260713": [
+                {"Date": "2026-07-13", "Code": "72030", "C": 3000.0, "AdjC": 3000.0},
+                {"Date": "2026-07-13", "Code": "67580", "C": 4100.0, "AdjC": 4100.0},
+            ],
+        }
+        return httpx.Response(
+            200,
+            json={"data": rows.get(request.url.params["date"], [])},
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
@@ -120,26 +238,33 @@ def test_jquants_uses_v2_api_and_marks_daily_quote_delayed() -> None:
             api_key=SecretStr("jquants-key"),
             client=client,
             now=lambda: NOW,
-        ).quotes([toyota])
+        ).quotes([toyota, sony])
 
     quote = result[instrument_key(toyota)]
     assert quote.value == 3030.0
     assert quote.change_pct == pytest.approx(1.0)
     assert quote.stamp.availability is DataAvailability.DELAYED
+    assert result[instrument_key(sony)].change_pct == pytest.approx((4200 / 4100 - 1) * 100)
+    assert requested_dates == ["20260714", "20260713"]
 
 
-def test_jquants_old_free_plan_data_is_stale_and_missing_key_is_unavailable() -> None:
+def test_jquants_falls_back_to_free_plan_window_with_at_most_five_requests() -> None:
     toyota = InstrumentId(market=MarketCode.JP, symbol="7203")
+    requested_dates: list[str] = []
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_dates.append(request.url.params["date"])
+        rows = {
+            "20260421": [
+                {"Date": "2026-04-21", "Code": "72030", "C": 2910.0, "AdjC": 2910.0},
+            ],
+            "20260420": [
+                {"Date": "2026-04-20", "Code": "72030", "C": 2900.0, "AdjC": 2900.0},
+            ],
+        }
         return httpx.Response(
             200,
-            json={
-                "data": [
-                    {"Date": "2026-04-20", "Code": "72030", "C": 2900.0, "AdjC": 2900.0},
-                    {"Date": "2026-04-21", "Code": "72030", "C": 2910.0, "AdjC": 2910.0},
-                ],
-            },
+            json={"data": rows.get(request.url.params["date"], [])},
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
@@ -152,6 +277,8 @@ def test_jquants_old_free_plan_data_is_stale_and_missing_key_is_unavailable() ->
 
     assert stale[instrument_key(toyota)].stamp.availability is DataAvailability.STALE
     assert unavailable[instrument_key(toyota)].stamp.availability is DataAvailability.UNAVAILABLE
+    assert requested_dates == ["20260714", "20260713", "20260421", "20260420"]
+    assert len(requested_dates) <= 5
 
 
 def test_a_stock_adapter_reuses_existing_quote_router() -> None:

@@ -1,8 +1,12 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from types import SimpleNamespace
+import time
 
 from fastapi.testclient import TestClient
 
 from novae_api.main import app
+from novae_api.api.routes import global_observation as route_module
 from novae_api.models.global_observation import (
     AiIndustryCategory,
     DataAvailability,
@@ -83,13 +87,21 @@ def detail() -> IndustryIndexDetail:
 class StubGlobalObservationService:
     def __init__(self) -> None:
         self.refresh_values = []
+        self.categories = []
 
     def get_snapshot(self, *, force_refresh: bool = False):
         self.refresh_values.append(force_refresh)
         return snapshot()
 
-    def get_industry(self, industry_id: str, *, force_refresh: bool = False):
+    def get_industry(
+        self,
+        industry_id: str,
+        *,
+        category: str | None = None,
+        force_refresh: bool = False,
+    ):
         self.refresh_values.append(force_refresh)
+        self.categories.append(category)
         if industry_id == "missing":
             raise KeyError(industry_id)
         return detail()
@@ -118,7 +130,7 @@ def test_global_observation_industry_detail_and_missing_id() -> None:
     try:
         client = TestClient(app)
         response = client.get(
-            "/api/novae/v1/global-observation/industries/cpo",
+            "/api/novae/v1/global-observation/industries/cpo?category=高速互联",
         )
         missing = client.get(
             "/api/novae/v1/global-observation/industries/missing",
@@ -129,4 +141,28 @@ def test_global_observation_industry_detail_and_missing_id() -> None:
     assert response.status_code == 200
     assert response.json()["constituents"][0]["name"] == "中际旭创"
     assert missing.status_code == 404
+    assert service.categories == ["高速互联", None]
 
+
+def test_service_is_created_once_when_first_requests_arrive_together(monkeypatch) -> None:
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    instances = []
+
+    def create_service():
+        time.sleep(0.05)
+        service = object()
+        instances.append(service)
+        return service
+
+    monkeypatch.setattr(route_module, "create_global_observation_service", create_service)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        services = list(
+            executor.map(
+                lambda _index: route_module.get_global_observation_service(request),
+                range(2),
+            ),
+        )
+
+    assert len(instances) == 1
+    assert services[0] is services[1]
