@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   LiveQuoteBatch,
@@ -161,6 +161,26 @@ const emptySparklines: SparklineBatch = {
   missing_symbols: [],
 };
 
+const originalMatchMedia = window.matchMedia;
+
+function useMobileViewport() {
+  const mediaQuery = {
+    media: "(max-width: 767px)",
+    matches: true,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => true,
+  } as MediaQueryList;
+  window.matchMedia = () => mediaQuery;
+}
+
+afterEach(() => {
+  window.matchMedia = originalMatchMedia;
+});
+
 describe("RadarPage", () => {
   it("filters by risk without inventing missing historical win rates", async () => {
     const user = userEvent.setup();
@@ -189,8 +209,7 @@ describe("RadarPage", () => {
     expect(screen.getByText("乙公司")).toBeInTheDocument();
   });
 
-  it("shows exact dimension coverage instead of a generic warning", async () => {
-    const user = userEvent.setup();
+  it("keeps backend quality metadata out of the radar workspace", async () => {
     render(
       <RadarPage
         loadRanking={vi.fn().mockResolvedValue(response)}
@@ -200,14 +219,36 @@ describe("RadarPage", () => {
       />,
     );
 
-    expect(await screen.findByText("数据质量 6/7")).toBeInTheDocument();
+    expect(await screen.findByText("甲公司")).toBeInTheDocument();
+    expect(screen.queryByText("数据质量 6/7")).not.toBeInTheDocument();
     expect(screen.queryByText("部分维度缺失或使用降级数据")).not.toBeInTheDocument();
+  });
 
-    await user.click(screen.getByRole("button", { name: "查看数据质量详情" }));
+  it("places mobile search, filters, and sorting before a compact stock card", async () => {
+    useMobileViewport();
+    const { container } = render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
 
-    expect(screen.getByText("主力资金")).toBeInTheDocument();
-    expect(screen.getByText("1/2（50.0%）")).toBeInTheDocument();
-    expect(screen.getByText("1 只股票缺少该维度")).toBeInTheDocument();
+    const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    const toolbar = screen.getByLabelText("榜单筛选");
+    const search = within(toolbar).getByRole("searchbox", { name: "搜索股票" });
+    const filter = within(toolbar).getByRole("button", { name: "打开筛选" });
+    const sort = within(toolbar).getByRole("button", { name: "打开排序" });
+
+    expect(search.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(filter.compareDocumentPosition(sort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
+
+    const firstIdentity = within(firstCard).getByText("甲公司").closest(".stock-name-line");
+    expect(firstIdentity).toHaveTextContent("甲公司SH · 600001");
+    expect(within(firstCard).getByRole("button", { name: "关注 甲公司" })).toBeInTheDocument();
   });
 
   it("filters the radar by entry state", async () => {

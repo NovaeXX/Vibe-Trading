@@ -2,7 +2,6 @@ import { ArrowDown, ArrowUp, Cat, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { FilterBar } from "../components/ranking/FilterBar";
-import { DataQualityBar } from "../components/ranking/DataQualityBar";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
@@ -113,7 +112,7 @@ export function RadarPage({
         label: "股票",
         width: 176,
         stickyLeft: 64,
-        render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><WatchButton stock={row} source="radar" /></div><span>{row.exchange} · {row.code}</span></div>,
+        render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.exchange} · {row.code}</span><WatchButton stock={row} source="radar" /></div></div>,
       },
       {
         id: "price",
@@ -235,15 +234,23 @@ export function RadarPage({
         {feed.pending ? (
           <div className="ranking-update-banner"><span>后台榜单有 {feed.changeCount} 项排名变化，当前阅读位置已保留。</span><button type="button" onClick={feed.applyPending}>应用新排名</button></div>
         ) : null}
-        <DataQualityBar quality={feed.data?.data_quality} warnings={feed.data?.meta.warnings} />
-
         {feed.loading && !feed.data ? (
           <div className="ranking-loading" role="status"><Cat aria-hidden="true" size={28} /><span>正在读取最近一次真实榜单...</span></div>
         ) : feed.error && !feed.data ? (
           <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>实时雷达暂不可用</h2><p>{feed.error}</p></div><button type="button" onClick={() => void feed.refresh()}>重新读取</button></div>
         ) : feed.data ? (
           <>
-            <FilterBar filters={preferences.filters} sectors={sectors} showEntryState onChange={changeFilters} />
+            <FilterBar
+              filters={preferences.filters}
+              sectors={sectors}
+              showEntryState
+              mobileSort={{
+                options: columns.filter((column) => column.sortValue).map((column) => ({ id: column.id, label: column.label })),
+                value: preferences.sort,
+                onChange: preferences.setSort,
+              }}
+              onChange={changeFilters}
+            />
             <RankingTable
               rows={rows}
               columns={columns}
@@ -254,6 +261,7 @@ export function RadarPage({
               onVisibleCodes={setVisibleCodes}
               initialScrollOffset={preferences.scrollOffset}
               onScrollOffsetChange={preferences.setScrollOffset}
+              hideMobileSortControls
             />
           </>
         ) : null}

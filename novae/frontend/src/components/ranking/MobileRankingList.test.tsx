@@ -21,9 +21,17 @@ const columns: RankingColumn<Row>[] = [
   { id: "confidence", label: "确信度", width: 100, sortValue: (row) => row.confidence, render: (row) => row.confidence },
 ];
 
-function Harness({ onVisibleCodes, onSelect }: { onVisibleCodes: (codes: string[]) => void; onSelect: (row: Row) => void }) {
+function Harness({
+  onVisibleCodes,
+  onSelect,
+  hideSortControls = false,
+}: {
+  onVisibleCodes: (codes: string[]) => void;
+  onSelect: (row: Row) => void;
+  hideSortControls?: boolean;
+}) {
   const [sort, setSort] = useState<RankingSort | null>(null);
-  return <MobileRankingList rows={rows} columns={columns} sort={sort} onSortChange={setSort} onSelect={onSelect} onVisibleCodes={onVisibleCodes} selectedCode="600002" />;
+  return <MobileRankingList rows={rows} columns={columns} sort={sort} onSortChange={setSort} onSelect={onSelect} onVisibleCodes={onVisibleCodes} selectedCode="600002" hideSortControls={hideSortControls} />;
 }
 
 describe("MobileRankingList", () => {
@@ -73,5 +81,18 @@ describe("MobileRankingList", () => {
     const [firstCard] = screen.getAllByTestId("mobile-ranking-row");
     expect(firstCard).toHaveAttribute("data-index", "0");
     expect(firstCard.style.height).toBe("");
+  });
+
+  it("can defer mobile sorting to the shared filter toolbar", () => {
+    const { container } = render(
+      <Harness
+        onVisibleCodes={() => undefined}
+        onSelect={() => undefined}
+        hideSortControls
+      />,
+    );
+
+    expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "打开排序" })).not.toBeInTheDocument();
   });
 });

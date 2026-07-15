@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_RANKING_FILTERS, FilterBar } from "./FilterBar";
+import type { RankingSort } from "./RankingTable";
 
 const originalMatchMedia = window.matchMedia;
 
@@ -23,12 +24,18 @@ function useMobileViewport() {
 
 function Harness() {
   const [filters, setFilters] = useState(DEFAULT_RANKING_FILTERS);
+  const [sort, setSort] = useState<RankingSort | null>(null);
   return (
     <FilterBar
       filters={filters}
       sectors={["半导体", "医药"]}
       showEntryState
       onChange={setFilters}
+      mobileSort={{
+        options: [{ id: "score", label: "综合评分" }],
+        value: sort,
+        onChange: setSort,
+      }}
     />
   );
 }
@@ -44,6 +51,7 @@ describe("FilterBar", () => {
     render(<Harness />);
 
     expect(screen.getByRole("searchbox", { name: "搜索股票" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开排序" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "筛选条件" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "打开筛选" }));
@@ -54,5 +62,9 @@ describe("FilterBar", () => {
 
     expect(screen.queryByRole("dialog", { name: "筛选条件" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "打开筛选，已启用 1 项" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "打开排序" }));
+    await user.selectOptions(screen.getByLabelText("移动榜单排序"), "score");
+    expect(screen.getByRole("button", { name: "完成排序" })).toBeInTheDocument();
   });
 });

@@ -14,6 +14,7 @@ interface MobileRankingListProps<Row extends { code: string }> {
   onVisibleCodes?: (codes: string[]) => void;
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
+  hideSortControls?: boolean;
 }
 
 function compareValues(
@@ -68,6 +69,7 @@ export function MobileRankingList<Row extends { code: string }>({
   onVisibleCodes,
   initialScrollOffset = 0,
   onScrollOffsetChange,
+  hideSortControls = false,
 }: MobileRankingListProps<Row>) {
   const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -87,7 +89,7 @@ export function MobileRankingList<Row extends { code: string }>({
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => 188,
+    estimateSize: () => 164,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -98,9 +100,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * 188,
-        end: (index + 1) * 188,
-        size: 188,
+        start: index * 164,
+        end: (index + 1) * 164,
+        size: 164,
         lane: 0,
       }));
   const visibleSignature = renderedRows
@@ -124,12 +126,14 @@ export function MobileRankingList<Row extends { code: string }>({
   return (
     <>
       <section className="mobile-ranking-list" aria-label="移动榜单">
-        <div className="mobile-ranking-controls">
-          <button className="mobile-sort-trigger" type="button" aria-label="打开排序" onClick={() => setSortOpen(true)}>
-            <ArrowUpDown aria-hidden="true" size={17} />
-            <span>{sortLabel ? `${sortLabel} · ${sort?.direction === "asc" ? "升序" : "降序"}` : "默认排序"}</span>
-          </button>
-        </div>
+        {!hideSortControls ? (
+          <div className="mobile-ranking-controls">
+            <button className="mobile-sort-trigger" type="button" aria-label="打开排序" onClick={() => setSortOpen(true)}>
+              <ArrowUpDown aria-hidden="true" size={17} />
+              <span>{sortLabel ? `${sortLabel} · ${sort?.direction === "asc" ? "升序" : "降序"}` : "默认排序"}</span>
+            </button>
+          </div>
+        ) : null}
         <div
           className="mobile-ranking-viewport"
           ref={viewportRef}
@@ -156,7 +160,7 @@ export function MobileRankingList<Row extends { code: string }>({
                 >
                   <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
                     <div className="mobile-ranking-card-heading">
-                      {rankColumn ? <span className="mobile-rank">{rankColumn.render(row)}</span> : null}
+                      {rankColumn ? <div className="mobile-rank">{rankColumn.render(row)}</div> : null}
                       <div className="mobile-stock">{stockColumn?.render(row) ?? row.code}</div>
                     </div>
                     <dl className="mobile-ranking-metrics">
@@ -175,7 +179,7 @@ export function MobileRankingList<Row extends { code: string }>({
         </div>
       </section>
 
-      {sortOpen ? (
+      {!hideSortControls && sortOpen ? (
         <div className="ranking-sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setSortOpen(false)}>
           <section className="ranking-sheet ranking-sort-sheet" role="dialog" aria-modal="true" aria-labelledby="ranking-sort-title" onKeyDown={(event) => event.key === "Escape" && setSortOpen(false)}>
             <header className="ranking-sheet-header">
