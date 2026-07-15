@@ -3,6 +3,7 @@ import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from novae_api.models.news_report import DailyNewsReportContent
 from novae_api.models.report import ReportStatus, ReportVersion
 from novae_api.storage.database import Database
 
@@ -21,6 +22,11 @@ def _row_to_report(row: sqlite3.Row) -> ReportVersion:
         content_hash=row["content_hash"],
         status=ReportStatus(row["status"]),
         content_markdown=row["content_markdown"],
+        content=(
+            DailyNewsReportContent.model_validate(json.loads(row["content_json"]))
+            if row["content_json"]
+            else None
+        ),
         data_as_of=datetime.fromisoformat(row["data_as_of"]),
         created_at=datetime.fromisoformat(row["created_at"]),
         metadata=json.loads(row["metadata_json"] or "{}"),
@@ -38,6 +44,7 @@ class ReportStore:
         report_type: str,
         content_hash: str,
         content_markdown: str,
+        content: DailyNewsReportContent | None = None,
         data_as_of: datetime,
         metadata: dict,
         created_at: datetime | None = None,
@@ -54,8 +61,8 @@ class ReportStore:
                 """
                 INSERT INTO report_versions (
                     id, owner_id, report_type, content_hash, status,
-                    content_markdown, data_as_of, metadata_json, created_at
-                ) VALUES (?, ?, ?, ?, 'succeeded', ?, ?, ?, ?)
+                    content_markdown, content_json, data_as_of, metadata_json, created_at
+                ) VALUES (?, ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?)
                 ON CONFLICT(owner_id, report_type, content_hash) DO NOTHING
                 """,
                 (
@@ -64,6 +71,15 @@ class ReportStore:
                     kind,
                     content_hash.strip(),
                     markdown,
+                    (
+                        json.dumps(
+                            content.model_dump(mode="json"),
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        )
+                        if content is not None
+                        else None
+                    ),
                     _storage_time(data_as_of),
                     json.dumps(metadata, ensure_ascii=False, separators=(",", ":")),
                     _storage_time(created),
@@ -116,9 +132,12 @@ class ReportStore:
         parameters: list[str | int] = [owner_id.strip(), report_type.strip()]
         normalized_query = (query or "").strip()
         if normalized_query:
-            sql += " AND (content_markdown LIKE ? OR metadata_json LIKE ?)"
+            sql += (
+                " AND (content_markdown LIKE ? OR content_json LIKE ? "
+                "OR metadata_json LIKE ?)"
+            )
             pattern = f"%{normalized_query}%"
-            parameters.extend((pattern, pattern))
+            parameters.extend((pattern, pattern, pattern))
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         parameters.append(limit)
         with self._database.connection() as connection:

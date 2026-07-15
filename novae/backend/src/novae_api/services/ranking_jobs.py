@@ -62,20 +62,26 @@ class RankingJobService:
         with self._lock:
             self._runners[normalized_kind] = runner
 
-    def trigger(self, kind: str, *, authorized: bool) -> JobState:
+    def trigger(
+        self,
+        kind: str,
+        *,
+        authorized: bool,
+        runner: Runner | None = None,
+    ) -> JobState:
         if not authorized:
             raise JobAuthorizationRequired("heavy ranking refresh requires authorization")
         normalized_kind = kind.strip()
         with self._lock:
             self._recover_stale()
-            runner = self._runners.get(normalized_kind)
-            if runner is None:
+            selected_runner = runner or self._runners.get(normalized_kind)
+            if selected_runner is None:
                 raise RankingJobUnavailable(normalized_kind)
             try:
                 job = self._jobs.start(normalized_kind)
             except JobAlreadyRunning as error:
                 return self._jobs.get(error.job_id)
-            future = self._executor.submit(self._execute, job.id, runner)
+            future = self._executor.submit(self._execute, job.id, selected_runner)
             self._futures[job.id] = future
             future.add_done_callback(lambda _: self._forget_future(job.id))
             return job

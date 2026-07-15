@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import Field, field_validator
 
 from novae_api.models.common import ContractModel, JobState, require_timezone
+from novae_api.models.news_report import DailyNewsReportContent
 
 
 class ReportStatus(str, Enum):
@@ -21,6 +22,7 @@ class ReportVersion(ContractModel):
     content_hash: str = Field(min_length=1)
     status: ReportStatus
     content_markdown: str | None = None
+    content: DailyNewsReportContent | None = None
     data_as_of: datetime
     created_at: datetime
     metadata: dict[str, Any] = Field(default_factory=dict)

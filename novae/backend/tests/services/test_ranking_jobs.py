@@ -79,6 +79,22 @@ def test_failed_ranking_job_records_error(tmp_path) -> None:
     assert service.get_latest_result("radar") is None
 
 
+def test_one_shot_runner_can_execute_without_being_registered(tmp_path) -> None:
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        service = make_service(tmp_path, lambda: {"rows": []}, executor)
+        running = service.trigger(
+            "daily_report:member-1",
+            authorized=True,
+            runner=lambda: {"report_id": "report-1"},
+        )
+        completed = service.wait(running.id, timeout=2)
+
+    assert completed.status is JobStatus.SUCCEEDED
+    assert service.get_latest_result("daily_report:member-1") == {
+        "report_id": "report-1"
+    }
+
+
 def test_service_marks_interrupted_running_job_as_failed_on_restart(tmp_path) -> None:
     database = Database(tmp_path / "novae.db")
     database.initialize()

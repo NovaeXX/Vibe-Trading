@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -121,5 +121,8 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """,
         "DROP TABLE watchlist_items",
         "ALTER TABLE watchlist_items_v4 RENAME TO watchlist_items",
+    ),
+    5: (
+        "ALTER TABLE report_versions ADD COLUMN content_json TEXT",
     ),
 }
