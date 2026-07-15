@@ -293,4 +293,42 @@ describe("WatchlistProvider", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(retryApi.read).toHaveBeenCalledTimes(1);
   });
+
+  it("ignores an in-flight server read after the provider unmounts", async () => {
+    window.localStorage.setItem(WATCHLIST_STORAGE_KEY, "[]");
+    const read = deferred<{ market: "A"; name: string; items: Array<{
+      market: "A";
+      symbol: string;
+      name: string;
+      added_at: string;
+    }> }>();
+    const api: WatchlistSyncApi = {
+      read: vi.fn().mockReturnValue(read.promise),
+      add: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    const view = render(<WatchlistProvider api={api}><Harness /></WatchlistProvider>);
+
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(1));
+    view.unmount();
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
+
+    await act(async () => {
+      read.resolve({
+        market: "A",
+        name: "默认自选",
+        items: [{
+          market: "A",
+          symbol: "600001",
+          name: "甲公司",
+          added_at: "2026-07-15T00:00:00Z",
+        }],
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(storageWrite).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(WATCHLIST_STORAGE_KEY)).toBe("[]");
+  });
 });

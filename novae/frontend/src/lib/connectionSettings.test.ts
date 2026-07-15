@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clearConnectionSettings,
   CONNECTION_STORAGE_KEY,
   loadConnectionSettings,
   saveConnectionSettings,
@@ -45,6 +46,16 @@ describe("connection settings", () => {
       baseUrl: "https://api.openai.com/v1",
       apiKey: "personal-key",
     })).toBe(false);
+
+    storageFailure.mockRestore();
+  });
+
+  it("does not crash when browser storage blocks clearing connection settings", () => {
+    const storageFailure = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+    expect(() => clearConnectionSettings()).not.toThrow();
 
     storageFailure.mockRestore();
   });
