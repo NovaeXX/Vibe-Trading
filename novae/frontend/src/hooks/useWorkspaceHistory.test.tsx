@@ -16,6 +16,14 @@ describe("useWorkspaceHistory", () => {
     expect(readWorkspace("?view=not-a-workspace")).toBe("overview");
   });
 
+  it("keeps a configured default workspace when the URL has no valid view", () => {
+    window.history.replaceState({}, "", "/?view=not-a-workspace");
+    const { result } = renderHook(() => useWorkspaceHistory("daily"));
+
+    expect(result.current.workspace).toBe("daily");
+    expect(window.location.search).toBe("?view=daily");
+  });
+
   it("pushes a changed workspace once and restores the browser location on popstate", () => {
     window.history.replaceState({}, "", "/?view=radar");
     const { result } = renderHook(() => useWorkspaceHistory());

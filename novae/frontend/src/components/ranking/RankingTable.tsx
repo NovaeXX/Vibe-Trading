@@ -106,6 +106,7 @@ function DesktopRankingTable<Row extends { code: string }>({
   }, [onVisibleCodes, visibleSignature]);
 
   const activateRow = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(row);

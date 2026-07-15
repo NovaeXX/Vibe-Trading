@@ -15,7 +15,7 @@ const rows: Row[] = [
 
 const columns: RankingColumn<Row>[] = [
   { id: "rank", label: "排名", width: 64, render: (_, index?: never) => "1" },
-  { id: "stock", label: "股票", width: 160, render: (row) => row.name },
+  { id: "stock", label: "股票", width: 160, render: (row) => <button type="button" onClick={(event) => event.stopPropagation()}>{`关注 ${row.name}`}</button> },
   { id: "price", label: "价格", width: 100, sortValue: (row) => row.price, render: (row) => row.price },
   { id: "score", label: "评分", width: 100, sortValue: (row) => row.score, render: (row) => row.score },
   { id: "confidence", label: "确信度", width: 100, sortValue: (row) => row.confidence, render: (row) => row.confidence },
@@ -47,5 +47,18 @@ describe("MobileRankingList", () => {
     (screen.getByTestId("mobile-ranking-row-600001").parentElement as HTMLElement).focus();
     await user.keyboard("{Enter}");
     expect(onSelect).toHaveBeenLastCalledWith(rows[0]);
+  });
+
+  it("does not open stock details when a nested action is used from the keyboard", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Harness onVisibleCodes={() => undefined} onSelect={onSelect} />);
+
+    const action = screen.getByRole("button", { name: "关注 甲公司" });
+    action.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

@@ -42,9 +42,12 @@ export function useWorkspaceHistory(defaultWorkspace: WorkspaceId = "overview") 
 
   useEffect(() => {
     const syncFromLocation = () => {
-      const nextWorkspace = readWorkspace();
+      const locationWorkspace = new URLSearchParams(currentSearch()).get("view");
+      const nextWorkspace = isWorkspaceId(locationWorkspace)
+        ? locationWorkspace
+        : defaultWorkspace;
       setWorkspace(nextWorkspace);
-      if (!isWorkspaceId(new URLSearchParams(currentSearch()).get("view"))) {
+      if (!isWorkspaceId(locationWorkspace)) {
         writeWorkspace(nextWorkspace, "replace");
       }
     };
@@ -52,7 +55,7 @@ export function useWorkspaceHistory(defaultWorkspace: WorkspaceId = "overview") 
     syncFromLocation();
     window.addEventListener("popstate", syncFromLocation);
     return () => window.removeEventListener("popstate", syncFromLocation);
-  }, []);
+  }, [defaultWorkspace]);
 
   const navigate = useCallback(
     (nextWorkspace: WorkspaceId) => {

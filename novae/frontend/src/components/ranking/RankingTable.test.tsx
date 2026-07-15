@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   RankingTable,
@@ -22,7 +22,7 @@ const columns: RankingColumn<Row>[] = [
     id: "stock",
     label: "股票",
     width: 160,
-    render: (row) => row.name,
+    render: (row) => <button type="button" onClick={(event) => event.stopPropagation()}>{`关注 ${row.name}`}</button>,
   },
   {
     id: "score",
@@ -33,7 +33,7 @@ const columns: RankingColumn<Row>[] = [
   },
 ];
 
-function Harness() {
+function Harness({ onSelect = () => undefined }: { onSelect?: (row: Row) => void }) {
   const [sort, setSort] = useState<RankingSort | null>(null);
   return (
     <RankingTable
@@ -41,7 +41,7 @@ function Harness() {
       rows={rows}
       sort={sort}
       onSortChange={setSort}
-      onSelect={() => undefined}
+      onSelect={onSelect}
     />
   );
 }
@@ -85,5 +85,18 @@ describe("RankingTable", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("mobile-ranking-row")).toHaveLength(3);
     window.matchMedia = original;
+  });
+
+  it("does not open stock details when a nested desktop action handles the keyboard", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Harness onSelect={onSelect} />);
+
+    const action = screen.getByRole("button", { name: "关注 甲公司" });
+    action.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

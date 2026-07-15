@@ -3875,4 +3875,18 @@ button {
   .mobile-ranking-list {
     margin-top: 8px;
   }
+
+  .mobile-ranking-card-inner {
+    min-height: 168px;
+  }
+
+  .mobile-ranking-card .watch-button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+  }
+
+  .mobile-ranking-card .stock-cell > span {
+    font-size: 13px;
+  }
 }

@@ -86,7 +86,7 @@ export function MobileRankingList<Row extends { code: string }>({
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => 168,
+    estimateSize: () => 184,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -97,9 +97,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * 168,
-        end: (index + 1) * 168,
-        size: 168,
+        start: index * 184,
+        end: (index + 1) * 184,
+        size: 184,
         lane: 0,
       }));
   const visibleSignature = renderedRows
@@ -112,6 +112,7 @@ export function MobileRankingList<Row extends { code: string }>({
   }, [onVisibleCodes, visibleSignature]);
 
   const activateRow = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(row);
