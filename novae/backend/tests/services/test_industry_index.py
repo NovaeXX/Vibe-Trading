@@ -1,0 +1,184 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from novae_api.models.global_observation import (
+    DataAvailability,
+    DataStamp,
+    ObservationValue,
+)
+from novae_api.models.instruments import InstrumentId, MarketCode
+from novae_api.providers.global_market.base import instrument_key
+from novae_api.services.industry_catalog import CatalogConstituent, IndustryDefinition
+from novae_api.services.industry_index import IndustryIndexEngine
+
+
+AS_OF = datetime(2026, 7, 15, 2, 30, tzinfo=timezone.utc)
+
+
+def make_industry(
+    markets: tuple[MarketCode, ...],
+    *,
+    per_market: int = 3,
+    roles: tuple[str, ...] | None = None,
+) -> IndustryDefinition:
+    constituents = []
+    for market in markets:
+        for index in range(per_market):
+            role = roles[index] if roles is not None else "core"
+            constituents.append(
+                CatalogConstituent(
+                    instrument=InstrumentId(market=market, symbol=f"{market.value}{index + 1}"),
+                    name=f"{market.value} 标的 {index + 1}",
+                    role=role,
+                ),
+            )
+    return IndustryDefinition(
+        id="test-industry",
+        name="测试产业",
+        constituents=tuple(constituents),
+        official_indices={},
+    )
+
+
+def quotes_for(
+    industry: IndustryDefinition,
+    changes: dict[MarketCode, float],
+    *,
+    unavailable_markets: set[MarketCode] | None = None,
+) -> dict[str, ObservationValue]:
+    unavailable_markets = unavailable_markets or set()
+    quotes = {}
+    for constituent in industry.constituents:
+        instrument = constituent.instrument
+        if instrument.market in unavailable_markets:
+            continue
+        quotes[instrument_key(instrument)] = ObservationValue(
+            id=instrument_key(instrument),
+            name=constituent.name,
+            value=100.0,
+            change_pct=changes[instrument.market],
+            unit="USD",
+            stamp=DataStamp(
+                source=f"source-{instrument.market.value}",
+                as_of=AS_OF,
+                availability=DataAvailability.LIVE,
+            ),
+        )
+    return quotes
+
+
+def market_weight(result, market: MarketCode) -> float:
+    return sum(
+        item.weight or 0
+        for item in result.constituents
+        if item.instrument.market is market
+    )
+
+
+def test_official_index_wins_over_novae_basket() -> None:
+    industry = make_industry((MarketCode.US, MarketCode.A))
+    official = ObservationValue(
+        id="official-cpo",
+        name="官方 CPO 指数",
+        value=1234.5,
+        change_pct=1.8,
+        unit="点",
+        stamp=DataStamp(
+            source="official-index",
+            as_of=AS_OF,
+            availability=DataAvailability.LIVE,
+        ),
+    )
+
+    result = IndustryIndexEngine().calculate(
+        industry,
+        category="高速互联",
+        quotes={},
+        official=official,
+    )
+
+    assert result.summary.method == "official"
+    assert result.summary.value == 1234.5
+    assert result.summary.change_pct == 1.8
+    assert result.summary.coverage_pct == 100
+
+
+def test_standard_basket_uses_market_weights_and_base_1000() -> None:
+    industry = make_industry((MarketCode.US, MarketCode.A, MarketCode.KR, MarketCode.JP))
+    quotes = quotes_for(
+        industry,
+        {
+            MarketCode.US: 1.0,
+            MarketCode.A: 2.0,
+            MarketCode.KR: 3.0,
+            MarketCode.JP: 4.0,
+        },
+    )
+
+    result = IndustryIndexEngine().calculate(industry, category="机器人", quotes=quotes)
+
+    assert result.summary.method == "novae_basket"
+    assert result.summary.change_pct == pytest.approx(2.15)
+    assert result.summary.value == pytest.approx(1021.5)
+    assert result.summary.coverage_pct == pytest.approx(100)
+    assert market_weight(result, MarketCode.US) == pytest.approx(0.35)
+    assert market_weight(result, MarketCode.A) == pytest.approx(0.30)
+    assert market_weight(result, MarketCode.KR) == pytest.approx(0.20)
+    assert market_weight(result, MarketCode.JP) == pytest.approx(0.15)
+
+
+def test_storage_basket_raises_korean_weight_without_hiding_other_markets() -> None:
+    industry = make_industry((MarketCode.US, MarketCode.A, MarketCode.KR, MarketCode.JP))
+    quotes = quotes_for(
+        industry,
+        {
+            MarketCode.US: 1.0,
+            MarketCode.A: 2.0,
+            MarketCode.KR: 3.0,
+            MarketCode.JP: 4.0,
+        },
+    )
+
+    result = IndustryIndexEngine().calculate(industry, category="存储系统", quotes=quotes)
+
+    assert result.summary.change_pct == pytest.approx(2.25)
+    assert market_weight(result, MarketCode.US) == pytest.approx(0.35)
+    assert market_weight(result, MarketCode.KR) == pytest.approx(0.30)
+    assert market_weight(result, MarketCode.A) == pytest.approx(0.20)
+    assert market_weight(result, MarketCode.JP) == pytest.approx(0.15)
+
+
+def test_structurally_absent_markets_reweight_but_failed_market_does_not() -> None:
+    industry = make_industry((MarketCode.US, MarketCode.A), per_market=4)
+    quotes = quotes_for(
+        industry,
+        {MarketCode.US: 2.0, MarketCode.A: 4.0},
+        unavailable_markets={MarketCode.A},
+    )
+
+    result = IndustryIndexEngine().calculate(industry, category="高速互联", quotes=quotes)
+
+    assert market_weight(result, MarketCode.US) == pytest.approx(0.35 / 0.65)
+    assert market_weight(result, MarketCode.A) == pytest.approx(0.30 / 0.65)
+    assert result.summary.coverage_pct == pytest.approx(100 * 0.35 / 0.65)
+    assert result.summary.missing_markets == [MarketCode.A]
+    assert result.summary.stamp.availability is DataAvailability.UNAVAILABLE
+    assert result.summary.value is None
+    assert result.summary.change_pct is None
+
+
+def test_single_constituent_weight_is_capped_at_fifteen_percent() -> None:
+    industry = make_industry(
+        (MarketCode.US,),
+        per_market=10,
+        roles=("core", "core", "secondary", "secondary", "secondary", "secondary", "secondary", "secondary", "secondary", "secondary"),
+    )
+    quotes = quotes_for(industry, {MarketCode.US: 1.0})
+
+    result = IndustryIndexEngine().calculate(industry, category="算力芯片", quotes=quotes)
+    weights = [item.weight or 0 for item in result.constituents]
+
+    assert max(weights) == pytest.approx(0.15)
+    assert sum(weights) == pytest.approx(1.0)
+    assert result.summary.coverage_pct == pytest.approx(100)

@@ -50,6 +50,8 @@ class IndustryIndexSummary(ObservationValue):
     category: str = Field(min_length=1)
     method: Literal["official", "novae_basket"]
     markets: list[MarketCode] = Field(min_length=1)
+    coverage_pct: float = Field(default=100, ge=0, le=100)
+    missing_markets: list[MarketCode] = Field(default_factory=list)
 
     @field_validator("markets")
     @classmethod
@@ -57,6 +59,11 @@ class IndustryIndexSummary(ObservationValue):
         if len(value) != len(set(value)):
             raise ValueError("duplicate market")
         return value
+
+
+class IndustryIndexDetail(ContractModel):
+    summary: IndustryIndexSummary
+    constituents: list[IndustryConstituent]
 
 
 class AiIndustryCategory(ContractModel):
