@@ -1,11 +1,12 @@
 import { RotateCcw, Search } from "lucide-react";
 
-import type { GrowthStage, RiskGate } from "../../lib/api";
+import type { EntryState, GrowthStage, RiskGate } from "../../lib/api";
 
 export type RatingFilter = "all" | "focus" | "track" | "observe";
 export type MarketCapFilter = "all" | "small" | "mid" | "large";
 export type GrowthStageFilter = GrowthStage | "all";
 export type RiskFilter = RiskGate | "all";
+export type EntryStateFilter = EntryState | "all";
 
 export interface RankingFilters {
   query: string;
@@ -14,6 +15,7 @@ export interface RankingFilters {
   risk: RiskFilter;
   marketCap: MarketCapFilter;
   stage: GrowthStageFilter;
+  entryState: EntryStateFilter;
 }
 
 export const DEFAULT_RANKING_FILTERS: RankingFilters = {
@@ -23,12 +25,14 @@ export const DEFAULT_RANKING_FILTERS: RankingFilters = {
   risk: "all",
   marketCap: "all",
   stage: "all",
+  entryState: "all",
 };
 
 interface FilterBarProps {
   filters: RankingFilters;
   sectors: string[];
   showGrowthStage?: boolean;
+  showEntryState?: boolean;
   onChange: (filters: RankingFilters) => void;
 }
 
@@ -36,6 +40,7 @@ export function FilterBar({
   filters,
   sectors,
   showGrowthStage = false,
+  showEntryState = false,
   onChange,
 }: FilterBarProps) {
   const update = <Key extends keyof RankingFilters>(
@@ -116,6 +121,27 @@ export function FilterBar({
           <option value="large">300 亿以上</option>
         </select>
       </label>
+
+      {showEntryState ? (
+        <label>
+          <span>入场状态</span>
+          <select
+            aria-label="入场状态"
+            value={filters.entryState}
+            onChange={(event) =>
+              update("entryState", event.target.value as EntryStateFilter)
+            }
+          >
+            <option value="all">全部状态</option>
+            <option value="ready">条件就绪</option>
+            <option value="wait_pullback">等待回踩</option>
+            <option value="wait_confirmation">等待确认</option>
+            <option value="do_not_chase">不可追价</option>
+            <option value="blocked">风险阻断</option>
+            <option value="insufficient_data">数据不足</option>
+          </select>
+        </label>
+      ) : null}
 
       {showGrowthStage ? (
         <label>

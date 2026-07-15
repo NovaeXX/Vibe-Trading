@@ -46,7 +46,15 @@ export function MultibaggerPage({
   const preferences = useRankingPreferences("potential");
   const [visibleCodes, setVisibleCodes] = useState<string[]>([]);
   const [selected, setSelected] = useState<PotentialRow | null>(null);
-  const live = useVisibleQuotes(visibleCodes, { loadQuotes, loadSparklines });
+  const rankingCodes = useMemo(
+    () => feed.data?.rows.map((row) => row.code) ?? [],
+    [feed.data?.rows],
+  );
+  const live = useVisibleQuotes(rankingCodes, {
+    sparklineCodes: visibleCodes,
+    loadQuotes,
+    loadSparklines,
+  });
   const sectors = useMemo(
     () => [...new Set((feed.data?.rows.map((row) => row.sector).filter(Boolean) as string[] | undefined) ?? [])].sort(),
     [feed.data?.rows],

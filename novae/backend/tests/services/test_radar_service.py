@@ -230,6 +230,26 @@ def test_ths_success_marks_non_hot_stocks_as_observed_zero_catalyst() -> None:
     assert result.data["600001.SH"].catalyst_labels == ()
 
 
+def test_radar_metadata_never_reports_a_future_source_timestamp() -> None:
+    class FutureUniverse(StaticUniverse):
+        def get_snapshot(self, *, force_refresh: bool = False) -> UniverseSnapshot:
+            snapshot = super().get_snapshot(force_refresh=force_refresh)
+            return snapshot.model_copy(update={"as_of": NOW + timedelta(hours=3)})
+
+    service = RadarService(
+        universe=FutureUniverse(),
+        history=RecordingHistory(),
+        enrichment=StaticEnrichment(),
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate()
+
+    assert ranking.meta.as_of == NOW
+
+
 def test_history_quality_explains_sample_threshold_instead_of_source_failure() -> None:
     class ShortHistory:
         def fetch_daily(self, symbol, *, limit: int):

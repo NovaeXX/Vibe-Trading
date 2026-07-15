@@ -31,6 +31,10 @@ def ranking() -> PotentialRanking:
 
 
 class StubJobs:
+    def __init__(self) -> None:
+        self.registered = False
+        self.triggered = False
+
     def get_latest_result(self, kind: str):
         assert kind == "potential"
         return ranking().model_dump(mode="json")
@@ -46,13 +50,66 @@ class StubJobs:
             updated_at=NOW,
         )
 
+    def register(self, kind: str, runner) -> None:
+        self.registered = kind == "potential"
+
+    def trigger(self, kind: str, *, authorized: bool) -> JobState:
+        assert kind == "potential"
+        assert authorized is True
+        self.triggered = True
+        return JobState(
+            id="potential-rebuild",
+            kind=kind,
+            status=JobStatus.QUEUED,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
 
 def test_cached_potential_ranking_is_publicly_readable() -> None:
-    app.state.ranking_job_service = StubJobs()
+    jobs = StubJobs()
+    app.state.ranking_job_service = jobs
+    app.state.multibagger_service = object()
     try:
         response = TestClient(app).get("/api/novae/v1/potential")
     finally:
         del app.state.ranking_job_service
+        del app.state.multibagger_service
+        if hasattr(app.state, "potential_runner_jobs"):
+            del app.state.potential_runner_jobs
 
     assert response.status_code == 200
     assert response.json()["data"]["score_version"] == "potential-v1.0.0"
+    assert response.json()["data"]["meta"]["cache_state"] == "stale"
+    assert jobs.registered is True
+    assert jobs.triggered is True
+
+
+class FailedJobs(StubJobs):
+    def get_latest_job(self, kind: str) -> JobState:
+        return JobState(
+            id="failed-potential",
+            kind=kind,
+            status=JobStatus.FAILED,
+            error="provider unavailable",
+            started_at=NOW,
+            finished_at=NOW,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+
+def test_failed_potential_build_is_retried_after_cooldown() -> None:
+    jobs = FailedJobs()
+    app.state.ranking_job_service = jobs
+    app.state.multibagger_service = object()
+    try:
+        response = TestClient(app).get("/api/novae/v1/potential")
+    finally:
+        del app.state.ranking_job_service
+        del app.state.multibagger_service
+        del app.state.potential_runner_jobs
+
+    assert response.status_code == 200
+    assert response.json()["refresh_job"]["status"] == "queued"
+    assert jobs.triggered is True

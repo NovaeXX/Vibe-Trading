@@ -299,7 +299,7 @@ class MultibaggerService:
         return PotentialRanking(
             meta=DataMeta(
                 source="+".join(dict.fromkeys(sources)),
-                as_of=max(as_of_values),
+                as_of=min(max(as_of_values), moment.as_of),
                 trade_date=moment.trade_date,
                 market_phase=moment.phase,
                 cache_state=CacheState.STALE if partial_failure else CacheState.FRESH,

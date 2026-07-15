@@ -179,7 +179,7 @@ describe("RadarPage", () => {
     expect(screen.getByRole("button", { name: "关注 甲公司" })).toBeInTheDocument();
     expect(screen.getByText("样本不足")).toBeInTheDocument();
     await waitFor(() => {
-      expect(quoteLoader).toHaveBeenCalledTimes(1);
+      expect(quoteLoader).not.toHaveBeenCalled();
       expect(sparklineLoader).toHaveBeenCalledTimes(1);
     });
 
@@ -208,5 +208,23 @@ describe("RadarPage", () => {
     expect(screen.getByText("主力资金")).toBeInTheDocument();
     expect(screen.getByText("1/2（50.0%）")).toBeInTheDocument();
     expect(screen.getByText("1 只股票缺少该维度")).toBeInTheDocument();
+  });
+
+  it("filters the radar by entry state", async () => {
+    const user = userEvent.setup();
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    expect(await screen.findByText("甲公司")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("入场状态"), "ready");
+
+    expect(screen.queryByText("甲公司")).not.toBeInTheDocument();
+    expect(screen.getByText("乙公司")).toBeInTheDocument();
   });
 });

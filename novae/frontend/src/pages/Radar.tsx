@@ -42,6 +42,8 @@ interface RadarPageProps {
   pollIntervalMs?: number;
 }
 
+const NO_QUOTE_CODES: string[] = [];
+
 function rankChange(row: RadarRow) {
   if (!row.rank_change) return <span className="rank-change is-flat">--</span>;
   return row.rank_change > 0 ? (
@@ -59,13 +61,27 @@ export function RadarPage({
   loadSparklines = getSparklines,
   loadKline,
   onOpenSettings,
-  pollIntervalMs = 60_000,
+  pollIntervalMs = 30_000,
 }: RadarPageProps) {
-  const feed = useRankingFeed<RadarRow, RadarRankingPayload>(loadRanking, pollIntervalMs);
+  const feed = useRankingFeed<RadarRow, RadarRankingPayload>(
+    loadRanking,
+    pollIntervalMs,
+    { applyPollImmediately: true },
+  );
   const preferences = useRankingPreferences("radar");
   const [visibleCodes, setVisibleCodes] = useState<string[]>([]);
   const [selected, setSelected] = useState<RadarRow | null>(null);
-  const live = useVisibleQuotes(visibleCodes, { loadQuotes, loadSparklines });
+  const live = useVisibleQuotes(NO_QUOTE_CODES, {
+    sparklineCodes: visibleCodes,
+    loadQuotes,
+    loadSparklines,
+  });
+  const selectedRow = useMemo(
+    () => selected
+      ? feed.data?.rows.find((row) => row.code === selected.code) ?? selected
+      : null,
+    [feed.data?.rows, selected],
+  );
 
   useEffect(() => {
     if (!boardFilter?.name) return;
@@ -227,7 +243,7 @@ export function RadarPage({
           <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>实时雷达暂不可用</h2><p>{feed.error}</p></div><button type="button" onClick={() => void feed.refresh()}>重新读取</button></div>
         ) : feed.data ? (
           <>
-            <FilterBar filters={preferences.filters} sectors={sectors} onChange={changeFilters} />
+            <FilterBar filters={preferences.filters} sectors={sectors} showEntryState onChange={changeFilters} />
             <RankingTable
               rows={rows}
               columns={columns}
@@ -242,7 +258,7 @@ export function RadarPage({
           </>
         ) : null}
       </main>
-      <StockDrawer row={selected} liveQuote={selected ? live.quotes[selected.code] : undefined} onClose={() => setSelected(null)} loadKline={loadKline} />
+      <StockDrawer row={selectedRow} liveQuote={selectedRow?.quote} onClose={() => setSelected(null)} loadKline={loadKline} />
     </>
   );
 }

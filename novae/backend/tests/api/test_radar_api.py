@@ -54,6 +54,9 @@ def ranking() -> RadarRanking:
 
 
 class StubJobs:
+    def __init__(self) -> None:
+        self.triggered = False
+
     def get_latest_result(self, kind: str):
         assert kind == "radar"
         return ranking().model_dump(mode="json")
@@ -69,42 +72,92 @@ class StubJobs:
             updated_at=NOW,
         )
 
+    def register(self, kind: str, runner) -> None:
+        assert kind == "radar"
+
+    def trigger(self, kind: str, *, authorized: bool) -> JobState:
+        assert kind == "radar"
+        assert authorized is True
+        self.triggered = True
+        return JobState(
+            id="radar-rebuild",
+            kind=kind,
+            status=JobStatus.QUEUED,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
 
 def test_cached_radar_is_publicly_readable() -> None:
-    app.state.ranking_job_service = StubJobs()
+    jobs = StubJobs()
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
     try:
         response = TestClient(app).get("/api/novae/v1/radar")
     finally:
         del app.state.ranking_job_service
+        del app.state.radar_service
+        if hasattr(app.state, "radar_runner_jobs"):
+            del app.state.radar_runner_jobs
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["data"]["score_version"] == "radar-v1.1.0"
     assert payload["data"]["data_quality"]["dimensions"]["fund_flow"]["coverage_pct"] == 96
-    assert payload["refresh_job"]["status"] == "succeeded"
+    assert payload["refresh_job"]["status"] == "queued"
+    assert jobs.triggered is True
 
 
 class EmptyJobs:
+    def __init__(self) -> None:
+        self.registered = False
+        self.triggered = False
+
     def get_latest_result(self, kind: str):
         return None
 
     def get_latest_job(self, kind: str):
         return None
 
+    def register(self, kind: str, runner) -> None:
+        self.registered = kind == "radar"
+
+    def trigger(self, kind: str, *, authorized: bool) -> JobState:
+        assert kind == "radar"
+        assert authorized is True
+        self.triggered = True
+        return JobState(
+            id="initial-radar-build",
+            kind=kind,
+            status=JobStatus.QUEUED,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
 
 def test_empty_radar_returns_explicit_loading_state_instead_of_fake_rows() -> None:
-    app.state.ranking_job_service = EmptyJobs()
+    jobs = EmptyJobs()
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
     try:
         response = TestClient(app).get("/api/novae/v1/radar")
     finally:
         del app.state.ranking_job_service
+        del app.state.radar_service
+        del app.state.radar_runner_jobs
 
     assert response.status_code == 200
-    assert response.json() == {
+    payload = response.json()
+    _legacy_response = {
         "data": None,
         "refresh_job": None,
         "message": "实时雷达尚未生成",
     }
+    assert payload["data"] is None
+    assert payload["refresh_job"]["status"] == "queued"
+    assert payload["message"]
+    assert jobs.registered is True
+    assert jobs.triggered is True
 
 
 class RefreshJobs(EmptyJobs):
@@ -118,6 +171,36 @@ class RefreshJobs(EmptyJobs):
         if not authorized:
             raise JobAuthorizationRequired()
         raise AssertionError("unauthorized test must not start a job")
+
+
+class FailedJobs(EmptyJobs):
+    def get_latest_job(self, kind: str) -> JobState:
+        return JobState(
+            id="failed-radar",
+            kind=kind,
+            status=JobStatus.FAILED,
+            error="provider unavailable",
+            started_at=NOW,
+            finished_at=NOW,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+
+def test_failed_radar_build_is_retried_after_cooldown() -> None:
+    jobs = FailedJobs()
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
+    try:
+        response = TestClient(app).get("/api/novae/v1/radar")
+    finally:
+        del app.state.ranking_job_service
+        del app.state.radar_service
+        del app.state.radar_runner_jobs
+
+    assert response.status_code == 200
+    assert response.json()["refresh_job"]["status"] == "queued"
+    assert jobs.triggered is True
 
 
 def test_public_radar_refresh_is_denied() -> None:
@@ -144,3 +227,58 @@ def test_radar_factory_wires_batch_signal_and_combined_risk_providers() -> None:
         service._risk_enrichment._signals,
         AStockRadarEnrichmentProvider,
     )
+
+
+class IncompatibleJobs:
+    def __init__(self) -> None:
+        self.registered = False
+        self.triggered = False
+
+    def get_latest_result(self, kind: str):
+        assert kind == "radar"
+        return {"legacy_score_version": "radar-v0"}
+
+    def get_latest_job(self, kind: str):
+        return JobState(
+            id="legacy-job",
+            kind=kind,
+            status=JobStatus.SUCCEEDED,
+            started_at=NOW,
+            finished_at=NOW,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+    def register(self, kind: str, runner) -> None:
+        self.registered = kind == "radar"
+
+    def trigger(self, kind: str, *, authorized: bool) -> JobState:
+        assert kind == "radar"
+        assert authorized is True
+        self.triggered = True
+        return JobState(
+            id="rebuild-job",
+            kind=kind,
+            status=JobStatus.QUEUED,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+
+def test_incompatible_radar_cache_starts_one_internal_rebuild() -> None:
+    jobs = IncompatibleJobs()
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
+    try:
+        response = TestClient(app).get("/api/novae/v1/radar")
+    finally:
+        del app.state.ranking_job_service
+        del app.state.radar_service
+        del app.state.radar_runner_jobs
+
+    assert response.status_code == 200
+    assert response.json()["data"] is None
+    assert response.json()["refresh_job"]["status"] == "queued"
+    assert "正在重建" in response.json()["message"]
+    assert jobs.registered is True
+    assert jobs.triggered is True

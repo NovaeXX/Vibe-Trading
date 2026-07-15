@@ -12,6 +12,10 @@ interface RankingResponse<Data> {
   message: string | null;
 }
 
+interface RankingFeedOptions {
+  applyPollImmediately?: boolean;
+}
+
 function fingerprint<Row extends { code: string; rank: number }>(
   data: RankingData<Row>,
 ): string {
@@ -32,6 +36,7 @@ export function useRankingFeed<
 >(
   loader: (request?: ApiRequest) => Promise<RankingResponse<Data>>,
   pollIntervalMs: number,
+  options: RankingFeedOptions = {},
 ) {
   const [data, setData] = useState<Data | null>(null);
   const [pending, setPending] = useState<Data | null>(null);
@@ -89,10 +94,14 @@ export function useRankingFeed<
   useEffect(() => {
     void load(true);
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load(false);
+      if (document.visibilityState === "visible") {
+        void load(options.applyPollImmediately === true);
+      }
     }, pollIntervalMs);
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") void load(false);
+      if (document.visibilityState === "visible") {
+        void load(options.applyPollImmediately === true);
+      }
     };
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
@@ -100,7 +109,7 @@ export function useRankingFeed<
       document.removeEventListener("visibilitychange", handleVisibility);
       abortRef.current?.abort();
     };
-  }, [load, pollIntervalMs]);
+  }, [load, options.applyPollImmediately, pollIntervalMs]);
 
   const applyPending = () => {
     if (!pending) return;

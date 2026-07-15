@@ -1,8 +1,10 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
 
 from novae_api.api.routes.jobs import get_ranking_job_service, is_job_authorized
-from novae_api.models.common import JobState
+from novae_api.models.common import CacheState, JobState, JobStatus
 from novae_api.models.multibagger import PotentialRanking, PotentialReadResponse
 from novae_api.providers.astock.cninfo import CninfoProvider
 from novae_api.providers.astock.fundamentals import (
@@ -26,6 +28,7 @@ from novae_api.services.ranking_jobs import (
     RankingJobService,
     RankingJobUnavailable,
 )
+from novae_api.services.ranking_freshness import ranking_needs_refresh
 from novae_api.services.universe import UniverseService
 
 router = APIRouter(tags=["potential"])
@@ -73,6 +76,27 @@ def ensure_multibagger_service(
     return service
 
 
+def _start_internal_rebuild(
+    request: Request,
+    jobs: RankingJobService,
+    latest_job: JobState | None,
+) -> JobState | None:
+    if latest_job is not None:
+        if latest_job.status in {JobStatus.QUEUED, JobStatus.RUNNING}:
+            return latest_job
+        if (
+            latest_job.status is JobStatus.FAILED
+            and datetime.now(timezone.utc) - latest_job.updated_at
+            < timedelta(minutes=1)
+        ):
+            return latest_job
+    ensure_multibagger_service(request, jobs)
+    try:
+        return jobs.trigger("potential", authorized=True)
+    except RankingJobUnavailable:
+        return latest_job
+
+
 def _generate_potential(service: MultibaggerService, jobs: RankingJobService) -> dict:
     previous_raw = jobs.get_latest_result("potential")
     previous_ranks: dict[str, int] = {}
@@ -88,24 +112,43 @@ def _generate_potential(service: MultibaggerService, jobs: RankingJobService) ->
 
 @router.get("/potential", response_model=PotentialReadResponse)
 def read_potential(
+    request: Request,
     limit: int = Query(default=100, ge=1, le=100),
     jobs: RankingJobService = Depends(get_ranking_job_service),
 ) -> PotentialReadResponse:
     raw = jobs.get_latest_result("potential")
     latest_job = jobs.get_latest_job("potential")
     if raw is None:
+        latest_job = _start_internal_rebuild(request, jobs, latest_job)
         return PotentialReadResponse(
             data=None,
             refresh_job=latest_job,
-            message="高倍潜力榜尚未生成",
+            message="高倍潜力榜正在生成最新数据",
         )
     try:
         ranking = PotentialRanking.model_validate(raw)
     except ValidationError:
+        latest_job = _start_internal_rebuild(request, jobs, latest_job)
         return PotentialReadResponse(
             data=None,
             refresh_job=latest_job,
-            message="高倍潜力缓存版本不兼容，需要重新生成",
+            message="高倍潜力缓存版本已升级，正在重新生成",
+        )
+    if ranking_needs_refresh(ranking.meta, now=datetime.now(timezone.utc)):
+        latest_job = _start_internal_rebuild(request, jobs, latest_job)
+        ranking = ranking.model_copy(
+            update={
+                "meta": ranking.meta.model_copy(
+                    update={
+                        "cache_state": CacheState.STALE,
+                        "warnings": list(
+                            dict.fromkeys(
+                                (*ranking.meta.warnings, "中长期榜单正在后台更新")
+                            )
+                        ),
+                    }
+                )
+            }
         )
     if len(ranking.rows) > limit:
         ranking = ranking.model_copy(update={"rows": ranking.rows[:limit]})

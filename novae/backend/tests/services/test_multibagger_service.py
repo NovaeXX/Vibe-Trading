@@ -166,3 +166,24 @@ def test_multibagger_pipeline_limits_quick_and_deep_requests() -> None:
     assert ranking.rows[0].rank_change == 3
     assert ranking.score_version == "potential-v1.0.0"
 
+
+def test_multibagger_metadata_never_reports_a_future_source_timestamp() -> None:
+    class FutureUniverse(StaticUniverse):
+        def get_snapshot(self, *, force_refresh: bool = False) -> UniverseSnapshot:
+            snapshot = super().get_snapshot(force_refresh=force_refresh)
+            return snapshot.model_copy(update={"as_of": NOW + timedelta(hours=3)})
+
+    service = MultibaggerService(
+        universe=FutureUniverse(),
+        fundamentals=RecordingFundamentals(),
+        history=RecordingHistory(),
+        enrichment=StaticEnrichment(),
+        candidate_limit=3,
+        deep_limit=2,
+        top_n=2,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate()
+
+    assert ranking.meta.as_of == NOW

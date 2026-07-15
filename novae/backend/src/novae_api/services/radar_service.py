@@ -335,7 +335,7 @@ class RadarService:
             if history_failures or enrichment_failed or risk_enrichment_failed
             else CacheState.FRESH
         )
-        as_of = max(as_of_values)
+        as_of = min(max(as_of_values), moment.as_of)
         return RadarRanking(
             meta=DataMeta(
                 source="+".join(dict.fromkeys(sources)),

@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
 
@@ -9,7 +11,8 @@ from novae_api.api.routes.announcements import (
     create_announcement_service,
     get_announcement_service,
 )
-from novae_api.models.common import JobState
+from novae_api.api.routes.quotes import get_live_quote_service
+from novae_api.models.common import CacheState, JobState, JobStatus
 from novae_api.models.radar import RadarRanking, RadarReadResponse
 from novae_api.providers.astock.cninfo import CninfoProvider
 from novae_api.providers.astock.eastmoney import EastmoneyClient, EastmoneyMarketProvider
@@ -25,9 +28,12 @@ from novae_api.providers.astock.history import (
 from novae_api.providers.astock.router import AStockMarketRouter, AStockSignalRouter
 from novae_api.providers.astock.sina import SinaMarketProvider
 from novae_api.providers.astock.sina_signals import SinaSignalSnapshotProvider
+from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.astock.ths import ThsProvider
+from novae_api.providers.base import ProviderError
 from novae_api.services.eligibility import EligibilityPolicy
+from novae_api.services.live_quotes import LiveQuoteService
 from novae_api.services.quote_cache import QuoteSnapshotCache
 from novae_api.services.announcement_content import AnnouncementService
 from novae_api.services.radar_enrichment import (
@@ -36,6 +42,8 @@ from novae_api.services.radar_enrichment import (
     AStockRadarRiskEnrichmentProvider,
 )
 from novae_api.services.radar_service import RadarService, ThsRadarEnrichmentProvider
+from novae_api.services.radar_live import apply_live_quotes
+from novae_api.services.ranking_freshness import ranking_needs_refresh
 from novae_api.services.ranking_jobs import (
     JobAuthorizationRequired,
     RankingJobService,
@@ -121,6 +129,27 @@ def ensure_radar_service(
     return service
 
 
+def _start_internal_rebuild(
+    request: Request,
+    jobs: RankingJobService,
+    latest_job: JobState | None,
+) -> JobState | None:
+    if latest_job is not None:
+        if latest_job.status in {JobStatus.QUEUED, JobStatus.RUNNING}:
+            return latest_job
+        if (
+            latest_job.status is JobStatus.FAILED
+            and datetime.now(timezone.utc) - latest_job.updated_at
+            < timedelta(minutes=1)
+        ):
+            return latest_job
+    ensure_radar_service(request, jobs)
+    try:
+        return jobs.trigger("radar", authorized=True)
+    except RankingJobUnavailable:
+        return latest_job
+
+
 def _generate_radar(service: RadarService, jobs: RankingJobService) -> dict:
     previous_raw = jobs.get_latest_result("radar")
     previous_ranks: dict[str, int] = {}
@@ -136,25 +165,71 @@ def _generate_radar(service: RadarService, jobs: RankingJobService) -> dict:
 
 @router.get("/radar", response_model=RadarReadResponse)
 def read_radar(
+    request: Request,
     limit: int = Query(default=100, ge=1, le=100),
     jobs: RankingJobService = Depends(get_ranking_job_service),
+    live_quotes: LiveQuoteService = Depends(get_live_quote_service),
 ) -> RadarReadResponse:
     raw = jobs.get_latest_result("radar")
     latest_job = jobs.get_latest_job("radar")
     if raw is None:
+        latest_job = _start_internal_rebuild(request, jobs, latest_job)
         return RadarReadResponse(
             data=None,
             refresh_job=latest_job,
-            message="实时雷达尚未生成",
+            message="实时雷达正在生成最新榜单",
         )
     try:
         ranking = RadarRanking.model_validate(raw)
     except ValidationError:
+        latest_job = _start_internal_rebuild(request, jobs, latest_job)
         return RadarReadResponse(
             data=None,
             refresh_job=latest_job,
-            message="雷达缓存版本不兼容，需要重新生成",
+            message="雷达缓存版本已升级，正在重建最新榜单",
         )
+    if ranking_needs_refresh(
+        ranking.meta,
+        now=datetime.now(timezone.utc),
+        intraday_max_age=timedelta(minutes=15),
+    ):
+        latest_job = _start_internal_rebuild(request, jobs, latest_job)
+        ranking = ranking.model_copy(
+            update={
+                "meta": ranking.meta.model_copy(
+                    update={
+                        "cache_state": CacheState.STALE,
+                        "warnings": list(
+                            dict.fromkeys(
+                                (*ranking.meta.warnings, "基础评分正在后台更新")
+                            )
+                        ),
+                    }
+                )
+            }
+        )
+    if ranking.rows:
+        try:
+            symbols = [
+                normalize_symbol(f"{row.code}.{row.exchange}")
+                for row in ranking.rows
+            ]
+            ranking = apply_live_quotes(ranking, live_quotes.get_quotes(symbols))
+        except ProviderError as error:
+            ranking = ranking.model_copy(
+                update={
+                    "meta": ranking.meta.model_copy(
+                        update={
+                            "cache_state": CacheState.STALE,
+                            "warnings": list(
+                                dict.fromkeys(
+                                    (*ranking.meta.warnings, f"盘中评分刷新失败: {error}")
+                                )
+                            ),
+                        }
+                    )
+                }
+            )
     if len(ranking.rows) > limit:
         ranking = ranking.model_copy(update={"rows": ranking.rows[:limit]})
     return RadarReadResponse(data=ranking, refresh_job=latest_job)

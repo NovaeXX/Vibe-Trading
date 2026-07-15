@@ -55,6 +55,12 @@ export function matchesRankingFilters(
   if (filters.rating !== "all" && scoreBand(row.score) !== filters.rating) return false;
   if (filters.risk !== "all" && row.risk_gate !== filters.risk) return false;
   if (
+    filters.entryState !== "all" &&
+    (!("entry_plan" in row) || row.entry_plan.state !== filters.entryState)
+  ) {
+    return false;
+  }
+  if (
     filters.marketCap !== "all" &&
     marketCapBand(row.quote.market_cap) !== filters.marketCap
   ) {
