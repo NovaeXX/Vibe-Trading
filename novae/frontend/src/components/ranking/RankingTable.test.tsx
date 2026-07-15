@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   RankingTable,
@@ -63,5 +63,27 @@ describe("RankingTable", () => {
     expect(renderedOrder()[0]).toContain("甲公司");
     await user.click(header);
     expect(renderedOrder()[0]).toContain("甲公司");
+  });
+
+  it("uses a card list instead of a horizontal table when matchMedia enters the mobile breakpoint", () => {
+    const original = window.matchMedia;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const mediaQuery = {
+      media: "(max-width: 767px)",
+      matches: true,
+      onchange: null,
+      addEventListener: (_: "change", listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeEventListener: (_: "change", listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+      addListener: (listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeListener: (listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+      dispatchEvent: () => true,
+    } as MediaQueryList;
+    window.matchMedia = () => mediaQuery;
+
+    render(<Harness />);
+
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("mobile-ranking-row")).toHaveLength(3);
+    window.matchMedia = original;
   });
 });

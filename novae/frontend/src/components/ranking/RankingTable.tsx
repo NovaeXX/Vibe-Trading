@@ -3,12 +3,14 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 
 import { ColumnHeader } from "./ColumnHeader";
+import { MobileRankingList, sortRankingRows } from "./MobileRankingList";
 
 export type SortDirection = "desc" | "asc";
 
@@ -28,7 +30,7 @@ export interface RankingColumn<Row> {
   render: (row: Row) => ReactNode;
 }
 
-interface RankingTableProps<Row extends { code: string }> {
+export interface RankingTableProps<Row extends { code: string }> {
   rows: Row[];
   columns: RankingColumn<Row>[];
   sort: RankingSort | null;
@@ -41,45 +43,38 @@ interface RankingTableProps<Row extends { code: string }> {
   onScrollOffsetChange?: (offset: number) => void;
 }
 
-function compareValues(
-  left: string | number | null | undefined,
-  right: string | number | null | undefined,
-): number {
-  if (left === null || left === undefined) return right === null || right === undefined ? 0 : 1;
-  if (right === null || right === undefined) return -1;
-  if (typeof left === "number" && typeof right === "number") return left - right;
-  return String(left).localeCompare(String(right), "zh-CN");
+function useMobileBreakpoint() {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 767px)").matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mediaQuery = window.matchMedia("(max-width: 767px)");
+    const onChange = () => setIsMobile(mediaQuery.matches);
+    onChange();
+    mediaQuery.addEventListener?.("change", onChange);
+    return () => mediaQuery.removeEventListener?.("change", onChange);
+  }, []);
+
+  return isMobile;
 }
 
-export function RankingTable<Row extends { code: string }>({
+function DesktopRankingTable<Row extends { code: string }>({
   rows,
   columns,
   sort,
   onSortChange,
   onSelect,
   selectedCode = null,
-  emptyMessage = "当前筛选条件下暂无股票",
   onVisibleCodes,
   initialScrollOffset = 0,
   onScrollOffsetChange,
-}: RankingTableProps<Row>) {
+}: Omit<RankingTableProps<Row>, "emptyMessage">) {
   const viewportRef = useRef<HTMLDivElement>(null);
-  const sortedRows = useMemo(() => {
-    if (!sort) return rows;
-    const column = columns.find((item) => item.id === sort.columnId);
-    if (!column?.sortValue) return rows;
-    const direction = sort.direction === "desc" ? -1 : 1;
-    return rows
-      .map((row, index) => ({ row, index }))
-      .sort((left, right) => {
-        const compared = compareValues(
-          column.sortValue?.(left.row),
-          column.sortValue?.(right.row),
-        );
-        return compared === 0 ? left.index - right.index : compared * direction;
-      })
-      .map((item) => item.row);
-  }, [columns, rows, sort]);
+  const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
   const gridTemplateColumns = columns.map((column) => `${column.width}px`).join(" ");
   const tableWidth = columns.reduce((total, column) => total + column.width, 0);
   const virtualizer = useVirtualizer({
@@ -107,8 +102,7 @@ export function RankingTable<Row extends { code: string }>({
     .join(",");
 
   useEffect(() => {
-    if (!onVisibleCodes) return;
-    onVisibleCodes(visibleSignature ? visibleSignature.split(",") : []);
+    onVisibleCodes?.(visibleSignature ? visibleSignature.split(",") : []);
   }, [onVisibleCodes, visibleSignature]);
 
   const activateRow = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
@@ -117,10 +111,6 @@ export function RankingTable<Row extends { code: string }>({
       onSelect(row);
     }
   };
-
-  if (rows.length === 0) {
-    return <div className="ranking-empty">{emptyMessage}</div>;
-  }
 
   return (
     <div className="ranking-table-frame">
@@ -131,37 +121,19 @@ export function RankingTable<Row extends { code: string }>({
         aria-rowcount={sortedRows.length + 1}
         onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
       >
-        <div
-          className="ranking-header"
-          role="row"
-          style={{ gridTemplateColumns, width: tableWidth }}
-        >
+        <div className="ranking-header" role="row" style={{ gridTemplateColumns, width: tableWidth }}>
           {columns.map((column) => (
             <div
               className={`ranking-cell ranking-header-cell align-${column.align ?? "left"}${column.stickyLeft !== undefined ? " is-sticky" : ""} ${column.className ?? ""}`}
               key={column.id}
               role="columnheader"
-              style={
-                column.stickyLeft !== undefined
-                  ? ({ "--sticky-left": `${column.stickyLeft}px` } as CSSProperties)
-                  : undefined
-              }
+              style={column.stickyLeft !== undefined ? ({ "--sticky-left": `${column.stickyLeft}px` } as CSSProperties) : undefined}
             >
-              <ColumnHeader
-                id={column.id}
-                label={column.label}
-                sortable={Boolean(column.sortValue)}
-                sort={sort}
-                onChange={onSortChange}
-              />
+              <ColumnHeader id={column.id} label={column.label} sortable={Boolean(column.sortValue)} sort={sort} onChange={onSortChange} />
             </div>
           ))}
         </div>
-
-        <div
-          className="ranking-virtual-body"
-          style={{ height: virtualizer.getTotalSize() + 42, width: tableWidth }}
-        >
+        <div className="ranking-virtual-body" style={{ height: virtualizer.getTotalSize() + 42, width: tableWidth }}>
           {renderedRows.map((virtualRow) => {
             const row = sortedRows[virtualRow.index];
             return (
@@ -175,23 +147,14 @@ export function RankingTable<Row extends { code: string }>({
                 aria-rowindex={virtualRow.index + 2}
                 onClick={() => onSelect(row)}
                 onKeyDown={(event) => activateRow(event, row)}
-                style={{
-                  gridTemplateColumns,
-                  width: tableWidth,
-                  height: virtualRow.size,
-                  transform: `translateY(${virtualRow.start + 42}px)`,
-                }}
+                style={{ gridTemplateColumns, width: tableWidth, height: virtualRow.size, transform: `translateY(${virtualRow.start + 42}px)` }}
               >
                 {columns.map((column) => (
                   <div
                     className={`ranking-cell align-${column.align ?? "left"}${column.stickyLeft !== undefined ? " is-sticky" : ""} ${column.className ?? ""}`}
                     key={column.id}
                     role="cell"
-                    style={
-                      column.stickyLeft !== undefined
-                        ? ({ "--sticky-left": `${column.stickyLeft}px` } as CSSProperties)
-                        : undefined
-                    }
+                    style={column.stickyLeft !== undefined ? ({ "--sticky-left": `${column.stickyLeft}px` } as CSSProperties) : undefined}
                   >
                     {column.render(row)}
                   </div>
@@ -203,4 +166,35 @@ export function RankingTable<Row extends { code: string }>({
       </div>
     </div>
   );
+}
+
+export function RankingTable<Row extends { code: string }>({
+  rows,
+  columns,
+  sort,
+  onSortChange,
+  onSelect,
+  selectedCode = null,
+  emptyMessage = "当前筛选条件下暂无股票",
+  onVisibleCodes,
+  initialScrollOffset = 0,
+  onScrollOffsetChange,
+}: RankingTableProps<Row>) {
+  const isMobile = useMobileBreakpoint();
+
+  if (rows.length === 0) return <div className="ranking-empty">{emptyMessage}</div>;
+
+  const sharedProps = {
+    rows,
+    columns,
+    sort,
+    onSortChange,
+    onSelect,
+    selectedCode,
+    onVisibleCodes,
+    initialScrollOffset,
+    onScrollOffsetChange,
+  };
+
+  return isMobile ? <MobileRankingList {...sharedProps} /> : <DesktopRankingTable {...sharedProps} />;
 }

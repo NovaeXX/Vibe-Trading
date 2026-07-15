@@ -1,38 +1,18 @@
-import { useState, type ComponentType } from "react";
+import { useState } from "react";
 import {
   ChartNoAxesCombined,
-  LayoutDashboard,
-  Newspaper,
-  Radar,
-  Star,
-  Telescope,
-  type LucideProps,
 } from "lucide-react";
 
 import type { MarketOverviewLoader, PotentialLoader, RadarLoader } from "../lib/api";
+import { WorkspaceNavigation } from "../components/navigation/WorkspaceNavigation";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 import { WatchlistProvider } from "../components/watchlist/WatchlistContext";
+import { useWorkspaceHistory } from "../hooks/useWorkspaceHistory";
 import { MarketOverview, type RadarBoardFilter } from "../pages/MarketOverview";
 import { MultibaggerPage } from "../pages/Multibagger";
 import { RadarPage } from "../pages/Radar";
 import { WatchlistPage } from "../pages/Watchlist";
 import { DailyReportPage } from "../pages/DailyReport";
-
-type WorkspaceId = "overview" | "radar" | "potential" | "watchlist" | "daily";
-
-type NavigationItem = {
-  id: WorkspaceId;
-  label: string;
-  icon: ComponentType<LucideProps>;
-};
-
-const navigation: NavigationItem[] = [
-  { id: "overview", label: "市场总览", icon: LayoutDashboard },
-  { id: "radar", label: "实时雷达", icon: Radar },
-  { id: "potential", label: "高倍潜力", icon: Telescope },
-  { id: "watchlist", label: "自选股", icon: Star },
-  { id: "daily", label: "每日日报", icon: Newspaper },
-];
 
 const RADAR_FILTER_KEY = "novae:radar-board-filter";
 
@@ -52,14 +32,14 @@ interface AppProps {
 }
 
 export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppProps) {
-  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>("overview");
+  const { workspace: activeWorkspace, navigate } = useWorkspaceHistory();
   const [radarFilter, setRadarFilter] = useState<RadarBoardFilter | null>(loadRadarFilter);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const openRadar = (filter: RadarBoardFilter) => {
     setRadarFilter(filter);
     try { window.sessionStorage.setItem(RADAR_FILTER_KEY, JSON.stringify(filter)); } catch { /* Optional persistence. */ }
-    setActiveWorkspace("radar");
+    navigate("radar");
   };
   const clearRadarFilter = () => {
     setRadarFilter(null);
@@ -67,7 +47,7 @@ export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppP
   };
   const openRadarWithoutFilter = () => {
     clearRadarFilter();
-    setActiveWorkspace("radar");
+    navigate("radar");
   };
 
   return (
@@ -75,9 +55,7 @@ export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppP
       <div className="app-shell">
         <aside className="sidebar">
           <div className="brand-block"><span className="brand-mark" aria-hidden="true"><ChartNoAxesCombined size={20} strokeWidth={2} /></span><div><h2>NOVAE</h2><p>A股投研观察台</p></div></div>
-          <nav className="primary-navigation" aria-label="一级导航">
-            {navigation.map((item) => { const Icon = item.icon; const active = item.id === activeWorkspace; return <button className="navigation-item" data-active={active} key={item.id} onClick={() => setActiveWorkspace(item.id)} type="button" aria-current={active ? "page" : undefined}><Icon aria-hidden="true" size={18} strokeWidth={1.8} /><span>{item.label}</span></button>; })}
-          </nav>
+          <WorkspaceNavigation activeWorkspace={activeWorkspace} onNavigate={navigate} />
           <div className="sidebar-foot"><span className="environment-dot" aria-hidden="true" /><span>独立运行环境</span></div>
         </aside>
         <div className="workspace">
