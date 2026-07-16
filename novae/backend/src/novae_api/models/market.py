@@ -83,6 +83,7 @@ class LiveQuoteBatch(ContractModel):
     requested_count: int = Field(ge=0)
     quotes: list[Quote]
     missing_symbols: list[str] = Field(default_factory=list)
+    stale_symbols: list[str] = Field(default_factory=list)
 
 
 class SparklinePoint(ContractModel):

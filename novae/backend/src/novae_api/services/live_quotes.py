@@ -63,6 +63,7 @@ class LiveQuoteService:
             ]
             refreshed = False
             stale_fallback = False
+            stale_symbols: list[str] = []
             warnings: list[str] = []
             if stale:
                 try:
@@ -71,6 +72,7 @@ class LiveQuoteService:
                     if any(symbol.qualified not in self._quotes for symbol in stale):
                         raise
                     stale_fallback = True
+                    stale_symbols = [symbol.qualified for symbol in stale]
                     warnings.append(f"实时行情刷新失败，继续显示上次数据: {error}")
                 else:
                     refreshed = True
@@ -114,4 +116,5 @@ class LiveQuoteService:
                 requested_count=len(requested),
                 quotes=quotes,
                 missing_symbols=missing,
+                stale_symbols=stale_symbols,
             )

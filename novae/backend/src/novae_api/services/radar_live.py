@@ -18,14 +18,22 @@ from novae_api.services.radar_timing_state import RadarTimingStabilizer
 
 logger = logging.getLogger(__name__)
 ENTRY_TRIGGER = "进入参考买入区，盘中时机分达到 70，且趋势、风险与收益风险比通过"
+_IMMEDIATE_STATES = {
+    EntryState.BLOCKED,
+    EntryState.DO_NOT_CHASE,
+    EntryState.INSUFFICIENT_DATA,
+}
 
 
 def _plan_fingerprint(
     plan: EntryPlan,
-) -> tuple[float | None, float | None]:
+) -> tuple[float | None, ...]:
     return (
         plan.entry_low,
         plan.entry_high,
+        plan.stop_loss,
+        plan.target_low,
+        plan.target_high,
     )
 
 
@@ -77,17 +85,23 @@ def apply_live_quotes(
         for quote in batch.quotes
         if quote.exchange is not None
     }
+    stale_symbols = set(batch.stale_symbols)
     rows: list[RadarRow] = []
     timing_count = 0
     warnings = list(dict.fromkeys((*ranking.meta.warnings, *batch.meta.warnings)))
     for row in ranking.rows:
         symbol = f"{row.code}.{row.exchange}"
         quote = live_quotes.get(f"{row.code}.{row.exchange}")
-        if quote is None:
+        quote_is_stale = symbol in stale_symbols
+        if quote is None or quote_is_stale:
             evaluation = TimingEvaluation(
                 timing_score=None,
                 candidate_state=EntryState.INSUFFICIENT_DATA,
-                rationale="未取得最新盘中报价，暂不确认入场状态。",
+                rationale=(
+                    "实时行情回退为旧缓存，暂不确认入场状态。"
+                    if quote_is_stale
+                    else "未取得最新盘中报价，暂不确认入场状态。"
+                ),
             )
         else:
             evaluation = evaluate_intraday_timing(
@@ -100,14 +114,18 @@ def apply_live_quotes(
             stable_state = stabilizer.update(
                 symbol,
                 batch.meta.trade_date,
-                quote.timestamp if quote is not None else None,
+                quote.timestamp if quote is not None and not quote_is_stale else None,
                 _plan_fingerprint(row.entry_plan),
                 evaluation,
             )
         except Exception:
             logger.warning("盘中状态确认失败: %s", symbol, exc_info=True)
-            stable_state = EntryState.WAIT_CONFIRMATION
-            warnings.append(f"盘中状态确认失败: {symbol}，已回退为等待确认")
+            stable_state = (
+                evaluation.candidate_state
+                if evaluation.candidate_state in _IMMEDIATE_STATES
+                else EntryState.INSUFFICIENT_DATA
+            )
+            warnings.append(f"盘中状态确认失败: {symbol}")
         if evaluation.timing_score is not None:
             timing_count += 1
         updates: dict[str, object] = {

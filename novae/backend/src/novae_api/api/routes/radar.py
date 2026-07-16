@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
@@ -54,13 +55,17 @@ from novae_api.services.ranking_jobs import (
 from novae_api.services.universe import UniverseService
 
 router = APIRouter(tags=["radar"])
+RADAR_TIMING_STABILIZER_CREATION_LOCK = Lock()
 
 
 def get_radar_timing_stabilizer(request: Request) -> RadarTimingStabilizer:
     service = getattr(request.app.state, "radar_timing_stabilizer", None)
     if service is None:
-        service = RadarTimingStabilizer()
-        request.app.state.radar_timing_stabilizer = service
+        with RADAR_TIMING_STABILIZER_CREATION_LOCK:
+            service = getattr(request.app.state, "radar_timing_stabilizer", None)
+            if service is None:
+                service = RadarTimingStabilizer()
+                request.app.state.radar_timing_stabilizer = service
     return service
 
 

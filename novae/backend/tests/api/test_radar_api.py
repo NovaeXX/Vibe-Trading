@@ -1,7 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
+import time
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from novae_api.api.routes import radar as radar_route
 from novae_api.main import app
 from novae_api.models.common import (
     CacheState,
@@ -215,6 +219,32 @@ class FailedLiveQuotes:
         raise ProviderError("upstream unavailable")
 
 
+def test_timing_stabilizer_is_created_once_for_concurrent_first_requests(
+    monkeypatch,
+) -> None:
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    instances = []
+
+    def create_stabilizer():
+        time.sleep(0.05)
+        service = object()
+        instances.append(service)
+        return service
+
+    monkeypatch.setattr(radar_route, "RadarTimingStabilizer", create_stabilizer)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        services = list(
+            executor.map(
+                lambda _index: radar_route.get_radar_timing_stabilizer(request),
+                range(2),
+            )
+        )
+
+    assert len(instances) == 1
+    assert services[0] is services[1]
+
+
 def test_radar_reuses_one_stabilizer_until_two_quotes_confirm_ready() -> None:
     jobs = LiveJobs(live_ranking())
     app.state.ranking_job_service = jobs
@@ -234,6 +264,37 @@ def test_radar_reuses_one_stabilizer_until_two_quotes_confirm_ready() -> None:
     assert second.status_code == 200
     assert first.json()["data"]["rows"][0]["entry_plan"]["state"] == "wait_confirmation"
     assert second.json()["data"]["rows"][0]["entry_plan"]["state"] == "ready"
+
+
+def test_stale_cached_quote_immediately_clears_ready_state() -> None:
+    stale_batch = _live_batch(T2).model_copy(
+        update={
+            "meta": _live_batch(T2).meta.model_copy(
+                update={"cache_state": CacheState.STALE}
+            ),
+            "stale_symbols": ["600001.SH"],
+        }
+    )
+    jobs = LiveJobs(live_ranking())
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
+    app.state.live_quote_service = SequencedLiveQuotes(
+        _live_batch(T1),
+        _live_batch(T2),
+        stale_batch,
+    )
+    try:
+        with TestClient(app) as client:
+            client.get("/api/novae/v1/radar")
+            ready = client.get("/api/novae/v1/radar")
+            stale = client.get("/api/novae/v1/radar")
+    finally:
+        _clear_app_state()
+
+    assert ready.json()["data"]["rows"][0]["entry_plan"]["state"] == "ready"
+    row = stale.json()["data"]["rows"][0]
+    assert row["timing_score"] is None
+    assert row["entry_plan"]["state"] == "insufficient_data"
 
 
 def test_live_provider_failure_clears_old_timing_state_and_keeps_ranking() -> None:

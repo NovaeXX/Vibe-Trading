@@ -93,10 +93,27 @@ def test_safety_and_insufficient_data_states_override_immediately() -> None:
         assert update(store, T3, state) is state
 
 
-def test_duplicate_timestamp_returns_the_existing_stable_state() -> None:
-    store = ready_store()
+def test_immediate_states_override_ready_for_duplicate_and_older_timestamps() -> None:
+    for timestamp in (T2, T1):
+        for state in (
+            EntryState.BLOCKED,
+            EntryState.DO_NOT_CHASE,
+            EntryState.INSUFFICIENT_DATA,
+        ):
+            store = ready_store()
 
-    assert update(store, T2, EntryState.BLOCKED) is EntryState.READY
+            assert update(store, timestamp, state) is state
+
+
+def test_duplicate_immediate_state_does_not_extend_timestamp_expiry() -> None:
+    clock = Clock()
+    store = ready_store(clock=clock)
+
+    clock.now += timedelta(minutes=29)
+    assert update(store, T2, EntryState.BLOCKED) is EntryState.BLOCKED
+    clock.now += timedelta(minutes=1)
+
+    assert update(store, T2, EntryState.READY) is EntryState.WAIT_CONFIRMATION
 
 
 def test_ready_needs_two_new_quotes_after_an_immediate_override() -> None:

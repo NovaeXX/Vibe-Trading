@@ -65,13 +65,6 @@ class RadarTimingStabilizer:
                 state.negative_streak = 0
                 state.last_seen_at = None
 
-            if (
-                quote_timestamp is not None
-                and state.last_timestamp is not None
-                and quote_timestamp <= state.last_timestamp
-            ):
-                return state.stable_state
-
             candidate = evaluation.candidate_state
             if candidate in _IMMEDIATE_STATES:
                 self._record_timestamp(state, quote_timestamp, now)
@@ -79,6 +72,13 @@ class RadarTimingStabilizer:
                 state.positive_streak = 0
                 state.negative_streak = 0
                 return candidate
+
+            if (
+                quote_timestamp is not None
+                and state.last_timestamp is not None
+                and quote_timestamp <= state.last_timestamp
+            ):
+                return state.stable_state
 
             if quote_timestamp is None:
                 state.stable_state = EntryState.INSUFFICIENT_DATA
