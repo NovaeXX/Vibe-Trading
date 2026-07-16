@@ -120,6 +120,10 @@ def apply_live_quotes(
             )
         except Exception:
             logger.warning("盘中状态确认失败: %s", symbol, exc_info=True)
+            try:
+                stabilizer.invalidate(symbol)
+            except Exception:
+                logger.warning("盘中状态失效失败: %s", symbol, exc_info=True)
             stable_state = (
                 evaluation.candidate_state
                 if evaluation.candidate_state in _IMMEDIATE_STATES

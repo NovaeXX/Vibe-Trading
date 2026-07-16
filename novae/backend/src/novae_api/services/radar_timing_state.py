@@ -36,6 +36,10 @@ class RadarTimingStabilizer:
         self._states: dict[str, _SymbolState] = {}
         self._lock = RLock()
 
+    def invalidate(self, symbol: str) -> None:
+        with self._lock:
+            self._states.pop(symbol, None)
+
     def update(
         self,
         symbol: str,

@@ -424,6 +424,9 @@ def test_stabilizer_failure_falls_back_without_blocking_the_overlay(caplog) -> N
         def update(self, *args, **kwargs) -> EntryState:
             raise RuntimeError("state store unavailable")
 
+        def invalidate(self, symbol: str) -> None:
+            pass
+
     quote = Quote(
         code="600001",
         exchange="SH",
@@ -458,6 +461,9 @@ def test_stabilizer_failure_preserves_immediate_candidate_states() -> None:
     class BrokenStabilizer:
         def update(self, *args, **kwargs) -> EntryState:
             raise RuntimeError("state store unavailable")
+
+        def invalidate(self, symbol: str) -> None:
+            pass
 
     ranking = _ranking()
     complete_quote = Quote(
@@ -505,6 +511,77 @@ def test_stabilizer_failure_preserves_immediate_candidate_states() -> None:
 
         assert result.rows[0].entry_plan.state is expected
         assert any("盘中状态确认失败" in item for item in result.meta.warnings)
+
+
+def test_one_time_stabilizer_failure_invalidates_previous_ready_history() -> None:
+    class FailOnceStabilizer:
+        def __init__(self, delegate: RadarTimingStabilizer) -> None:
+            self.delegate = delegate
+            self.fail_next = False
+
+        def update(self, *args, **kwargs) -> EntryState:
+            if self.fail_next:
+                self.fail_next = False
+                raise RuntimeError("state store unavailable")
+            return self.delegate.update(*args, **kwargs)
+
+        def invalidate(self, symbol: str) -> None:
+            self.delegate.invalidate(symbol)
+
+    def batch(timestamp: datetime) -> LiveQuoteBatch:
+        return LiveQuoteBatch(
+            meta=_meta(timestamp),
+            requested_count=1,
+            quotes=[
+                Quote(
+                    code="600001",
+                    exchange="SH",
+                    name="测试股份",
+                    price=10,
+                    pct=4,
+                    amount=1_200_000_000,
+                    turnover=3,
+                    volume_ratio=1.5,
+                    open=9.8,
+                    high=10.2,
+                    low=9.5,
+                    timestamp=timestamp,
+                )
+            ],
+        )
+
+    ranking = _ranking()
+    delegate = RadarTimingStabilizer()
+    stabilizer = FailOnceStabilizer(delegate)
+    second_time = LIVE_TIME + timedelta(seconds=30)
+    failure_time = second_time + timedelta(seconds=30)
+    recovery_time = failure_time + timedelta(seconds=30)
+    confirmed_time = recovery_time + timedelta(seconds=30)
+    apply_live_quotes(ranking, batch(LIVE_TIME), stabilizer)  # type: ignore[arg-type]
+    ready = apply_live_quotes(ranking, batch(second_time), stabilizer)  # type: ignore[arg-type]
+    assert ready.rows[0].entry_plan.state is EntryState.READY
+
+    blocked_row = ranking.rows[0].model_copy(update={"risk_gate": RiskGate.BLOCKED})
+    stabilizer.fail_next = True
+    failed = apply_live_quotes(
+        ranking.model_copy(update={"rows": [blocked_row]}),
+        batch(failure_time),
+        stabilizer,  # type: ignore[arg-type]
+    )
+
+    assert failed.rows[0].entry_plan.state is EntryState.BLOCKED
+    first_recovery = apply_live_quotes(
+        ranking,
+        batch(recovery_time),
+        stabilizer,  # type: ignore[arg-type]
+    )
+    second_recovery = apply_live_quotes(
+        ranking,
+        batch(confirmed_time),
+        stabilizer,  # type: ignore[arg-type]
+    )
+    assert first_recovery.rows[0].entry_plan.state is EntryState.WAIT_CONFIRMATION
+    assert second_recovery.rows[0].entry_plan.state is EntryState.READY
 
 
 def test_live_overlay_uses_the_quote_time_instead_of_a_future_daily_bar_time() -> None:

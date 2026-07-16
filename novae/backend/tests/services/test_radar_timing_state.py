@@ -177,3 +177,15 @@ def test_symbols_keep_independent_confirmation_state() -> None:
     assert update(store, T1, EntryState.READY, symbol="000001.SZ") is EntryState.WAIT_CONFIRMATION
     assert update(store, T2, EntryState.READY, symbol="600001.SH") is EntryState.READY
     assert update(store, T2, EntryState.WAIT_PULLBACK, symbol="000001.SZ") is EntryState.WAIT_PULLBACK
+
+
+def test_invalidate_clears_only_the_requested_symbol_history() -> None:
+    store = RadarTimingStabilizer(clock=Clock())
+    for symbol in ("600001.SH", "000001.SZ"):
+        assert update(store, T1, EntryState.READY, symbol=symbol) is EntryState.WAIT_CONFIRMATION
+        assert update(store, T2, EntryState.READY, symbol=symbol) is EntryState.READY
+
+    store.invalidate("600001.SH")
+
+    assert update(store, T3, EntryState.READY, symbol="600001.SH") is EntryState.WAIT_CONFIRMATION
+    assert update(store, T3, EntryState.READY, symbol="000001.SZ") is EntryState.READY
