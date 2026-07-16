@@ -79,7 +79,7 @@ def build_client(
         sessions=SessionManager(
             database,
             ttl=timedelta(hours=24),
-            now=lambda: datetime(2026, 7, 15, tzinfo=timezone.utc),
+            now=lambda: datetime(2099, 1, 1, tzinfo=timezone.utc),
         ),
         cookie_name="novae_session",
         cookie_secure=False,
