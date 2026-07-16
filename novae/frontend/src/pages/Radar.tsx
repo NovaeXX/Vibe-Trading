@@ -30,6 +30,8 @@ import {
 } from "../lib/ranking";
 import type { RadarBoardFilter } from "./MarketOverview";
 
+const radarMobileColumnIds = ["price", "score", "timing", "risk", "entry", "sector"];
+
 interface RadarPageProps {
   boardFilter?: RadarBoardFilter | null;
   onClearBoardFilter?: () => void;
@@ -274,6 +276,7 @@ export function RadarPage({
               initialScrollOffset={preferences.scrollOffset}
               onScrollOffsetChange={preferences.setScrollOffset}
               hideMobileSortControls
+              mobileColumnIds={radarMobileColumnIds}
             />
           </>
         ) : null}

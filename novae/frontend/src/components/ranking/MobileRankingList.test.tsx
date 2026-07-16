@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { RankingColumn, RankingSort } from "./RankingTable";
 import { MobileRankingList } from "./MobileRankingList";
 
-type Row = { code: string; name: string; price: number; score: number; confidence: number };
+type Row = { code: string; name: string; price: number; score: number; confidence: number; risk: string };
 
 const rows: Row[] = [
-  { code: "600001", name: "甲公司", price: 12, score: 50, confidence: 72 },
-  { code: "600002", name: "乙公司", price: 18, score: 80, confidence: 86 },
+  { code: "600001", name: "甲公司", price: 12, score: 50, confidence: 72, risk: "需谨慎" },
+  { code: "600002", name: "乙公司", price: 18, score: 80, confidence: 86, risk: "已通过" },
 ];
 
 const columns: RankingColumn<Row>[] = [
@@ -19,19 +19,22 @@ const columns: RankingColumn<Row>[] = [
   { id: "price", label: "价格", width: 100, sortValue: (row) => row.price, render: (row) => row.price },
   { id: "score", label: "评分", width: 100, sortValue: (row) => row.score, render: (row) => row.score },
   { id: "confidence", label: "确信度", width: 100, sortValue: (row) => row.confidence, render: (row) => row.confidence },
+  { id: "risk", label: "风险", width: 100, render: (row) => row.risk },
 ];
 
 function Harness({
   onVisibleCodes,
   onSelect,
   hideSortControls = false,
+  mobileColumnIds,
 }: {
   onVisibleCodes: (codes: string[]) => void;
   onSelect: (row: Row) => void;
   hideSortControls?: boolean;
+  mobileColumnIds?: string[];
 }) {
   const [sort, setSort] = useState<RankingSort | null>(null);
-  return <MobileRankingList rows={rows} columns={columns} sort={sort} onSortChange={setSort} onSelect={onSelect} onVisibleCodes={onVisibleCodes} selectedCode="600002" hideSortControls={hideSortControls} />;
+  return <MobileRankingList rows={rows} columns={columns} sort={sort} onSortChange={setSort} onSelect={onSelect} onVisibleCodes={onVisibleCodes} selectedCode="600002" hideSortControls={hideSortControls} mobileColumnIds={mobileColumnIds} />;
 }
 
 describe("MobileRankingList", () => {
@@ -94,5 +97,23 @@ describe("MobileRankingList", () => {
 
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "打开排序" })).not.toBeInTheDocument();
+  });
+
+  it("uses the configured mobile metric order without appending other columns", () => {
+    render(
+      <Harness
+        onVisibleCodes={() => undefined}
+        onSelect={() => undefined}
+        mobileColumnIds={["price", "score", "confidence"]}
+      />,
+    );
+
+    const firstCard = screen.getAllByTestId("mobile-ranking-row")[0];
+    expect(Array.from(firstCard.querySelectorAll("dt"), (term) => term.textContent)).toEqual([
+      "价格",
+      "评分",
+      "确信度",
+    ]);
+    expect(firstCard).not.toHaveTextContent("风险需谨慎");
   });
 });

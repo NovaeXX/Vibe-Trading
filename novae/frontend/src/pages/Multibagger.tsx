@@ -25,6 +25,8 @@ import {
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/format";
 import { growthStageLabels, matchesRankingFilters, modeForPhase, riskLabels } from "../lib/ranking";
 
+const multibaggerMobileColumnIds = ["price", "score", "confidence", "stage", "risk", "growth"];
+
 interface MultibaggerPageProps {
   loadRanking?: PotentialLoader;
   loadQuotes?: LiveQuoteLoader;
@@ -66,7 +68,21 @@ export function MultibaggerPage({
   const columns = useMemo<RankingColumn<PotentialRow>[]>(
     () => [
       { id: "rank", label: "排名", width: 64, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <div className="rank-cell"><strong>{row.rank}</strong><span className="rank-change is-flat">{row.rank_change ? `${row.rank_change > 0 ? "+" : ""}${row.rank_change}` : "--"}</span></div> },
-      { id: "stock", label: "股票", width: 176, stickyLeft: 64, render: (row) => <div className="stock-cell"><div className="stock-name-line"><strong>{row.name}</strong><WatchButton stock={row} source="potential" /></div><span>{row.exchange} · {row.code}</span></div> },
+      {
+        id: "stock",
+        label: "股票",
+        width: 176,
+        stickyLeft: 64,
+        render: (row) => (
+          <div className="stock-cell">
+            <div className="stock-name-line has-inline-code">
+              <strong>{row.name}</strong>
+              <span className="stock-code-inline">{row.exchange} · {row.code}</span>
+              <WatchButton stock={row} source="potential" />
+            </div>
+          </div>
+        ),
+      },
       { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 240, sortValue: (row) => row.quote.pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
       { id: "score", label: "潜力评分", width: 102, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
       { id: "confidence", label: "确信度", width: 92, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence.toFixed(1) },
@@ -93,7 +109,32 @@ export function MultibaggerPage({
         {feed.pending ? <div className="ranking-update-banner"><span>后台榜单有 {feed.changeCount} 项排名变化，当前阅读位置已保留。</span><button type="button" onClick={feed.applyPending}>应用新排名</button></div> : null}
         <DataQualityBar warnings={feed.data?.meta.warnings} />
         {feed.loading && !feed.data ? <div className="ranking-loading" role="status"><Cat aria-hidden="true" size={28} /><span>正在读取最近一次真实榜单...</span></div> : feed.error && !feed.data ? <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>高倍潜力暂不可用</h2><p>{feed.error}</p></div><button type="button" onClick={() => void feed.refresh()}>重新读取</button></div> : feed.data ? (
-          <><FilterBar filters={preferences.filters} sectors={sectors} showGrowthStage onChange={preferences.setFilters} /><RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={setSelected} selectedCode={selected?.code} onVisibleCodes={setVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} /></>
+          <>
+            <FilterBar
+              filters={preferences.filters}
+              sectors={sectors}
+              showGrowthStage
+              mobileSort={{
+                options: columns.filter((column) => column.sortValue).map((column) => ({ id: column.id, label: column.label })),
+                value: preferences.sort,
+                onChange: preferences.setSort,
+              }}
+              onChange={preferences.setFilters}
+            />
+            <RankingTable
+              rows={rows}
+              columns={columns}
+              sort={preferences.sort}
+              onSortChange={preferences.setSort}
+              onSelect={setSelected}
+              selectedCode={selected?.code}
+              onVisibleCodes={setVisibleCodes}
+              initialScrollOffset={preferences.scrollOffset}
+              onScrollOffsetChange={preferences.setScrollOffset}
+              hideMobileSortControls
+              mobileColumnIds={multibaggerMobileColumnIds}
+            />
+          </>
         ) : null}
       </main>
       <StockDrawer row={selected} liveQuote={selected ? live.quotes[selected.code] : undefined} onClose={() => setSelected(null)} loadKline={loadKline} />

@@ -42,6 +42,7 @@ export interface RankingTableProps<Row extends { code: string }> {
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
   hideMobileSortControls?: boolean;
+  mobileColumnIds?: string[];
 }
 
 function DesktopRankingTable<Row extends { code: string }>({
@@ -163,6 +164,7 @@ export function RankingTable<Row extends { code: string }>({
   initialScrollOffset = 0,
   onScrollOffsetChange,
   hideMobileSortControls = false,
+  mobileColumnIds,
 }: RankingTableProps<Row>) {
   const isMobile = useMobileBreakpoint();
 
@@ -181,6 +183,6 @@ export function RankingTable<Row extends { code: string }>({
   };
 
   return isMobile
-    ? <MobileRankingList {...sharedProps} hideSortControls={hideMobileSortControls} />
+    ? <MobileRankingList {...sharedProps} hideSortControls={hideMobileSortControls} mobileColumnIds={mobileColumnIds} />
     : <DesktopRankingTable {...sharedProps} />;
 }

@@ -292,6 +292,14 @@ describe("RadarPage", () => {
     expect(filter.compareDocumentPosition(sort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
+    expect(Array.from(firstCard.querySelectorAll("dt"), (term) => term.textContent)).toEqual([
+      "价格 / 涨跌",
+      "综合评分",
+      "盘中时机",
+      "风险闸门",
+      "入场状态",
+      "板块",
+    ]);
 
     const firstIdentity = within(firstCard).getByText("甲公司").closest(".stock-name-line");
     expect(firstIdentity).toHaveTextContent("甲公司SH · 600001");

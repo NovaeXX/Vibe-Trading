@@ -4021,20 +4021,62 @@ button {
     margin-top: 8px;
   }
 
+  .mobile-ranking-card {
+    padding: 3px 5px;
+  }
+
   .method-note {
     max-height: none;
   }
 
   .mobile-ranking-card-inner {
-    min-height: 136px;
+    min-height: 132px;
+    padding: 9px;
+  }
+
+  .mobile-ranking-card-heading {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  .mobile-rank {
+    width: 28px;
+  }
+
+  .mobile-rank .rank-cell {
+    grid-template-columns: 1fr;
+    line-height: 1;
+  }
+
+  .mobile-stock .stock-name-line {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+
+  .mobile-stock .stock-name-line.has-inline-code {
+    grid-template-columns: minmax(0, 1fr) auto 36px;
+    gap: 6px;
+  }
+
+  .mobile-stock .stock-name-line > strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-ranking-metrics {
+    gap: 7px 8px;
+    margin: 5px 0 0 35px;
   }
 
   .mobile-ranking-metrics dt {
-    font-size: 13px;
+    font-size: 12px;
+    line-height: 1.15;
   }
 
   .mobile-ranking-metrics dd {
-    font-size: 14px;
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.15;
   }
 
   .mobile-stock .stock-cell strong {
@@ -4042,10 +4084,11 @@ button {
   }
 
   .mobile-ranking-card .watch-button {
-    width: 40px;
-    height: 40px;
-    max-width: 40px;
-    flex: 0 0 40px;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    max-width: 36px;
+    flex: 0 0 36px;
   }
 
   .mobile-ranking-card .stock-cell > span {

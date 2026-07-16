@@ -15,6 +15,7 @@ interface MobileRankingListProps<Row extends { code: string }> {
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
   hideSortControls?: boolean;
+  mobileColumnIds?: string[];
 }
 
 function compareValues(
@@ -70,6 +71,7 @@ export function MobileRankingList<Row extends { code: string }>({
   initialScrollOffset = 0,
   onScrollOffsetChange,
   hideSortControls = false,
+  mobileColumnIds,
 }: MobileRankingListProps<Row>) {
   const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -78,18 +80,19 @@ export function MobileRankingList<Row extends { code: string }>({
   const rankColumn = columns.find((column) => column.id === "rank");
   const stockColumn = columns.find((column) => column.id === "stock");
   const metricColumns = useMemo(() => {
-    const preferred = preferredMobileColumns
+    const preferred = (mobileColumnIds ?? preferredMobileColumns)
       .map((id) => columns.find((column) => column.id === id))
       .filter((column): column is RankingColumn<Row> => Boolean(column));
+    if (mobileColumnIds) return preferred.slice(0, 6);
     const remaining = columns.filter(
       (column) => !["rank", "stock"].includes(column.id) && !preferred.includes(column),
     );
     return [...preferred, ...remaining].slice(0, 6);
-  }, [columns]);
+  }, [columns, mobileColumnIds]);
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => 164,
+    estimateSize: () => 140,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -100,9 +103,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * 164,
-        end: (index + 1) * 164,
-        size: 164,
+        start: index * 140,
+        end: (index + 1) * 140,
+        size: 140,
         lane: 0,
       }));
   const visibleSignature = renderedRows

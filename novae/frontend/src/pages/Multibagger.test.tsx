@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   LiveQuoteBatch,
@@ -149,7 +149,62 @@ const emptySparklines: SparklineBatch = {
   missing_symbols: [],
 };
 
+const originalMatchMedia = window.matchMedia;
+
+function useMobileViewport() {
+  const mediaQuery = {
+    media: "(max-width: 767px)",
+    matches: true,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => true,
+  } as MediaQueryList;
+  window.matchMedia = () => mediaQuery;
+}
+
+afterEach(() => {
+  window.matchMedia = originalMatchMedia;
+});
+
 describe("MultibaggerPage", () => {
+  it("places mobile search, filters, and sorting in one toolbar above compact stock cards", async () => {
+    useMobileViewport();
+    const { container } = render(
+      <MultibaggerPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    const toolbar = screen.getByLabelText("榜单筛选");
+    const search = within(toolbar).getByRole("searchbox", { name: "搜索股票" });
+    const filter = within(toolbar).getByRole("button", { name: "打开筛选" });
+    const sort = within(toolbar).getByRole("button", { name: "打开排序" });
+
+    expect(search.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(filter.compareDocumentPosition(sort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
+    expect(Array.from(firstCard.querySelectorAll("dt"), (term) => term.textContent)).toEqual([
+      "价格 / 涨跌",
+      "潜力评分",
+      "确信度",
+      "成长阶段",
+      "风险闸门",
+      "成长质量",
+    ]);
+
+    const firstIdentity = within(firstCard).getByText("成长公司").closest(".stock-name-line");
+    expect(firstIdentity).toHaveTextContent("成长公司SH · 600001");
+    expect(within(firstCard).getByRole("button", { name: "关注 成长公司" })).toBeInTheDocument();
+  });
+
   it("filters growth stages and keeps missing dimensions explicit", async () => {
     const user = userEvent.setup();
     render(
