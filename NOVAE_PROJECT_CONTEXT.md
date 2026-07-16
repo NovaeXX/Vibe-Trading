@@ -276,4 +276,3 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 
 本次具体任务：<在这里填写新需求；若暂时没有，先执行 NOVAE_PROJECT_CONTEXT.md 的“下一步优先级”第 1 项交易时段数据巡检，并报告证据和发现。>
 ```
-
