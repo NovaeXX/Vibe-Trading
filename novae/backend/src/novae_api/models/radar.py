@@ -36,6 +36,9 @@ class EntryPlan(ContractModel):
     entry_low: float | None = Field(default=None, gt=0)
     entry_high: float | None = Field(default=None, gt=0)
     stop_loss: float | None = Field(default=None, gt=0)
+    target_low: float | None = Field(default=None, gt=0)
+    target_high: float | None = Field(default=None, gt=0)
+    risk_reward_ratio: float | None = Field(default=None, gt=0)
     trigger: str = Field(min_length=1)
     rationale: str = Field(min_length=1)
 
@@ -64,6 +67,7 @@ class RadarRow(ContractModel):
     dimension_scores: dict[str, float | None]
     contributions: dict[str, float]
     missing_dimensions: list[str] = Field(default_factory=list)
+    timing_score: float | None = None
     quote: Quote
     sector: str | None = None
     catalyst_labels: list[str] = Field(default_factory=list)

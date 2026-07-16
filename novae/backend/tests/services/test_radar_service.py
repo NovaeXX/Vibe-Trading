@@ -145,7 +145,8 @@ def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() ->
     assert ranking.blocked_count == 1
     assert [row.code for row in ranking.rows] == ["600001", "600002"]
     assert ranking.rows[0].rank_change == 4
-    assert ranking.score_version == "radar-v1.1.0"
+    assert all(row.timing_score is None for row in ranking.rows)
+    assert ranking.score_version == "radar-v2.0.0"
 
 
 def test_radar_fetches_deep_risk_only_for_light_candidates() -> None:
@@ -201,6 +202,50 @@ def test_radar_reports_structured_dimension_coverage() -> None:
     assert quality.dimensions["fund_flow"].available_count == 2
     assert "sector_strength" in quality.complete_dimensions
     assert "fund_flow" not in quality.missing_dimensions
+
+
+def test_radar_excludes_candidate_missing_core_trend_from_rows() -> None:
+    class MissingTrendHistory:
+        def fetch_daily(self, symbol, *, limit: int):
+            data = bars()[:19] if symbol.code == "600001" else bars()
+            return ProviderResult(source="mootdx", as_of=NOW, data=data)
+
+    service = RadarService(
+        universe=StaticUniverse(),
+        history=MissingTrendHistory(),
+        enrichment=CompleteSignalEnrichment(),
+        candidate_limit=3,
+        top_n=3,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate()
+
+    assert "600001" not in [row.code for row in ranking.rows]
+    assert "trend_structure" in ranking.data_quality.missing_dimensions
+    assert ranking.data_quality.dimensions["trend_structure"].degraded is True
+    assert ranking.data_quality.dimensions["trend_structure"].reason is not None
+
+
+def test_radar_counts_blocked_candidate_missing_a_core_dimension() -> None:
+    class MissingTrendHistory:
+        def fetch_daily(self, symbol, *, limit: int):
+            data = bars()[:19] if symbol.code == "600000" else bars()
+            return ProviderResult(source="mootdx", as_of=NOW, data=data)
+
+    service = RadarService(
+        universe=StaticUniverse(),
+        history=MissingTrendHistory(),
+        enrichment=StaticEnrichment(),
+        candidate_limit=3,
+        top_n=3,
+        now=lambda: NOW,
+    )
+
+    ranking = service.generate()
+
+    assert "600000" not in [row.code for row in ranking.rows]
+    assert ranking.blocked_count == 1
 
 
 def test_ths_success_marks_non_hot_stocks_as_observed_zero_catalyst() -> None:

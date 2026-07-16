@@ -70,8 +70,17 @@ def score_radar(signals: RadarSignals) -> RadarScore:
             missing.append(dimension.value)
         else:
             contributions[dimension.value] = round(value * weight / 100, 2)
+    available_weight = sum(
+        weight
+        for dimension, weight in RADAR_WEIGHTS.items()
+        if values[dimension.value] is not None
+    )
+    weighted_sum = sum(contributions.values())
+    normalized = weighted_sum / available_weight * 100 if available_weight else 0
+    coverage = available_weight / 100
+    final_score = clamp(normalized * (0.70 + 0.30 * coverage))
     return RadarScore(
-        score=round(sum(contributions.values()), 2),
+        score=round(final_score, 2),
         contributions=contributions,
         missing_dimensions=missing,
     )
@@ -203,6 +212,33 @@ def build_entry_plan(
     )
     entry_high = max(entry_low, entry_high)
     stop_loss = max(0.01, technical.support - technical.atr14 * 0.5)
+    entry_low = round(entry_low, 2)
+    entry_high = round(entry_high, 2)
+    stop_loss = round(stop_loss, 2)
+    entry_mid = (entry_low + entry_high) / 2
+    risk_per_share = entry_mid - stop_loss
+    target_low = None
+    target_high = None
+    risk_reward_ratio = None
+    if risk_per_share > 0:
+        target_low = round(
+            max(
+                entry_high + 0.01,
+                min(technical.resistance, entry_mid + 1.5 * risk_per_share),
+            ),
+            2,
+        )
+        target_high = round(
+            max(
+                target_low,
+                min(
+                    technical.resistance + 0.5 * technical.atr14,
+                    entry_mid + 2.5 * risk_per_share,
+                ),
+            ),
+            2,
+        )
+        risk_reward_ratio = round((target_low - entry_mid) / risk_per_share, 2)
 
     ordered = sorted(bars, key=lambda bar: bar.timestamp)
     prior_volumes = [bar.volume for bar in ordered[-6:-1]]
@@ -227,12 +263,18 @@ def build_entry_plan(
         state = EntryState.WAIT_CONFIRMATION
         rationale = "价格接近观察区，但量能、趋势或风险核验尚未同时满足。"
 
+    if risk_per_share <= 0 and state is EntryState.READY:
+        state = EntryState.WAIT_CONFIRMATION
+        rationale = "入场区间与止损位无法形成有效风险距离，需要重新确认。"
+
     return EntryPlan(
         state=state,
-        entry_low=round(entry_low, 2),
-        entry_high=round(entry_high, 2),
-        stop_loss=round(stop_loss, 2),
+        entry_low=entry_low,
+        entry_high=entry_high,
+        stop_loss=stop_loss,
+        target_low=target_low,
+        target_high=target_high,
+        risk_reward_ratio=risk_reward_ratio,
         trigger="进入观察区且成交量达到近5日均量的1.2倍",
         rationale=rationale,
     )
-

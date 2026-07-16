@@ -37,7 +37,7 @@ from novae_api.services.radar_enrichment import (
 )
 from novae_api.services.trading_calendar import ChinaTradingCalendar
 
-SCORE_VERSION = "radar-v1.1.0"
+SCORE_VERSION = "radar-v2.0.0"
 
 
 class UniverseProvider(Protocol):
@@ -201,6 +201,7 @@ class RadarService:
         blocked_count = 0
         recent_or_short_history_count = 0
         history_failures: list[str] = []
+        excluded_core_dimensions: dict[str, int] = {}
 
         for candidate in candidates:
             security = candidate.member.security
@@ -254,6 +255,8 @@ class RadarService:
                 at_limit_up=enrichment.risk.at_limit_up or at_limit_up,
             )
             risk = assess_risk(risk_inputs)
+            if risk.gate is RiskGate.BLOCKED:
+                blocked_count += 1
             signals = RadarSignals(
                 momentum=candidate.momentum,
                 sector_strength=enrichment.sector_strength,
@@ -263,6 +266,23 @@ class RadarService:
                 catalyst=enrichment.catalyst,
                 liquidity=candidate.liquidity,
             )
+            values = signals.as_dict()
+            missing_core_dimensions = [
+                dimension
+                for dimension in (
+                    RadarDimension.MOMENTUM,
+                    RadarDimension.TREND_STRUCTURE,
+                    RadarDimension.LIQUIDITY,
+                )
+                if values[dimension.value] is None
+            ]
+            if missing_core_dimensions:
+                for dimension in missing_core_dimensions:
+                    key = dimension.value
+                    excluded_core_dimensions[key] = (
+                        excluded_core_dimensions.get(key, 0) + 1
+                    )
+                continue
             score = score_radar(signals)
             confidence = confidence_score(
                 signals,
@@ -270,7 +290,6 @@ class RadarService:
             )
             entry_plan = build_entry_plan(technical, bars, quote, risk)
             if risk.gate is RiskGate.BLOCKED:
-                blocked_count += 1
                 continue
 
             rows.append(
@@ -355,6 +374,7 @@ class RadarService:
                 source="+".join(dict.fromkeys(sources)),
                 as_of=as_of,
                 stale=cache_state is CacheState.STALE,
+                excluded_core_dimensions=excluded_core_dimensions,
             ),
             rows=ranked_rows,
         )
@@ -366,11 +386,13 @@ class RadarService:
         source: str,
         as_of: datetime,
         stale: bool,
+        excluded_core_dimensions: Mapping[str, int] | None = None,
     ) -> RadarDataQuality:
         total = len(rows)
         dimensions: dict[str, DimensionQuality] = {}
         complete: list[str] = []
         missing: list[str] = []
+        excluded = excluded_core_dimensions or {}
         for dimension in RadarDimension:
             key = dimension.value
             available = sum(
@@ -385,16 +407,18 @@ class RadarService:
                         f"{total - available} 只股票历史信号样本不足 30 次，"
                         "暂不计算胜率；并非 K 线缺失"
                     )
+            if excluded.get(key):
+                reason = f"{excluded[key]} 只候选股缺少核心维度，未进入最终榜单"
             dimensions[key] = DimensionQuality(
                 available_count=available,
                 total_count=total,
                 coverage_pct=coverage,
                 source=source,
                 as_of=as_of,
-                degraded=available < total,
+                degraded=available < total or bool(excluded.get(key)),
                 reason=reason,
             )
-            if available == total and total:
+            if available == total and total and not excluded.get(key):
                 complete.append(key)
             else:
                 missing.append(key)
