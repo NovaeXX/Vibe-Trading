@@ -3,12 +3,26 @@ from datetime import date, datetime, timezone
 from fastapi.testclient import TestClient
 
 from novae_api.main import app
-from novae_api.models.common import CacheState, DataMeta, JobState, JobStatus, MarketPhase
+from novae_api.models.common import (
+    CacheState,
+    DataMeta,
+    JobState,
+    JobStatus,
+    MarketPhase,
+    RiskGate,
+)
+from novae_api.models.market import LiveQuoteBatch, Quote
 from novae_api.models.radar import (
     DimensionQuality,
+    EntryPlan,
+    EntryState,
+    HistoricalPerformance,
     RadarDataQuality,
     RadarRanking,
+    RadarRow,
+    TechnicalSnapshot,
 )
+from novae_api.providers.base import ProviderError
 from novae_api.services.ranking_jobs import JobAuthorizationRequired
 from novae_api.api.routes.radar import create_radar_service
 from novae_api.services.radar_enrichment import (
@@ -19,6 +33,8 @@ from novae_api.services.radar_service import ThsRadarEnrichmentProvider
 
 
 NOW = datetime(2026, 7, 10, 7, 0, tzinfo=timezone.utc)
+T1 = datetime(2026, 7, 10, 2, 0, tzinfo=timezone.utc)
+T2 = datetime(2026, 7, 10, 2, 0, 30, tzinfo=timezone.utc)
 
 
 def ranking() -> RadarRanking:
@@ -51,6 +67,93 @@ def ranking() -> RadarRanking:
         ),
         rows=[],
     )
+
+
+def live_ranking(
+    *,
+    entry_state: EntryState = EntryState.WAIT_CONFIRMATION,
+    timing_score: float | None = None,
+) -> RadarRanking:
+    base = ranking()
+    row = RadarRow(
+        rank=1,
+        code="600001",
+        exchange="SH",
+        name="测试股份",
+        score=66,
+        confidence=80,
+        risk_gate=RiskGate.PASSED,
+        risk_data_complete=True,
+        dimension_scores={"momentum": 60, "trend_structure": 70, "liquidity": 65},
+        contributions={"momentum": 12},
+        timing_score=timing_score,
+        quote=_live_quote(T1),
+        historical=HistoricalPerformance(sample_count=40, note="可用"),
+        technical=TechnicalSnapshot(
+            ma5=10,
+            ma10=10.1,
+            ma20=9.8,
+            atr14=1,
+            support=9,
+            resistance=12,
+            trend_score=70,
+        ),
+        entry_plan=EntryPlan(
+            state=entry_state,
+            entry_low=9.5,
+            entry_high=10.5,
+            stop_loss=8.5,
+            target_low=12,
+            target_high=13,
+            risk_reward_ratio=2,
+            trigger="等待盘中确认",
+            rationale="基础榜单状态",
+        ),
+    )
+    return base.model_copy(update={"rows": [row]})
+
+
+def _live_quote(timestamp: datetime) -> Quote:
+    return Quote(
+        code="600001",
+        exchange="SH",
+        name="测试股份",
+        price=10,
+        pct=4,
+        amount=1_200_000_000,
+        turnover=3,
+        volume_ratio=1.5,
+        open=9.8,
+        high=10.2,
+        low=9.5,
+        timestamp=timestamp,
+    )
+
+
+def _live_batch(timestamp: datetime) -> LiveQuoteBatch:
+    return LiveQuoteBatch(
+        meta=DataMeta(
+            source="tencent",
+            as_of=timestamp,
+            trade_date=timestamp.date(),
+            market_phase=MarketPhase.INTRADAY,
+            cache_state=CacheState.FRESH,
+        ),
+        requested_count=1,
+        quotes=[_live_quote(timestamp)],
+    )
+
+
+def _clear_app_state() -> None:
+    for name in (
+        "ranking_job_service",
+        "radar_service",
+        "radar_runner_jobs",
+        "live_quote_service",
+        "radar_timing_stabilizer",
+    ):
+        if hasattr(app.state, name):
+            delattr(app.state, name)
 
 
 class StubJobs:
@@ -86,6 +189,73 @@ class StubJobs:
             created_at=NOW,
             updated_at=NOW,
         )
+
+
+class LiveJobs(StubJobs):
+    def __init__(self, result: RadarRanking) -> None:
+        super().__init__()
+        self.result = result
+
+    def get_latest_result(self, kind: str):
+        assert kind == "radar"
+        return self.result.model_dump(mode="json")
+
+
+class SequencedLiveQuotes:
+    def __init__(self, *batches: LiveQuoteBatch) -> None:
+        self.batches = list(batches)
+
+    def get_quotes(self, symbols) -> LiveQuoteBatch:
+        assert [symbol.qualified for symbol in symbols] == ["600001.SH"]
+        return self.batches.pop(0)
+
+
+class FailedLiveQuotes:
+    def get_quotes(self, symbols) -> LiveQuoteBatch:
+        raise ProviderError("upstream unavailable")
+
+
+def test_radar_reuses_one_stabilizer_until_two_quotes_confirm_ready() -> None:
+    jobs = LiveJobs(live_ranking())
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
+    app.state.live_quote_service = SequencedLiveQuotes(
+        _live_batch(T1),
+        _live_batch(T2),
+    )
+    try:
+        with TestClient(app) as client:
+            first = client.get("/api/novae/v1/radar")
+            second = client.get("/api/novae/v1/radar")
+    finally:
+        _clear_app_state()
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["data"]["rows"][0]["entry_plan"]["state"] == "wait_confirmation"
+    assert second.json()["data"]["rows"][0]["entry_plan"]["state"] == "ready"
+
+
+def test_live_provider_failure_clears_old_timing_state_and_keeps_ranking() -> None:
+    jobs = LiveJobs(live_ranking(entry_state=EntryState.READY, timing_score=88))
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
+    app.state.live_quote_service = FailedLiveQuotes()
+    try:
+        response = TestClient(app).get("/api/novae/v1/radar")
+    finally:
+        _clear_app_state()
+
+    assert response.status_code == 200
+    row = response.json()["data"]["rows"][0]
+    assert row["timing_score"] is None
+    assert row["entry_plan"]["state"] == "insufficient_data"
+    assert row["score"] == 66
+    assert row["rank"] == 1
+    assert any(
+        "盘中行情刷新失败" in warning
+        for warning in response.json()["data"]["meta"]["warnings"]
+    )
 
 
 def test_cached_radar_is_publicly_readable() -> None:

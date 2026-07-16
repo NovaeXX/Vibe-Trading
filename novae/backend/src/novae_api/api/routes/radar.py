@@ -12,7 +12,8 @@ from novae_api.api.routes.announcements import (
     get_announcement_service,
 )
 from novae_api.api.routes.quotes import get_live_quote_service
-from novae_api.models.common import CacheState, JobState, JobStatus
+from novae_api.models.common import CacheState, DataMeta, JobState, JobStatus
+from novae_api.models.market import LiveQuoteBatch
 from novae_api.models.radar import RadarRanking, RadarReadResponse
 from novae_api.providers.astock.cninfo import CninfoProvider
 from novae_api.providers.astock.eastmoney import EastmoneyClient, EastmoneyMarketProvider
@@ -43,6 +44,7 @@ from novae_api.services.radar_enrichment import (
 )
 from novae_api.services.radar_service import RadarService, ThsRadarEnrichmentProvider
 from novae_api.services.radar_live import apply_live_quotes
+from novae_api.services.radar_timing_state import RadarTimingStabilizer
 from novae_api.services.ranking_freshness import ranking_needs_refresh
 from novae_api.services.ranking_jobs import (
     JobAuthorizationRequired,
@@ -52,6 +54,14 @@ from novae_api.services.ranking_jobs import (
 from novae_api.services.universe import UniverseService
 
 router = APIRouter(tags=["radar"])
+
+
+def get_radar_timing_stabilizer(request: Request) -> RadarTimingStabilizer:
+    service = getattr(request.app.state, "radar_timing_stabilizer", None)
+    if service is None:
+        service = RadarTimingStabilizer()
+        request.app.state.radar_timing_stabilizer = service
+    return service
 
 
 def create_radar_service(
@@ -209,26 +219,37 @@ def read_radar(
             }
         )
     if ranking.rows:
+        stabilizer = get_radar_timing_stabilizer(request)
         try:
             symbols = [
                 normalize_symbol(f"{row.code}.{row.exchange}")
                 for row in ranking.rows
             ]
-            ranking = apply_live_quotes(ranking, live_quotes.get_quotes(symbols))
+            ranking = apply_live_quotes(
+                ranking,
+                live_quotes.get_quotes(symbols),
+                stabilizer,
+            )
         except ProviderError as error:
-            ranking = ranking.model_copy(
-                update={
-                    "meta": ranking.meta.model_copy(
-                        update={
-                            "cache_state": CacheState.STALE,
-                            "warnings": list(
-                                dict.fromkeys(
-                                    (*ranking.meta.warnings, f"盘中评分刷新失败: {error}")
-                                )
-                            ),
-                        }
-                    )
-                }
+            now = datetime.now(timezone.utc)
+            ranking = apply_live_quotes(
+                ranking,
+                LiveQuoteBatch(
+                    meta=DataMeta(
+                        source="live-quote-error",
+                        as_of=now,
+                        trade_date=ranking.meta.trade_date,
+                        market_phase=ranking.meta.market_phase,
+                        cache_state=CacheState.STALE,
+                        warnings=[f"盘中行情刷新失败: {error}"],
+                    ),
+                    requested_count=len(ranking.rows),
+                    quotes=[],
+                    missing_symbols=[
+                        f"{row.code}.{row.exchange}" for row in ranking.rows
+                    ],
+                ),
+                stabilizer,
             )
     if len(ranking.rows) > limit:
         ranking = ranking.model_copy(update={"rows": ranking.rows[:limit]})

@@ -1,5 +1,7 @@
-from novae_api.models.common import CacheState, RiskGate
-from novae_api.models.market import LiveQuoteBatch, Quote
+import logging
+
+from novae_api.models.common import CacheState
+from novae_api.models.market import LiveQuoteBatch
 from novae_api.models.radar import (
     DimensionQuality,
     EntryPlan,
@@ -7,162 +9,139 @@ from novae_api.models.radar import (
     RadarRanking,
     RadarRow,
 )
-from novae_api.scoring.confidence import confidence_score
-from novae_api.scoring.radar import (
-    RadarSignals,
-    score_liquidity,
-    score_momentum,
-    score_radar,
+from novae_api.scoring.radar_timing import (
+    TimingEvaluation,
+    evaluate_intraday_timing,
 )
+from novae_api.services.radar_timing_state import RadarTimingStabilizer
 
 
-def _refresh_entry_plan(row: RadarRow, quote: Quote) -> EntryPlan:
-    plan = row.entry_plan
-    technical = row.technical
-    if row.risk_gate is RiskGate.BLOCKED:
-        return plan.model_copy(
-            update={
-                "state": EntryState.BLOCKED,
-                "rationale": "存在阻断级风险，不进入交易池。",
-            }
-        )
-    if (
-        technical is None
-        or quote.price is None
-        or plan.entry_low is None
-        or plan.entry_high is None
-    ):
-        return plan.model_copy(
-            update={
-                "state": EntryState.INSUFFICIENT_DATA,
-                "rationale": "技术区间或最新价格不足，暂不判断入场状态。",
-            }
-        )
+logger = logging.getLogger(__name__)
+ENTRY_TRIGGER = "进入参考买入区，盘中时机分达到 70，且趋势、风险与收益风险比通过"
 
-    price = quote.price
-    at_limit_up = (
-        quote.limit_up is not None and price >= quote.limit_up * 0.995
-    ) or (quote.limit_up is None and quote.pct is not None and quote.pct >= 8.5)
-    if at_limit_up:
-        state = EntryState.DO_NOT_CHASE
-        rationale = "价格接近涨停或当日急涨，等待回落到均线区间。"
-    elif price > plan.entry_high + technical.atr14 * 0.5:
-        state = EntryState.WAIT_PULLBACK
-        rationale = "价格偏离均线和 ATR 区间，等待回踩。"
-    elif (
-        plan.entry_low <= price <= plan.entry_high
-        and quote.volume_ratio is not None
-        and quote.volume_ratio >= 1.2
-        and technical.trend_score >= 60
-        and row.risk_gate is RiskGate.PASSED
-    ):
-        state = EntryState.READY
-        rationale = "价格位于观察区，盘中量比和趋势同时确认。"
-    else:
-        state = EntryState.WAIT_CONFIRMATION
-        rationale = "价格、量比、趋势或风险核验尚未同时满足。"
+
+def _plan_fingerprint(
+    plan: EntryPlan,
+) -> tuple[float | None, float | None]:
+    return (
+        plan.entry_low,
+        plan.entry_high,
+    )
+
+
+def _updated_entry_plan(
+    plan: EntryPlan,
+    state: EntryState,
+    rationale: str,
+) -> EntryPlan:
     return plan.model_copy(
         update={
             "state": state,
-            "trigger": "进入观察区且盘中量比达到 1.2",
+            "trigger": ENTRY_TRIGGER,
             "rationale": rationale,
         }
     )
 
 
-def _update_dynamic_quality(
-    ranking: RadarRanking,
+def _timing_quality(
     batch: LiveQuoteBatch,
     *,
-    live_count: int,
-) -> dict[str, DimensionQuality]:
-    dimensions = dict(ranking.data_quality.dimensions)
-    total = len(ranking.rows)
-    degraded = live_count < total
-    reason = f"{total - live_count} 只股票未取得最新行情" if degraded else None
-    for key in ("momentum", "liquidity"):
-        dimensions[key] = DimensionQuality(
-            available_count=live_count,
-            total_count=total,
-            coverage_pct=round(live_count / total * 100, 1) if total else 100,
-            source=batch.meta.source,
-            as_of=batch.meta.as_of,
-            degraded=degraded,
-            reason=reason,
-        )
-    return dimensions
+    available_count: int,
+    total_count: int,
+) -> DimensionQuality:
+    degraded = available_count < total_count
+    return DimensionQuality(
+        available_count=available_count,
+        total_count=total_count,
+        coverage_pct=(
+            round(available_count / total_count * 100, 1) if total_count else 100
+        ),
+        source=batch.meta.source,
+        as_of=batch.meta.as_of,
+        degraded=degraded,
+        reason=(
+            f"{total_count - available_count} 只股票缺少盘中时机分"
+            if degraded
+            else None
+        ),
+    )
 
 
 def apply_live_quotes(
     ranking: RadarRanking,
     batch: LiveQuoteBatch,
+    stabilizer: RadarTimingStabilizer,
 ) -> RadarRanking:
-    previous_ranks = {row.code: row.rank for row in ranking.rows}
     live_quotes = {
         f"{quote.code}.{quote.exchange}": quote
         for quote in batch.quotes
         if quote.exchange is not None
     }
     rows: list[RadarRow] = []
-    live_count = 0
+    timing_count = 0
+    warnings = list(dict.fromkeys((*ranking.meta.warnings, *batch.meta.warnings)))
     for row in ranking.rows:
+        symbol = f"{row.code}.{row.exchange}"
         quote = live_quotes.get(f"{row.code}.{row.exchange}")
         if quote is None:
-            rows.append(row)
-            continue
-        live_count += 1
-        dimensions = dict(row.dimension_scores)
-        dimensions["momentum"] = score_momentum(quote)
-        dimensions["liquidity"] = score_liquidity(quote.amount, quote.turnover)
-        signals = RadarSignals(
-            momentum=dimensions.get("momentum"),
-            sector_strength=dimensions.get("sector_strength"),
-            fund_flow=dimensions.get("fund_flow"),
-            trend_structure=dimensions.get("trend_structure"),
-            historical_performance=dimensions.get("historical_performance"),
-            catalyst=dimensions.get("catalyst"),
-            liquidity=dimensions.get("liquidity"),
-        )
-        score = score_radar(signals)
-        rows.append(
-            row.model_copy(
-                update={
-                    "quote": quote,
-                    "score": score.score,
-                    "confidence": confidence_score(
-                        signals,
-                        sample_count=row.historical.sample_count,
-                    ),
-                    "dimension_scores": dimensions,
-                    "contributions": score.contributions,
-                    "missing_dimensions": score.missing_dimensions,
-                    "entry_plan": _refresh_entry_plan(row, quote),
-                }
+            evaluation = TimingEvaluation(
+                timing_score=None,
+                candidate_state=EntryState.INSUFFICIENT_DATA,
+                rationale="未取得最新盘中报价，暂不确认入场状态。",
             )
+        else:
+            evaluation = evaluate_intraday_timing(
+                row.entry_plan,
+                row.technical,
+                quote,
+                row.risk_gate,
+            )
+        try:
+            stable_state = stabilizer.update(
+                symbol,
+                batch.meta.trade_date,
+                quote.timestamp if quote is not None else None,
+                _plan_fingerprint(row.entry_plan),
+                evaluation,
+            )
+        except Exception:
+            logger.warning("盘中状态确认失败: %s", symbol, exc_info=True)
+            stable_state = EntryState.WAIT_CONFIRMATION
+            warnings.append(f"盘中状态确认失败: {symbol}，已回退为等待确认")
+        if evaluation.timing_score is not None:
+            timing_count += 1
+        updates: dict[str, object] = {
+            "timing_score": evaluation.timing_score,
+            "entry_plan": _updated_entry_plan(
+                row.entry_plan,
+                stable_state,
+                evaluation.rationale,
+            ),
+        }
+        if quote is not None:
+            updates["quote"] = quote
+        rows.append(
+            row.model_copy(update=updates)
         )
 
-    rows.sort(
-        key=lambda row: (
-            row.score,
-            row.confidence,
-            row.quote.amount or 0,
-            row.code,
-        ),
-        reverse=True,
+    dimensions = dict(ranking.data_quality.dimensions)
+    timing_quality = _timing_quality(
+        batch,
+        available_count=timing_count,
+        total_count=len(rows),
     )
-    rows = [
-        row.model_copy(
-            update={
-                "rank": rank,
-                "rank_change": previous_ranks[row.code] - rank,
-            }
-        )
-        for rank, row in enumerate(rows, start=1)
+    dimensions["intraday_timing"] = timing_quality
+    complete = [
+        key
+        for key in ranking.data_quality.complete_dimensions
+        if key != "intraday_timing"
     ]
-
-    dimensions = _update_dynamic_quality(ranking, batch, live_count=live_count)
-    complete = [key for key, value in dimensions.items() if not value.degraded]
-    missing = [key for key, value in dimensions.items() if value.degraded]
+    missing = [
+        key
+        for key in ranking.data_quality.missing_dimensions
+        if key != "intraday_timing"
+    ]
+    (missing if timing_quality.degraded else complete).append("intraday_timing")
     state = (
         CacheState.STALE
         if ranking.meta.cache_state is CacheState.STALE
@@ -172,7 +151,6 @@ def apply_live_quotes(
     source = "+".join(
         dict.fromkeys((ranking.meta.source, f"{batch.meta.source}-live"))
     )
-    warnings = list(dict.fromkeys((*ranking.meta.warnings, *batch.meta.warnings)))
     return ranking.model_copy(
         update={
             "meta": ranking.meta.model_copy(
@@ -182,7 +160,7 @@ def apply_live_quotes(
                     "trade_date": batch.meta.trade_date,
                     "market_phase": batch.meta.market_phase,
                     "cache_state": state,
-                    "warnings": warnings,
+                    "warnings": list(dict.fromkeys(warnings)),
                 }
             ),
             "data_quality": ranking.data_quality.model_copy(

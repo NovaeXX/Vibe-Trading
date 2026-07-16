@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, timezone
 
 from novae_api.models.common import CacheState, DataMeta, MarketPhase
@@ -14,6 +15,7 @@ from novae_api.models.radar import (
 )
 from novae_api.models.common import RiskGate
 from novae_api.services.radar_live import apply_live_quotes
+from novae_api.services.radar_timing_state import RadarTimingStabilizer
 
 
 BASE_TIME = datetime(2026, 7, 15, 1, 30, tzinfo=timezone.utc)
@@ -115,6 +117,9 @@ def _ranking() -> RadarRanking:
                     entry_low=9.5,
                     entry_high=10.5,
                     stop_loss=8.5,
+                    target_low=12,
+                    target_high=13,
+                    risk_reward_ratio=2,
                     trigger="等待量能确认",
                     rationale="量能不足",
                 ),
@@ -123,7 +128,9 @@ def _ranking() -> RadarRanking:
     )
 
 
-def test_live_quotes_recalculate_dynamic_score_confidence_and_entry_state() -> None:
+def test_live_quotes_only_overlay_intraday_fields() -> None:
+    ranking = _ranking()
+    original = ranking.rows[0]
     batch = LiveQuoteBatch(
         meta=DataMeta(
             source="tencent",
@@ -143,27 +150,40 @@ def test_live_quotes_recalculate_dynamic_score_confidence_and_entry_state() -> N
                 amount=1_200_000_000,
                 turnover=3,
                 volume_ratio=1.5,
+                open=9.8,
+                high=10.2,
+                low=9.5,
                 timestamp=LIVE_TIME,
             )
         ],
     )
 
-    result = apply_live_quotes(_ranking(), batch)
+    result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
     row = result.rows[0]
 
     assert row.quote.price == 10
-    assert row.dimension_scores["momentum"] == 95
-    assert row.dimension_scores["liquidity"] == 95
-    assert row.score == 71.75
-    assert row.confidence == 90.5
-    assert row.entry_plan.state is EntryState.READY
-    assert row.rank == 1
+    assert row.timing_score is not None
+    assert row.score == original.score
+    assert row.confidence == original.confidence
+    assert row.dimension_scores == original.dimension_scores
+    assert row.contributions == original.contributions
+    assert row.missing_dimensions == original.missing_dimensions
+    assert row.rank == original.rank
+    assert row.rank_change == original.rank_change
+    assert row.entry_plan.state is EntryState.WAIT_CONFIRMATION
+    assert (
+        row.entry_plan.trigger
+        == "进入参考买入区，盘中时机分达到 70，且趋势、风险与收益风险比通过"
+    )
     assert result.meta.as_of == LIVE_TIME
     assert result.meta.source == "cached-radar+tencent-live"
-    assert result.data_quality.dimensions["momentum"].source == "tencent"
+    assert result.data_quality.dimensions["momentum"] == ranking.data_quality.dimensions["momentum"]
+    assert result.data_quality.dimensions["liquidity"] == ranking.data_quality.dimensions["liquidity"]
+    assert result.data_quality.dimensions["intraday_timing"].available_count == 1
+    assert result.data_quality.dimensions["intraday_timing"].source == "tencent"
 
 
-def test_live_scores_reorder_rows_and_show_intraday_rank_change() -> None:
+def test_live_overlay_preserves_row_order_rank_and_rank_change() -> None:
     base = _ranking()
     first = base.rows[0].model_copy(
         update={"rank": 1, "code": "600001", "score": 80}
@@ -190,6 +210,9 @@ def test_live_scores_reorder_rows_and_show_intraday_rank_change() -> None:
                 amount=100_000_000,
                 turnover=0.5,
                 volume_ratio=0.6,
+                open=9.5,
+                high=10,
+                low=8.5,
                 timestamp=LIVE_TIME,
             ),
             Quote(
@@ -201,16 +224,164 @@ def test_live_scores_reorder_rows_and_show_intraday_rank_change() -> None:
                 amount=1_200_000_000,
                 turnover=3,
                 volume_ratio=1.5,
+                open=9.8,
+                high=10.2,
+                low=9.5,
                 timestamp=LIVE_TIME,
             ),
         ],
     )
 
-    result = apply_live_quotes(ranking, batch)
+    result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
 
-    assert [row.code for row in result.rows] == ["000001", "600001"]
+    assert [row.code for row in result.rows] == ["600001", "000001"]
     assert [row.rank for row in result.rows] == [1, 2]
-    assert [row.rank_change for row in result.rows] == [1, -1]
+    assert [row.rank_change for row in result.rows] == [None, None]
+    assert [row.score for row in result.rows] == [80, 50]
+
+
+def test_missing_live_quote_degrades_timing_without_changing_stable_fields() -> None:
+    ranking = _ranking()
+    original = ranking.rows[0]
+    batch = LiveQuoteBatch(
+        meta=_meta(LIVE_TIME),
+        requested_count=1,
+        quotes=[],
+    )
+
+    result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
+    row = result.rows[0]
+
+    assert row.quote == original.quote
+    assert row.timing_score is None
+    assert row.entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert row.entry_plan.entry_low == original.entry_plan.entry_low
+    assert row.entry_plan.entry_high == original.entry_plan.entry_high
+    assert row.entry_plan.stop_loss == original.entry_plan.stop_loss
+    assert row.entry_plan.target_low == original.entry_plan.target_low
+    assert row.entry_plan.target_high == original.entry_plan.target_high
+    assert row.score == original.score
+    assert row.rank == original.rank
+    assert result.data_quality.dimensions["intraday_timing"].available_count == 0
+
+
+def test_missing_live_quote_is_insufficient_even_for_a_blocked_base_row() -> None:
+    ranking = _ranking()
+    blocked = ranking.rows[0].model_copy(
+        update={"risk_gate": RiskGate.BLOCKED}
+    )
+    ranking = ranking.model_copy(update={"rows": [blocked]})
+    batch = LiveQuoteBatch(
+        meta=_meta(LIVE_TIME),
+        requested_count=1,
+        quotes=[],
+    )
+
+    result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
+
+    assert result.rows[0].timing_score is None
+    assert result.rows[0].entry_plan.state is EntryState.INSUFFICIENT_DATA
+
+
+def test_quote_without_timestamp_keeps_score_but_cannot_confirm_ready() -> None:
+    batch = LiveQuoteBatch(
+        meta=_meta(LIVE_TIME),
+        requested_count=1,
+        quotes=[
+            Quote(
+                code="600001",
+                exchange="SH",
+                name="测试股份",
+                price=10,
+                pct=4,
+                amount=1_200_000_000,
+                turnover=3,
+                volume_ratio=1.5,
+                open=9.8,
+                high=10.2,
+                low=9.5,
+                timestamp=None,
+            )
+        ],
+    )
+
+    result = apply_live_quotes(_ranking(), batch, RadarTimingStabilizer())
+
+    assert result.rows[0].timing_score is not None
+    assert result.rows[0].entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert result.data_quality.dimensions["intraday_timing"].available_count == 1
+
+
+def test_stabilizer_failure_falls_back_without_blocking_the_overlay(caplog) -> None:
+    class BrokenStabilizer:
+        def update(self, *args, **kwargs) -> EntryState:
+            raise RuntimeError("state store unavailable")
+
+    quote = Quote(
+        code="600001",
+        exchange="SH",
+        name="测试股份",
+        price=10,
+        pct=4,
+        amount=1_200_000_000,
+        turnover=3,
+        volume_ratio=1.5,
+        open=9.8,
+        high=10.2,
+        low=9.5,
+        timestamp=LIVE_TIME,
+    )
+    batch = LiveQuoteBatch(
+        meta=_meta(LIVE_TIME),
+        requested_count=1,
+        quotes=[quote],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = apply_live_quotes(_ranking(), batch, BrokenStabilizer())  # type: ignore[arg-type]
+
+    assert result.rows[0].timing_score is not None
+    assert result.rows[0].entry_plan.state is EntryState.WAIT_CONFIRMATION
+    assert any("盘中状态确认失败" in warning for warning in result.meta.warnings)
+    assert "state store unavailable" not in " ".join(result.meta.warnings)
+    assert "盘中状态确认失败" in caplog.text
+
+
+def test_stabilizer_failure_always_falls_back_to_wait_confirmation() -> None:
+    class BrokenStabilizer:
+        def update(self, *args, **kwargs) -> EntryState:
+            raise RuntimeError("state store unavailable")
+
+    ranking = _ranking()
+    blocked_row = ranking.rows[0].model_copy(update={"risk_gate": RiskGate.BLOCKED})
+    batch = LiveQuoteBatch(
+        meta=_meta(LIVE_TIME),
+        requested_count=1,
+        quotes=[
+            Quote(
+                code="600001",
+                exchange="SH",
+                name="测试股份",
+                price=10,
+                pct=4,
+                amount=1_200_000_000,
+                turnover=3,
+                volume_ratio=1.5,
+                open=9.8,
+                high=10.2,
+                low=9.5,
+                timestamp=LIVE_TIME,
+            )
+        ],
+    )
+
+    result = apply_live_quotes(
+        ranking.model_copy(update={"rows": [blocked_row]}),
+        batch,
+        BrokenStabilizer(),  # type: ignore[arg-type]
+    )
+
+    assert result.rows[0].entry_plan.state is EntryState.WAIT_CONFIRMATION
 
 
 def test_live_overlay_uses_the_quote_time_instead_of_a_future_daily_bar_time() -> None:
@@ -222,6 +393,6 @@ def test_live_overlay_uses_the_quote_time_instead_of_a_future_daily_bar_time() -
         quotes=[],
     )
 
-    result = apply_live_quotes(ranking, batch)
+    result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
 
     assert result.meta.as_of == LIVE_TIME
