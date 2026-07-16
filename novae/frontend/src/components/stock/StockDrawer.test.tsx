@@ -12,6 +12,7 @@ const row: RadarRow = {
   name: "甲公司",
   score: 72,
   confidence: 81,
+  timing_score: 78.4,
   risk_gate: "caution",
   risk_flags: ["近期存在减持公告"],
   risk_data_complete: true,
@@ -44,9 +45,12 @@ const row: RadarRow = {
   technical: null,
   entry_plan: {
     state: "wait_confirmation",
-    entry_low: null,
-    entry_high: null,
-    stop_loss: null,
+    entry_low: 9.8,
+    entry_high: 10.1,
+    target_low: 10.8,
+    target_high: 11.4,
+    stop_loss: 9.5,
+    risk_reward_ratio: 1.72,
     trigger: "等待确认",
     rationale: "先核验公告风险",
   },
@@ -82,6 +86,47 @@ const row: RadarRow = {
 };
 
 describe("StockDrawer", () => {
+  it("shows four actionable trade plan values below the daily K-line", () => {
+    render(
+      <StockDrawer
+        row={row}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    const tradePlan = screen.getByLabelText("交易计划");
+    expect(tradePlan).toHaveTextContent("参考买入区 9.80–10.10");
+    expect(tradePlan).toHaveTextContent("分批止盈区 10.80–11.40");
+    expect(tradePlan).toHaveTextContent("风险线 9.50");
+    expect(tradePlan).toHaveTextContent("收益风险比 1.72");
+  });
+
+  it("uses a clear missing state when every trade plan price is unavailable", () => {
+    const incompletePlan: RadarRow = {
+      ...row,
+      entry_plan: {
+        ...row.entry_plan,
+        entry_low: null,
+        entry_high: null,
+        target_low: null,
+        target_high: null,
+        stop_loss: null,
+        risk_reward_ratio: null,
+      },
+    };
+    render(
+      <StockDrawer
+        row={incompletePlan}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByText("交易区间暂不完整")).toBeInTheDocument();
+    expect(screen.queryByText(/参考买入区/)).not.toBeInTheDocument();
+  });
+
   it("labels the primary chart as a daily K-line view", () => {
     const loadKline = vi.fn(() => new Promise<never>(() => undefined));
     render(

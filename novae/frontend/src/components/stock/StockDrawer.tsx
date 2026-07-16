@@ -9,6 +9,7 @@ import {
   type AnnouncementContent,
   type AnnouncementLoader,
   type AnnouncementRiskSummary,
+  type EntryPlan,
   type KlineLoader,
   type KlineSeries,
   type MarketQuote,
@@ -68,6 +69,41 @@ function formatCompactAmount(value: number | null | undefined) {
   if (absolute >= 100_000_000) return `${(value / 100_000_000).toFixed(2)} 亿`;
   if (absolute >= 10_000) return `${(value / 10_000).toFixed(1)} 万`;
   return formatNumber(value, 0);
+}
+
+type CompleteTradePlan = EntryPlan & {
+  entry_low: number;
+  entry_high: number;
+  target_low: number;
+  target_high: number;
+  stop_loss: number;
+  risk_reward_ratio: number;
+};
+
+function hasCompleteTradePlan(plan: EntryPlan): plan is CompleteTradePlan {
+  return [
+    plan.entry_low,
+    plan.entry_high,
+    plan.target_low,
+    plan.target_high,
+    plan.stop_loss,
+    plan.risk_reward_ratio,
+  ].every((value) => value !== null);
+}
+
+function TradePlan({ plan }: { plan: EntryPlan }) {
+  if (!hasCompleteTradePlan(plan)) {
+    return <p className="entry-plan-missing">交易区间暂不完整</p>;
+  }
+
+  return (
+    <div className="entry-plan-grid" aria-label="交易计划">
+      <div><span>参考买入区 </span><strong>{plan.entry_low.toFixed(2)}–{plan.entry_high.toFixed(2)}</strong></div>
+      <div><span>分批止盈区 </span><strong>{plan.target_low.toFixed(2)}–{plan.target_high.toFixed(2)}</strong></div>
+      <div><span>风险线 </span><strong>{plan.stop_loss.toFixed(2)}</strong></div>
+      <div><span>收益风险比 </span><strong>{plan.risk_reward_ratio.toFixed(2)}</strong></div>
+    </div>
+  );
 }
 
 const announcementRiskLabels = {
@@ -288,11 +324,14 @@ export function StockDrawer({
               {isPotential ? (
                 <p className="drawer-research-summary">{row.research_summary}</p>
               ) : (
-                <div className="entry-plan-summary">
-                  <span>当前入场状态</span>
-                  <strong>{row.entry_plan.trigger}</strong>
-                  <p>{row.entry_plan.rationale}</p>
-                </div>
+                <>
+                  <TradePlan plan={row.entry_plan} />
+                  <div className="entry-plan-summary">
+                    <span>当前入场状态</span>
+                    <strong>{row.entry_plan.trigger}</strong>
+                    <p>{row.entry_plan.rationale}</p>
+                  </div>
+                </>
               )}
             </section>
           ) : null}

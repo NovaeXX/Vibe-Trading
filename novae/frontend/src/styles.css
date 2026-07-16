@@ -2134,6 +2134,49 @@ button {
   line-height: 1.7;
 }
 
+.entry-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.entry-plan-grid > div {
+  display: grid;
+  min-width: 0;
+  min-height: 68px;
+  align-content: center;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.entry-plan-grid span {
+  color: var(--subtle);
+  font-size: 10px;
+}
+
+.entry-plan-grid strong {
+  overflow: hidden;
+  color: var(--accent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry-plan-missing {
+  margin: 14px 0 0;
+  padding: 10px;
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  color: var(--warning);
+  background: var(--surface);
+  font-size: 12px;
+}
+
 .entry-plan-summary {
   display: grid;
   gap: 4px;
@@ -3497,6 +3540,10 @@ button {
   .kline-chart {
     height: 360px;
     min-height: 280px;
+  }
+
+  .entry-plan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .score-breakdown > div {

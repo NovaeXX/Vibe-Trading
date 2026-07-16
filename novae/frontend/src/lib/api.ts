@@ -206,7 +206,10 @@ export interface EntryPlan {
   state: EntryState;
   entry_low: number | null;
   entry_high: number | null;
+  target_low: number | null;
+  target_high: number | null;
   stop_loss: number | null;
+  risk_reward_ratio: number | null;
   trigger: string;
   rationale: string;
 }
@@ -218,6 +221,7 @@ export interface RadarRow {
   name: string;
   score: number;
   confidence: number;
+  timing_score: number | null;
   risk_gate: RiskGate;
   risk_flags: string[];
   risk_data_complete: boolean;

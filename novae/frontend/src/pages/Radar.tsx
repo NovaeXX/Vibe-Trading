@@ -134,6 +134,18 @@ export function RadarPage({
         render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong>,
       },
       {
+        id: "timing",
+        label: "盘中时机",
+        width: 96,
+        align: "right",
+        sortValue: (row) => row.timing_score ?? (
+          preferences.sort?.direction === "asc"
+            ? Number.POSITIVE_INFINITY
+            : Number.NEGATIVE_INFINITY
+        ),
+        render: (row) => row.timing_score?.toFixed(1) ?? "待更新",
+      },
+      {
         id: "confidence",
         label: "确信度",
         width: 96,
@@ -195,7 +207,7 @@ export function RadarPage({
         render: (row) => <Sparkline points={live.sparklines[row.code]} label={row.name} />,
       },
     ],
-    [live.quotes, live.sparklines],
+    [live.quotes, live.sparklines, preferences.sort?.direction],
   );
   const changeFilters = (next: typeof preferences.filters) => {
     if (boardFilter && next.sector !== boardFilter.name) onClearBoardFilter?.();

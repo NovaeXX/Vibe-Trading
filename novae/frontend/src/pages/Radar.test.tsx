@@ -46,6 +46,7 @@ const response: RadarReadResponse = {
         name: "甲公司",
         score: 58,
         confidence: 72,
+        timing_score: null,
         risk_gate: "caution",
         risk_flags: ["风险数据未完整核验"],
         risk_data_complete: false,
@@ -81,7 +82,10 @@ const response: RadarReadResponse = {
           state: "wait_confirmation",
           entry_low: null,
           entry_high: null,
+          target_low: null,
+          target_high: null,
           stop_loss: null,
+          risk_reward_ratio: null,
           trigger: "等待确认",
           rationale: "趋势尚未确认",
         },
@@ -97,6 +101,7 @@ const response: RadarReadResponse = {
         name: "乙公司",
         score: 48,
         confidence: 80,
+        timing_score: 78.4,
         risk_gate: "passed",
         risk_flags: [],
         risk_data_complete: true,
@@ -132,7 +137,10 @@ const response: RadarReadResponse = {
           state: "ready",
           entry_low: 9.8,
           entry_high: 10.1,
+          target_low: 10.8,
+          target_high: 11.4,
           stop_loss: 9.5,
+          risk_reward_ratio: 1.72,
           trigger: "放量确认",
           rationale: "趋势完整",
         },
@@ -182,6 +190,45 @@ afterEach(() => {
 });
 
 describe("RadarPage", () => {
+  it("renders a sortable intraday timing column with unavailable values clearly labeled", async () => {
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    expect(await screen.findByText("甲公司")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /盘中时机/ })).toBeInTheDocument();
+    expect(screen.getByText("78.4")).toBeInTheDocument();
+    expect(screen.getByText("待更新")).toBeInTheDocument();
+  });
+
+  it("keeps unavailable timing scores at the end in both sort directions", async () => {
+    const user = userEvent.setup();
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    await screen.findByText("甲公司");
+    const timingSort = screen.getByRole("button", { name: /盘中时机/ });
+    const rowIndex = (name: string) => screen.getAllByRole("row")
+      .findIndex((row) => row.textContent?.includes(name));
+
+    await user.click(timingSort);
+    await waitFor(() => expect(rowIndex("乙公司")).toBeLessThan(rowIndex("甲公司")));
+
+    await user.click(timingSort);
+    await waitFor(() => expect(rowIndex("乙公司")).toBeLessThan(rowIndex("甲公司")));
+  });
+
   it("filters by risk without inventing missing historical win rates", async () => {
     const user = userEvent.setup();
     const quoteLoader = vi.fn().mockResolvedValue(emptyQuotes);
