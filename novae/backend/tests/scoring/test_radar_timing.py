@@ -1,0 +1,235 @@
+import pytest
+
+from novae_api.models.common import RiskGate
+from novae_api.models.market import Quote
+from novae_api.models.radar import EntryPlan, EntryState, TechnicalSnapshot
+from novae_api.scoring.radar_timing import _price_location_score, evaluate_intraday_timing
+
+
+def plan(**changes: object) -> EntryPlan:
+    values = {
+        "state": EntryState.WAIT_CONFIRMATION,
+        "entry_low": 10.0,
+        "entry_high": 10.5,
+        "stop_loss": 9.0,
+        "target_low": 12.0,
+        "target_high": 12.5,
+        "risk_reward_ratio": 2.0,
+        "trigger": "进入观察区后评估",
+        "rationale": "等待盘中条件确认。",
+    }
+    values.update(changes)
+    return EntryPlan(**values)
+
+
+def technical(**changes: object) -> TechnicalSnapshot:
+    values = {
+        "ma5": 10.2,
+        "ma10": 10.1,
+        "ma20": 10.0,
+        "atr14": 1.0,
+        "support": 9.5,
+        "resistance": 12.0,
+        "trend_score": 75.0,
+    }
+    values.update(changes)
+    return TechnicalSnapshot(**values)
+
+
+def quote(**changes: object) -> Quote:
+    values = {
+        "code": "600519",
+        "exchange": "SH",
+        "name": "测试股票",
+        "price": 10.2,
+        "pct": 1.2,
+        "amount": 800_000_000,
+        "turnover": 4.0,
+        "open": 10.0,
+        "high": 10.4,
+        "low": 9.9,
+        "volume_ratio": 1.8,
+    }
+    values.update(changes)
+    return Quote(**values)
+
+
+def limit_quote() -> Quote:
+    return quote(pct=8.5, price=10.4)
+
+
+def test_volume_ratio_near_old_threshold_changes_smoothly() -> None:
+    low = evaluate_intraday_timing(plan(), technical(), quote(volume_ratio=1.19), RiskGate.PASSED)
+    high = evaluate_intraday_timing(plan(), technical(), quote(volume_ratio=1.21), RiskGate.PASSED)
+
+    assert low.timing_score is not None
+    assert high.timing_score is not None
+    assert 0 < high.timing_score - low.timing_score < 2
+
+
+def test_price_above_entry_zone_decays_faster_than_price_below() -> None:
+    below = _price_location_score(9.0, plan(), 1.0)
+    above = _price_location_score(11.5, plan(), 1.0)
+
+    assert above < below
+
+
+def test_limit_up_and_blocked_risk_are_immediate_states() -> None:
+    assert (
+        evaluate_intraday_timing(plan(), technical(), limit_quote(), RiskGate.PASSED).candidate_state
+        is EntryState.DO_NOT_CHASE
+    )
+    assert (
+        evaluate_intraday_timing(plan(), technical(), quote(), RiskGate.BLOCKED).candidate_state
+        is EntryState.BLOCKED
+    )
+
+
+@pytest.mark.parametrize(
+    ("live_quote", "expected_state"),
+    [
+        (quote(pct=8.5, amount=None), EntryState.DO_NOT_CHASE),
+        (
+            quote(
+                price=10.95,
+                pct=None,
+                high=11.0,
+                limit_up=11.0,
+                volume_ratio=None,
+            ),
+            EntryState.DO_NOT_CHASE,
+        ),
+    ],
+)
+def test_urgent_price_state_precedes_non_safety_quote_completeness(
+    live_quote: Quote, expected_state: EntryState
+) -> None:
+    result = evaluate_intraday_timing(plan(), technical(), live_quote, RiskGate.PASSED)
+
+    assert result.timing_score is None
+    assert result.candidate_state is expected_state
+
+
+def test_rapid_gain_without_price_is_do_not_chase() -> None:
+    result = evaluate_intraday_timing(
+        plan(), technical(), quote(price=None, pct=8.5), RiskGate.PASSED
+    )
+
+    assert result.timing_score is None
+    assert result.candidate_state is EntryState.DO_NOT_CHASE
+
+
+def test_blocked_risk_precedes_urgent_price_state() -> None:
+    result = evaluate_intraday_timing(
+        plan(), technical(), quote(pct=8.5, amount=None), RiskGate.BLOCKED
+    )
+
+    assert result.candidate_state is EntryState.BLOCKED
+
+
+def test_complete_blocked_quote_keeps_same_raw_score_as_passed_quote() -> None:
+    passed = evaluate_intraday_timing(plan(), technical(), quote(), RiskGate.PASSED)
+    blocked = evaluate_intraday_timing(plan(), technical(), quote(), RiskGate.BLOCKED)
+
+    assert passed.timing_score is not None
+    assert blocked.timing_score == passed.timing_score
+    assert blocked.candidate_state is EntryState.BLOCKED
+
+
+def test_complete_do_not_chase_quote_keeps_raw_score() -> None:
+    ordinary_quote = quote(pct=1.2)
+    urgent_quote = ordinary_quote.model_copy(update={"pct": 8.5})
+    ordinary = evaluate_intraday_timing(plan(), technical(), ordinary_quote, RiskGate.PASSED)
+    urgent = evaluate_intraday_timing(plan(), technical(), urgent_quote, RiskGate.PASSED)
+
+    assert ordinary.timing_score is not None
+    assert urgent.timing_score == ordinary.timing_score
+    assert urgent.candidate_state is EntryState.DO_NOT_CHASE
+
+
+def test_ready_requires_all_intraday_conditions() -> None:
+    result = evaluate_intraday_timing(plan(), technical(), quote(), RiskGate.PASSED)
+
+    assert result.timing_score is not None
+    assert result.timing_score >= 70
+    assert result.candidate_state is EntryState.READY
+
+
+@pytest.mark.parametrize(
+    ("plan_changes", "technical_changes", "quote_changes"),
+    [
+        ({}, {}, {"price": None}),
+        ({"target_low": None}, {}, {}),
+        ({"target_high": None}, {}, {}),
+        ({"risk_reward_ratio": None}, {}, {}),
+        ({}, {}, {"open": None}),
+        ({}, {}, {"high": None}),
+        ({}, {}, {"low": None}),
+        ({}, {}, {"amount": None}),
+        ({}, {}, {"turnover": None}),
+        ({}, {}, {"volume_ratio": None}),
+    ],
+)
+def test_missing_required_data_returns_insufficient_data(
+    plan_changes: dict[str, object],
+    technical_changes: dict[str, object],
+    quote_changes: dict[str, object],
+) -> None:
+    result = evaluate_intraday_timing(
+        plan(**plan_changes), technical(**technical_changes), quote(**quote_changes), RiskGate.PASSED
+    )
+
+    assert result.timing_score is None
+    assert result.candidate_state is EntryState.INSUFFICIENT_DATA
+
+
+def test_missing_quote_returns_insufficient_data() -> None:
+    result = evaluate_intraday_timing(plan(), technical(), None, RiskGate.PASSED)
+
+    assert result.timing_score is None
+    assert result.candidate_state is EntryState.INSUFFICIENT_DATA
+
+
+@pytest.mark.parametrize(
+    ("plan_changes", "technical_changes", "quote_changes", "expected_state"),
+    [
+        ({}, {}, {"volume_ratio": 0.0}, EntryState.WAIT_CONFIRMATION),
+        ({}, {"trend_score": 59.0}, {}, EntryState.WAIT_CONFIRMATION),
+        ({"risk_reward_ratio": 1.49}, {}, {}, EntryState.WAIT_CONFIRMATION),
+        ({}, {}, {"price": 9.8, "low": 9.0}, EntryState.WAIT_CONFIRMATION),
+    ],
+)
+def test_ready_requires_each_independent_condition(
+    plan_changes: dict[str, object],
+    technical_changes: dict[str, object],
+    quote_changes: dict[str, object],
+    expected_state: EntryState,
+) -> None:
+    result = evaluate_intraday_timing(
+        plan(**plan_changes), technical(**technical_changes), quote(**quote_changes), RiskGate.PASSED
+    )
+
+    assert result.candidate_state is expected_state
+
+
+def test_caution_risk_cannot_return_ready() -> None:
+    result = evaluate_intraday_timing(plan(), technical(), quote(), RiskGate.CAUTION)
+
+    assert result.candidate_state is EntryState.WAIT_CONFIRMATION
+
+
+def test_extreme_turnover_reduces_timing_score_continuously() -> None:
+    normal = evaluate_intraday_timing(plan(), technical(), quote(turnover=15.0), RiskGate.PASSED)
+    elevated = evaluate_intraday_timing(plan(), technical(), quote(turnover=15.2), RiskGate.PASSED)
+
+    assert normal.timing_score is not None
+    assert elevated.timing_score is not None
+    assert 0 < normal.timing_score - elevated.timing_score < 2
+
+
+def test_price_above_entry_zone_waits_for_pullback() -> None:
+    result = evaluate_intraday_timing(
+        plan(), technical(), quote(price=10.7, high=10.8), RiskGate.PASSED
+    )
+
+    assert result.candidate_state is EntryState.WAIT_PULLBACK
