@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RadarRow } from "../../lib/api";
 import { StockDrawer } from "./StockDrawer";
+
+const styles = readFileSync("src/styles.css", "utf8");
 
 const row: RadarRow = {
   rank: 1,
@@ -86,6 +90,12 @@ const row: RadarRow = {
 };
 
 describe("StockDrawer", () => {
+  it("defines the two-column trade plan rule at the 767px mobile breakpoint", () => {
+    expect(styles).toMatch(
+      /@media \(max-width: 767px\) \{\s*\.entry-plan-grid \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);\s*\}\s*\}/,
+    );
+  });
+
   it("shows four actionable trade plan values below the daily K-line", () => {
     render(
       <StockDrawer
@@ -125,6 +135,27 @@ describe("StockDrawer", () => {
 
     expect(screen.getByText("交易区间暂不完整")).toBeInTheDocument();
     expect(screen.queryByText(/参考买入区/)).not.toBeInTheDocument();
+  });
+
+  it("uses only the missing state when one trade plan field is unavailable", () => {
+    const incompletePlan: RadarRow = {
+      ...row,
+      entry_plan: {
+        ...row.entry_plan,
+        target_high: null,
+      },
+    };
+    render(
+      <StockDrawer
+        row={incompletePlan}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByText("交易区间暂不完整")).toBeInTheDocument();
+    expect(screen.queryByLabelText("交易计划")).not.toBeInTheDocument();
+    expect(screen.queryByText(/分批止盈区/)).not.toBeInTheDocument();
   });
 
   it("labels the primary chart as a daily K-line view", () => {

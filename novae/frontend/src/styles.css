@@ -3071,6 +3071,12 @@ button {
   }
 }
 
+@media (max-width: 767px) {
+  .entry-plan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 760px) {
   .daily-report-heading {
     align-items: center;
@@ -3540,10 +3546,6 @@ button {
   .kline-chart {
     height: 360px;
     min-height: 280px;
-  }
-
-  .entry-plan-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .score-breakdown > div {
