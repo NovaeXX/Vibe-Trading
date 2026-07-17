@@ -198,4 +198,16 @@ describe("AiIndustryBrowser", () => {
       /@media \(max-width: 359px\)[\s\S]*?\.ai-industry-browser \.industry-index-grid\s*\{[\s\S]*?grid-template-columns: 1fr;/,
     );
   });
+
+  it("keeps four-digit industry values readable in the 390px two-column layout", () => {
+    expect(styles).toMatch(
+      /@media \(max-width: 390px\)[\s\S]*?\.ai-industry-browser \.industry-index-card-value\s*\{[\s\S]*?gap: 2px;/,
+    );
+    expect(styles).toMatch(
+      /@media \(max-width: 390px\)[\s\S]*?\.ai-industry-browser \.industry-index-card-value > strong\s*\{[\s\S]*?font-size: 14px;/,
+    );
+    expect(styles).toMatch(
+      /@media \(max-width: 390px\)[\s\S]*?\.ai-industry-browser \.industry-index-card-value > span\s*\{[\s\S]*?font-size: 11px;/,
+    );
+  });
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +36,7 @@ const stockQuote = {
   turnover: null,
   timestamp: null,
 };
+const styles = readFileSync("src/styles.css", "utf8");
 
 describe("WatchlistPage", () => {
   beforeEach(() => {
@@ -75,10 +78,22 @@ describe("WatchlistPage", () => {
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "半导体" })).toBeInTheDocument();
+    const nameLine = screen.getByText("甲公司").closest(".stock-name-line");
+    expect(nameLine).toHaveClass("has-inline-code");
+    expect(nameLine).toHaveTextContent("SH · 600001");
 
     await user.click(screen.getByRole("button", { name: "取消关注 甲公司" }));
 
     expect(screen.getByText("还没有自选股")).toBeInTheDocument();
+  });
+
+  it("lets a short mobile watchlist shrink to its content instead of framing empty space", () => {
+    expect(styles).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-list\s*\{[\s\S]*?flex: 0 1 auto;[\s\S]*?max-height: calc\(100dvh - 260px\);/,
+    );
+    expect(styles).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-viewport\s*\{[\s\S]*?flex: 0 1 auto;/,
+    );
   });
 
   it("shows same-symbol US and JP entries with their real markets and removes only the selected one", async () => {

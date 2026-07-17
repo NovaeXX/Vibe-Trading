@@ -2182,6 +2182,17 @@ button {
   gap: 4px;
 }
 
+.entry-plan-summary > div {
+  display: grid;
+  gap: 4px;
+}
+
+.entry-plan-trigger {
+  margin-top: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 .entry-plan-summary span {
   color: var(--subtle);
   font-size: 10px;
@@ -4027,6 +4038,15 @@ button {
     margin-top: 8px;
   }
 
+  .watchlist-page .mobile-ranking-list {
+    flex: 0 1 auto;
+    max-height: calc(100dvh - 260px);
+  }
+
+  .watchlist-page .mobile-ranking-viewport {
+    flex: 0 1 auto;
+  }
+
   .method-note {
     max-height: none;
   }
@@ -5334,6 +5354,18 @@ button {
 @media (max-width: 390px) {
   .observation-value-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ai-industry-browser .industry-index-card-value {
+    gap: 2px;
+  }
+
+  .ai-industry-browser .industry-index-card-value > strong {
+    font-size: 14px;
+  }
+
+  .ai-industry-browser .industry-index-card-value > span {
+    font-size: 11px;
   }
 
   .industry-detail-summary strong {

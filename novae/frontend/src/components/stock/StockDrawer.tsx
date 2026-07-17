@@ -18,6 +18,7 @@ import {
   type StockAnnouncementsLoader,
 } from "../../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
+import { entryStateLabels } from "../../lib/ranking";
 import { WatchButton } from "../watchlist/WatchButton";
 
 const KlineChart = lazy(() =>
@@ -327,9 +328,15 @@ export function StockDrawer({
                 <>
                   <TradePlan plan={row.entry_plan} />
                   <div className="entry-plan-summary">
-                    <span>当前入场状态</span>
-                    <strong>{row.entry_plan.trigger}</strong>
+                    <div>
+                      <span>当前入场状态</span>
+                      <strong>{entryStateLabels[row.entry_plan.state]}</strong>
+                    </div>
                     <p>{row.entry_plan.rationale}</p>
+                    <div className="entry-plan-trigger">
+                      <span>条件触发规则</span>
+                      <strong>{row.entry_plan.trigger}</strong>
+                    </div>
                   </div>
                 </>
               )}

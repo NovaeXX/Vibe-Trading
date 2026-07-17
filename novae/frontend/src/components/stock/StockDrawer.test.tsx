@@ -112,6 +112,29 @@ describe("StockDrawer", () => {
     expect(tradePlan).toHaveTextContent("收益风险比 1.72");
   });
 
+  it("separates the current entry state from its trigger rule", () => {
+    render(
+      <StockDrawer
+        row={{
+          ...row,
+          entry_plan: {
+            ...row.entry_plan,
+            state: "do_not_chase",
+            trigger: "进入参考买入区，盘中时机分达到 70",
+            rationale: "价格涨幅过高，暂不追价。",
+          },
+        }}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByText("当前入场状态").nextElementSibling).toHaveTextContent("不可追价");
+    expect(screen.getByText("条件触发规则").nextElementSibling).toHaveTextContent(
+      "进入参考买入区，盘中时机分达到 70",
+    );
+  });
+
   it("uses a clear missing state when every trade plan price is unavailable", () => {
     const incompletePlan: RadarRow = {
       ...row,
