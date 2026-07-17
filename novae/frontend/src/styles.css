@@ -5341,6 +5341,12 @@ button {
   }
 }
 
+@media (max-width: 359px) {
+  .ai-industry-browser .industry-index-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* 新闻日报：以事件为最小阅读单元，保持深绿工作台的紧凑层级。 */
 .daily-report-heading p {
   font-size: 13px;

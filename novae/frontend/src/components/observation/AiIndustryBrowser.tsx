@@ -47,6 +47,13 @@ interface AiIndustryBrowserProps {
   onSelect: (industry: IndustryIndexSummary) => void;
 }
 
+function categoryElementId(categoryId: string): string {
+  const encoded = Array.from(categoryId, (character) => (
+    character.codePointAt(0)?.toString(36) ?? "0"
+  )).join("-");
+  return `ai-category-${encoded || "empty"}`;
+}
+
 export function AiIndustryBrowser({
   categories,
   onSelect,
@@ -108,7 +115,7 @@ export function AiIndustryBrowser({
           <button
             key={category.id}
             type="button"
-            aria-controls={`ai-category-${category.id}`}
+            aria-controls={categoryElementId(category.id)}
             aria-current={activeId === category.id ? "true" : undefined}
             onClick={() => chooseCategory(category.id)}
           >
@@ -122,7 +129,7 @@ export function AiIndustryBrowser({
           <section
             className="ai-category-section"
             data-ai-category-id={category.id}
-            id={`ai-category-${category.id}`}
+            id={categoryElementId(category.id)}
             key={category.id}
             ref={(node) => {
               if (node) sectionRefs.current.set(category.id, node);

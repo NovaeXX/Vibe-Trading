@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,6 +56,7 @@ let intersectionCallback: IntersectionObserverCallback;
 const observe = vi.fn();
 const disconnect = vi.fn();
 const scrollIntoView = vi.fn();
+const styles = readFileSync("src/styles.css", "utf8");
 
 describe("AiIndustryBrowser", () => {
   beforeEach(() => {
@@ -155,5 +158,44 @@ describe("AiIndustryBrowser", () => {
     );
 
     expect(onSelect).toHaveBeenCalledWith(categories[0].industries[0]);
+  });
+
+  it("keeps category controls linked when an API id contains unsafe DOM characters", () => {
+    const unsafeCategories: AiIndustryCategory[] = [
+      {
+        ...categories[0],
+        id: "高速互联 / CPO",
+      },
+    ];
+
+    render(<AiIndustryBrowser categories={unsafeCategories} onSelect={vi.fn()} />);
+
+    const control = screen.getByRole("button", { name: "高速互联" });
+    const controlledId = control.getAttribute("aria-controls");
+    expect(controlledId).toMatch(/^ai-category-[a-z0-9-]+$/);
+    expect(document.getElementById(controlledId ?? "")).toBeInTheDocument();
+  });
+
+  it("still scrolls by click when IntersectionObserver is unavailable", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const user = userEvent.setup();
+    render(<AiIndustryBrowser categories={categories} onSelect={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "存储系统" }));
+
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "smooth",
+    });
+    expect(screen.getByRole("button", { name: "存储系统" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("falls back to one industry card column on very narrow screens", () => {
+    expect(styles).toMatch(
+      /@media \(max-width: 359px\)[\s\S]*?\.ai-industry-browser \.industry-index-grid\s*\{[\s\S]*?grid-template-columns: 1fr;/,
+    );
   });
 });
