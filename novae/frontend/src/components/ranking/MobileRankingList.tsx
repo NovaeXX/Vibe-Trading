@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import type { RankingColumn, RankingSort } from "./RankingTable";
@@ -60,6 +60,13 @@ const preferredMobileColumns = [
   "history",
 ];
 
+const MOBILE_RANKING_ROW_HEIGHT = 140;
+const MOBILE_RANKING_CARD_HEIGHT = 132;
+const mobileRankingGeometry = {
+  "--mobile-ranking-row-height": `${MOBILE_RANKING_ROW_HEIGHT}px`,
+  "--mobile-ranking-card-height": `${MOBILE_RANKING_CARD_HEIGHT}px`,
+} as CSSProperties;
+
 export function MobileRankingList<Row extends { code: string }>({
   rows,
   columns,
@@ -92,7 +99,7 @@ export function MobileRankingList<Row extends { code: string }>({
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => 140,
+    estimateSize: () => MOBILE_RANKING_ROW_HEIGHT,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -103,9 +110,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * 140,
-        end: (index + 1) * 140,
-        size: 140,
+        start: index * MOBILE_RANKING_ROW_HEIGHT,
+        end: (index + 1) * MOBILE_RANKING_ROW_HEIGHT,
+        size: MOBILE_RANKING_ROW_HEIGHT,
         lane: 0,
       }));
   const visibleSignature = renderedRows
@@ -128,7 +135,7 @@ export function MobileRankingList<Row extends { code: string }>({
 
   return (
     <>
-      <section className="mobile-ranking-list" aria-label="移动榜单">
+      <section className="mobile-ranking-list" aria-label="移动榜单" style={mobileRankingGeometry}>
         {!hideSortControls ? (
           <div className="mobile-ranking-controls">
             <button className="mobile-sort-trigger" type="button" aria-label="打开排序" onClick={() => setSortOpen(true)}>
@@ -153,13 +160,12 @@ export function MobileRankingList<Row extends { code: string }>({
                   data-selected={row.code === selectedCode}
                   data-testid="mobile-ranking-row"
                   key={row.code}
-                  ref={virtualizer.measureElement}
                   role="listitem"
                   tabIndex={0}
                   aria-label={`打开 ${row.code} 详情`}
                   onClick={() => onSelect(row)}
                   onKeyDown={(event) => activateRow(event, row)}
-                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  style={{ height: MOBILE_RANKING_ROW_HEIGHT, transform: `translateY(${virtualRow.start}px)` }}
                 >
                   <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
                     <div className="mobile-ranking-card-heading">

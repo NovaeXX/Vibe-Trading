@@ -144,7 +144,7 @@ export function FilterBar({
 
   return (
     <>
-      <div className="ranking-filter-bar" data-has-mobile-sort={Boolean(isMobile && mobileSort)} aria-label="榜单筛选">
+      <div className="ranking-filter-bar" data-has-mobile-sort={Boolean(isMobile && mobileSort)} aria-label="榜单筛选工具栏">
         <label className="ranking-search">
           <Search aria-hidden="true" size={16} />
           <span className="sr-only">搜索股票</span>

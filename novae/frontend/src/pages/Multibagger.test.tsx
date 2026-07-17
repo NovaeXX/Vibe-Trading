@@ -182,7 +182,7 @@ describe("MultibaggerPage", () => {
     );
 
     const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
-    const toolbar = screen.getByLabelText("榜单筛选");
+    const toolbar = screen.getByLabelText("榜单筛选工具栏");
     const search = within(toolbar).getByRole("searchbox", { name: "搜索股票" });
     const filter = within(toolbar).getByRole("button", { name: "打开筛选" });
     const sort = within(toolbar).getByRole("button", { name: "打开排序" });

@@ -272,6 +272,7 @@ describe("RadarPage", () => {
   });
 
   it("places mobile search, filters, and sorting before a compact stock card", async () => {
+    const user = userEvent.setup();
     useMobileViewport();
     const { container } = render(
       <RadarPage
@@ -283,7 +284,7 @@ describe("RadarPage", () => {
     );
 
     const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
-    const toolbar = screen.getByLabelText("榜单筛选");
+    const toolbar = screen.getByLabelText("榜单筛选工具栏");
     const search = within(toolbar).getByRole("searchbox", { name: "搜索股票" });
     const filter = within(toolbar).getByRole("button", { name: "打开筛选" });
     const sort = within(toolbar).getByRole("button", { name: "打开排序" });
@@ -303,7 +304,9 @@ describe("RadarPage", () => {
 
     const firstIdentity = within(firstCard).getByText("甲公司").closest(".stock-name-line");
     expect(firstIdentity).toHaveTextContent("甲公司SH · 600001");
-    expect(within(firstCard).getByRole("button", { name: "关注 甲公司" })).toBeInTheDocument();
+    const watchButton = within(firstCard).getByRole("button", { name: "关注 甲公司" });
+    await user.click(watchButton);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("filters the radar by entry state", async () => {
