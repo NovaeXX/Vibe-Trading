@@ -4225,6 +4225,33 @@ button {
   outline-offset: 1px;
 }
 
+.observation-market-tabs.is-underlined {
+  display: flex;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.observation-market-tabs.is-underlined button {
+  flex: 1 1 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+
+.observation-market-tabs.is-underlined button:hover {
+  background: transparent;
+}
+
+.observation-market-tabs.is-underlined button[data-active="true"] {
+  border-color: transparent;
+  border-bottom-color: var(--accent);
+  background: transparent;
+}
+
 .observation-tabs button {
   min-height: 40px;
   padding: 0 18px;
@@ -4727,6 +4754,19 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
+.ai-industry-browser,
+.ai-industry-sections {
+  min-width: 0;
+}
+
+.ai-industry-rail {
+  display: none;
+}
+
+.ai-industry-sections {
+  display: grid;
+}
+
 .ai-chain-heading {
   min-height: 58px;
   padding: 10px 0 14px;
@@ -4990,7 +5030,7 @@ button {
 
 @media (max-width: 767px) {
   .global-observation-page {
-    padding: 16px 12px calc(86px + env(safe-area-inset-bottom));
+    padding: 12px 12px calc(86px + env(safe-area-inset-bottom));
   }
 
   .observation-topbar .observation-status-metadata,
@@ -5000,15 +5040,16 @@ button {
 
   .observation-heading {
     align-items: flex-start;
-    padding-bottom: 14px;
+    padding-bottom: 10px;
   }
 
   .observation-heading p {
-    font-size: 13px;
+    font-size: 12px;
   }
 
   .observation-heading h1 {
-    font-size: 23px;
+    margin-top: 3px;
+    font-size: 22px;
   }
 
   .observation-updated-at {
@@ -5019,12 +5060,12 @@ button {
     display: grid;
     width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: 14px;
+    margin-top: 10px;
   }
 
   .observation-market-tabs {
     width: 100%;
-    gap: 2px;
+    margin-top: 8px;
   }
 
   .observation-market-tabs button {
@@ -5040,50 +5081,72 @@ button {
   }
 
   .observation-tab-panel {
-    margin-top: 14px;
+    margin-top: 10px;
   }
 
   .observation-section,
   .ai-category-section {
-    padding: 15px 0 18px;
+    padding: 12px 0 14px;
   }
 
   .observation-section-heading h2,
   .ai-chain-heading h2,
   .ai-category-section h2 {
-    font-size: 17px;
+    font-size: 16px;
+  }
+
+  .observation-section-heading h2::before,
+  .ai-chain-heading h2::before,
+  .ai-category-section > header h2::before {
+    height: 15px;
+    margin-right: 7px;
   }
 
   .observation-value-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
+    margin-top: 9px;
   }
 
   .industry-index-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
+    margin-top: 9px;
   }
 
   .observation-value-card,
   .industry-index-card {
-    min-height: 92px;
-    padding: 11px;
+    height: 74px;
+    min-height: 74px;
+    padding: 9px 10px;
+    overflow: hidden;
+    box-shadow: none;
   }
 
   .observation-value-card header > strong,
   .industry-index-card-header > strong {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .industry-method-badge {
-    min-height: 20px;
-    padding: 0 6px;
-    font-size: 11px;
+    min-height: 18px;
+    padding: 0 5px;
+    font-size: 10px;
+  }
+
+  .observation-value-line,
+  .industry-index-card-value {
+    margin-top: 8px;
   }
 
   .observation-value-line > span,
   .industry-index-card-value > strong {
     font-size: 18px;
+  }
+
+  .observation-value-line > strong,
+  .industry-index-card-value > span {
+    font-size: 13px;
   }
 
   .observation-value-card footer {
@@ -5108,8 +5171,116 @@ button {
     font-size: 14px;
   }
 
+  .observation-info > button {
+    width: 40px;
+    height: 40px;
+  }
+
   .ai-chain-heading {
-    min-height: 58px;
+    min-height: 48px;
+    padding: 7px 0 9px;
+  }
+
+  .ai-chain-panel {
+    padding-bottom: 18px;
+  }
+
+  .ai-industry-browser {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .ai-industry-rail {
+    position: sticky;
+    top: 8px;
+    display: flex;
+    max-height: calc(100dvh - 172px);
+    min-width: 0;
+    flex-direction: column;
+    align-self: start;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .ai-industry-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ai-industry-rail button {
+    width: 100%;
+    min-height: 44px;
+    padding: 7px 7px 7px 8px;
+    border: 0;
+    border-left: 2px solid transparent;
+    color: var(--muted);
+    background: transparent;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.35;
+    text-align: left;
+  }
+
+  .ai-industry-rail button:hover {
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.025);
+  }
+
+  .ai-industry-rail button[aria-current="true"] {
+    border-left-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .ai-industry-rail button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -3px;
+  }
+
+  .ai-industry-sections {
+    gap: 0;
+  }
+
+  .ai-category-section {
+    padding: 0 0 12px;
+    scroll-margin-top: 8px;
+  }
+
+  .ai-category-section + .ai-category-section {
+    padding-top: 12px;
+  }
+
+  .ai-category-section > header {
+    min-height: 26px;
+  }
+
+  .ai-industry-browser .industry-index-grid {
+    gap: 7px;
+    margin-top: 7px;
+  }
+
+  .ai-industry-browser .industry-index-card {
+    height: 76px;
+    min-height: 76px;
+    padding: 9px 8px;
+  }
+
+  .ai-industry-browser .industry-index-card-header {
+    gap: 4px;
+  }
+
+  .ai-industry-browser .industry-index-card-value {
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .ai-industry-browser .industry-index-card-value > strong {
+    font-size: 17px;
   }
 
   .industry-detail-panel {

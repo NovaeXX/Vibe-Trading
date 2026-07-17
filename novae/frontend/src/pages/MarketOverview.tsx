@@ -7,6 +7,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { NovaeScoutLoader } from "../components/feedback/NovaeScoutLoader";
+import {
+  AiIndustryBrowser,
+  IndustryCard,
+} from "../components/observation/AiIndustryBrowser";
 import { IndustryDetailPanel } from "../components/observation/IndustryDetailPanel";
 import { InfoPopover } from "../components/observation/InfoPopover";
 import {
@@ -79,44 +83,6 @@ function ObservationCard({ value }: { value: ObservationValue }) {
   );
 }
 
-function industryMethodLabel(industry: IndustryIndexSummary): string {
-  if (industry.method === "official") return "板块指数";
-  if (industry.market) return "成分代理";
-  return "龙头综合";
-}
-
-function IndustryCard({
-  industry,
-  onSelect,
-}: {
-  industry: IndustryIndexSummary;
-  onSelect: (industry: IndustryIndexSummary) => void;
-}) {
-  return (
-    <button
-      className="industry-index-card"
-      data-availability={industry.stamp.availability}
-      data-method={industry.method}
-      type="button"
-      aria-label={`查看 ${industry.name} 成分股`}
-      onClick={() => onSelect(industry)}
-    >
-      <span className="industry-index-card-header">
-        <strong>{industry.name}</strong>
-        <span className="industry-method-badge">
-          {industryMethodLabel(industry)}
-        </span>
-      </span>
-      <span className="industry-index-card-value">
-        <strong>{formatNumber(industry.value)}</strong>
-        <span className={movementClass(industry.change_pct)}>
-          {formatPct(industry.change_pct)}
-        </span>
-      </span>
-    </button>
-  );
-}
-
 function MarketTabs({
   value,
   onChange,
@@ -125,7 +91,11 @@ function MarketTabs({
   onChange: (market: ObservationMarket) => void;
 }) {
   return (
-    <div className="observation-market-tabs" role="tablist" aria-label="观察市场">
+    <div
+      className="observation-market-tabs is-underlined"
+      role="tablist"
+      aria-label="观察市场"
+    >
       {OBSERVATION_MARKETS.map((market) => (
         <button
           key={market}
@@ -493,18 +463,10 @@ export function MarketOverview({
                     <p>按算力芯片、存储系统、高速互联、服务器与网络、半导体制造、核心元件、数据中心基础设施、算力服务八类组织。</p>
                   </InfoPopover>
                 </div>
-                {visibleAiCategories.map((category) => (
-                  <section className="ai-category-section" key={category.id}>
-                    <header>
-                      <h2>{category.name}</h2>
-                    </header>
-                    <div className="industry-index-grid">
-                      {category.industries.map((industry) => (
-                        <IndustryCard key={industry.id} industry={industry} onSelect={selectIndustry} />
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                <AiIndustryBrowser
+                  categories={visibleAiCategories}
+                  onSelect={selectIndustry}
+                />
                 {visibleAiCategories.length === 0 ? (
                   <div className="observation-empty-state" role="status">
                     <span>{observationMarketLabels[market]}暂无可展示的产业指数</span>

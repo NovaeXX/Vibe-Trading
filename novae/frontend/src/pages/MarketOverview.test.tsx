@@ -213,6 +213,38 @@ describe("MarketOverview", () => {
     expect(screen.queryByText("NOVAE 指数")).not.toBeInTheDocument();
   });
 
+  it("uses underlined market tabs and keeps projected AI categories interactive", async () => {
+    const user = userEvent.setup();
+    const industryLoader = vi.fn().mockResolvedValue(cpoDetail);
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(snapshot)}
+        loadIndustry={industryLoader}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    const marketTabs = await screen.findByRole("tablist", { name: "观察市场" });
+    expect(marketTabs).toHaveClass("observation-market-tabs", "is-underlined");
+
+    await user.click(screen.getByRole("tab", { name: "AI 产业链" }));
+    expect(
+      screen.getByRole("navigation", { name: "AI 产业链分类" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "A股" }));
+    expect(screen.getByText("+4.20%")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }),
+    );
+    expect(industryLoader).toHaveBeenCalledWith(
+      "cpo",
+      "高速互联",
+      expect.objectContaining({ force: false }),
+    );
+  });
+
   it("labels configured official indices separately from leader baskets", async () => {
     const officialSnapshot: GlobalObservationPayload = {
       ...snapshot,
