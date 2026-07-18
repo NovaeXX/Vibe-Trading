@@ -3747,8 +3747,8 @@ button {
 
 .mobile-ranking-primary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(96px, 1.25fr) minmax(58px, 0.75fr) minmax(64px, 0.85fr);
+  gap: 8px;
   margin: 0 0 0 34px;
 }
 
@@ -3775,11 +3775,12 @@ button {
   display: flex;
   min-width: 0;
   align-items: baseline;
-  gap: 6px;
+  gap: 4px;
 }
 
 .mobile-ranking-primary .price-cell strong,
 .mobile-ranking-primary .price-cell span {
+  flex: 0 0 auto;
   font-size: inherit;
   line-height: inherit;
 }
