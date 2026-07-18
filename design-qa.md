@@ -51,7 +51,9 @@ Fixes made:
 ## Interaction And Runtime Checks
 
 - 外部 Chrome 完成全球市场/AI 产业链切换、五个主入口、日报和自选股状态复核。
-- 页面 `documentElement.scrollWidth === clientWidth`；外部 Chrome 应用日志无 `error` 或 `warn`。
+- Codex 内置浏览器完成本地 `4174`、`5173` 和五入口复核；开发页就绪后截图约 `29ms`，桌面客户端未闪退。
+- `390 x 844` 下市场总览和实时雷达均满足 `documentElement.scrollWidth === clientWidth === 390`；内置浏览器应用日志无 `error` 或 `warn`。
+- 生产 release `20260718-baafbc8` 健康检查通过；公网 JS/CSS 与本地构建 SHA-256 一致，关键 API 均返回有效数据。
 - 前端全量测试：`24` 个文件、`94/94` 通过。
 - TypeScript `--noEmit` 通过；Vite 生产构建通过。
 - 后端本轮全量测试：`376 passed`。
@@ -64,6 +66,6 @@ Fixes made:
 ## Follow-up Polish
 
 - [P3] Kline 独立 chunk 可在真实网络性能数据证明有收益后再拆分；当前不为消除警告增加架构复杂度。
-- Codex 内置浏览器闪退单独排查，不作为本轮产品验收阻断项；本轮只使用外部 Chrome。
+- 公网 IP HTTPS 在内置浏览器中曾有一次导航超时并自动恢复，未造成桌面客户端退出；线上正确性通过 HTTPS、资源哈希和 API 验证，视觉 QA 使用本地同构页面。
 
 final result: passed
