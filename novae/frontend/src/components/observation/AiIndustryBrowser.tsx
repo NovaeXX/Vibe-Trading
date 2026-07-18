@@ -6,8 +6,8 @@ import { formatNumber, formatPct, movementClass } from "../../lib/format";
 
 function industryMethodLabel(industry: IndustryIndexSummary): string {
   if (industry.method === "official") return "板块指数";
-  if (industry.market) return "成分代理";
-  return "龙头综合";
+  if (industry.market) return "指数";
+  return "龙头";
 }
 
 export function IndustryCard({

@@ -190,7 +190,7 @@ describe("MarketOverview", () => {
     expect(screen.getByText("布伦特原油")).toBeInTheDocument();
     expect(screen.getByText("全球产业数据")).toBeInTheDocument();
     expect(screen.getByText("AI算力")).toBeInTheDocument();
-    expect(screen.getByText("龙头综合")).toBeInTheDocument();
+    expect(screen.getByText("龙头")).toBeInTheDocument();
     expect(screen.queryByText("设备现货价格")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "全球市场" })).toHaveAttribute("aria-selected", "true");
   });
@@ -270,10 +270,10 @@ describe("MarketOverview", () => {
     );
 
     expect(await screen.findByText("板块指数")).toBeInTheDocument();
-    expect(screen.queryByText("龙头综合")).not.toBeInTheDocument();
+    expect(screen.queryByText("龙头")).not.toBeInTheDocument();
   });
 
-  it("labels a single-market basket fallback as a constituent proxy", async () => {
+  it("labels a single-market basket fallback as an index", async () => {
     const user = userEvent.setup();
     render(
       <MarketOverview
@@ -285,8 +285,8 @@ describe("MarketOverview", () => {
     await user.click(await screen.findByRole("tab", { name: "A股" }));
 
     expect(screen.getByRole("tab", { name: "A股" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("成分代理")).toBeInTheDocument();
-    expect(screen.queryByText("龙头综合")).not.toBeInTheDocument();
+    expect(screen.getByText("指数")).toBeInTheDocument();
+    expect(screen.queryByText("龙头")).not.toBeInTheDocument();
   });
 
   it("discloses changing coverage only when a basket is below full coverage", async () => {

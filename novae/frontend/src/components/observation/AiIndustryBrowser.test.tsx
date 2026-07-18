@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AiIndustryCategory, IndustryIndexSummary } from "../../lib/api";
-import { AiIndustryBrowser } from "./AiIndustryBrowser";
+import { AiIndustryBrowser, IndustryCard } from "./AiIndustryBrowser";
 
 
 function industry(
@@ -158,6 +158,35 @@ describe("AiIndustryBrowser", () => {
     );
 
     expect(onSelect).toHaveBeenCalledWith(categories[0].industries[0]);
+  });
+
+  it("uses concise user-facing labels without changing the underlying method", () => {
+    const onSelect = vi.fn();
+    const official = {
+      ...industry("official-cpo", "官方 CPO", "高速互联"),
+      method: "official" as const,
+    };
+    const marketIndex = {
+      ...industry("a-cpo", "A股 CPO", "高速互联"),
+      market: "A" as const,
+    };
+    const leaders = industry("global-cpo", "全球 CPO", "高速互联");
+
+    render(
+      <>
+        <IndustryCard industry={official} onSelect={onSelect} />
+        <IndustryCard industry={marketIndex} onSelect={onSelect} />
+        <IndustryCard industry={leaders} onSelect={onSelect} />
+      </>,
+    );
+
+    expect(screen.getByText("板块指数")).toBeInTheDocument();
+    expect(screen.getByText("指数")).toBeInTheDocument();
+    expect(screen.getByText("龙头")).toBeInTheDocument();
+    expect(screen.queryByText("成分代理")).not.toBeInTheDocument();
+    expect(screen.queryByText("龙头综合")).not.toBeInTheDocument();
+    expect(marketIndex.method).toBe("novae_basket");
+    expect(leaders.method).toBe("novae_basket");
   });
 
   it("keeps category controls linked when an API id contains unsafe DOM characters", () => {
