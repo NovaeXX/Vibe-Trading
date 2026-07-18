@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -198,6 +198,46 @@ describe("StockDrawer", () => {
       "600001",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it("keeps other detail tabs usable when every returned K-line bar is invalid", async () => {
+    const user = userEvent.setup();
+    render(
+      <StockDrawer
+        row={row}
+        onClose={vi.fn()}
+        loadKline={vi.fn().mockResolvedValue({
+          meta: {
+            source: "test",
+            as_of: "2026-07-18T15:00:00+08:00",
+            trade_date: "2026-07-18",
+            market_phase: "after_close",
+            cache_state: "fresh",
+            warnings: [],
+          },
+          code: "600001",
+          exchange: "SH",
+          interval: "1d",
+          bars: [{
+            timestamp: "invalid",
+            open: 10,
+            high: 8,
+            low: 12,
+            close: 10.5,
+            volume: -1,
+            amount: null,
+          }],
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "K 线数据格式异常，暂时无法显示图表。",
+      );
+    });
+    await user.click(screen.getByRole("tab", { name: "评分拆解" }));
+    expect(screen.getByRole("region", { name: "评分拆解" })).toBeInTheDocument();
   });
 
   it("shows risk evidence and keeps the source link when a PDF cannot be parsed", async () => {

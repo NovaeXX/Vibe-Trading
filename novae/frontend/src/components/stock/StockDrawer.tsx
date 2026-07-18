@@ -20,6 +20,8 @@ import {
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
 import { entryStateLabels } from "../../lib/ranking";
 import { WatchButton } from "../watchlist/WatchButton";
+import { KlineChartBoundary } from "./KlineChartBoundary";
+import { sanitizeKlineBars } from "./klineValidation";
 
 const KlineChart = lazy(() =>
   import("./KlineChart").then((module) => ({ default: module.KlineChart })),
@@ -193,7 +195,15 @@ export function StockDrawer({
     const controller = new AbortController();
     setLoading(true);
     void loadKline(row.code, { signal: controller.signal })
-      .then((result) => setKline(result))
+      .then((result) => {
+        const bars = sanitizeKlineBars(result.bars);
+        if (bars.length === 0) {
+          setKline(null);
+          setError("K 线数据格式异常，暂时无法显示图表。");
+          return;
+        }
+        setKline({ ...result, bars });
+      })
       .catch((caught) => {
         if (!controller.signal.aborted) {
           setError(caught instanceof Error ? caught.message : "K 线暂不可用");
@@ -318,9 +328,11 @@ export function StockDrawer({
                 </div>
               ) : null}
               {kline ? (
-                <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
-                  <KlineChart bars={kline.bars} />
-                </Suspense>
+                <KlineChartBoundary resetKey={row.code}>
+                  <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
+                    <KlineChart bars={kline.bars} />
+                  </Suspense>
+                </KlineChartBoundary>
               ) : null}
               {isPotential ? (
                 <p className="drawer-research-summary">{row.research_summary}</p>
