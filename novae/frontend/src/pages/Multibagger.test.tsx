@@ -191,18 +191,44 @@ describe("MultibaggerPage", () => {
     expect(filter.compareDocumentPosition(sort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
-    expect(Array.from(firstCard.querySelectorAll("dt"), (term) => term.textContent)).toEqual([
+    expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
       "价格 / 涨跌",
       "潜力评分",
-      "确信度",
       "成长阶段",
-      "风险闸门",
-      "成长质量",
     ]);
+    expect(within(firstCard).getByText("成长质量")).toBeInTheDocument();
+    expect(within(firstCard).getByText("80.0")).toBeInTheDocument();
+    expect(within(firstCard).queryByText("确信度")).not.toBeInTheDocument();
+    expect(within(firstCard).queryByText("需谨慎")).not.toBeInTheDocument();
 
     const firstIdentity = within(firstCard).getByText("成长公司").closest(".stock-name-line");
     expect(firstIdentity).toHaveTextContent("成长公司SH · 600001");
     expect(within(firstCard).getByRole("button", { name: "关注 成长公司" })).toBeInTheDocument();
+  });
+
+  it("shows a mobile risk alert only when the potential candidate is blocked", async () => {
+    useMobileViewport();
+    const blockedResponse: PotentialReadResponse = {
+      ...response,
+      data: response.data ? {
+        ...response.data,
+        rows: response.data.rows.map((row, index) => (
+          index === 0 ? { ...row, risk_gate: "blocked" as const } : row
+        )),
+      } : null,
+    };
+    render(
+      <MultibaggerPage
+        loadRanking={vi.fn().mockResolvedValue(blockedResponse)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    const [blockedCard, cautionCard] = await screen.findAllByTestId("mobile-ranking-row");
+    expect(blockedCard.querySelector(".mobile-ranking-alert")).toHaveTextContent("已阻断");
+    expect(cautionCard.querySelector(".mobile-ranking-alert")).not.toBeInTheDocument();
   });
 
   it("filters growth stages and keeps missing dimensions explicit", async () => {

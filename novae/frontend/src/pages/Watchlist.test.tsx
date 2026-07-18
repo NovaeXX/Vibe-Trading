@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WatchlistProvider, type WatchlistSyncApi } from "../components/watchlist/WatchlistContext";
 import type { LiveQuoteBatch, SparklineBatch } from "../lib/api";
@@ -37,6 +37,21 @@ const stockQuote = {
   timestamp: null,
 };
 const styles = readFileSync("src/styles.css", "utf8");
+const originalMatchMedia = window.matchMedia;
+
+function useMobileViewport() {
+  const mediaQuery = {
+    media: "(max-width: 767px)",
+    matches: true,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => true,
+  } as MediaQueryList;
+  window.matchMedia = () => mediaQuery;
+}
 
 describe("WatchlistPage", () => {
   beforeEach(() => {
@@ -87,6 +102,10 @@ describe("WatchlistPage", () => {
     expect(screen.getByText("还没有自选股")).toBeInTheDocument();
   });
 
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
   it("lets a short mobile watchlist shrink to its content instead of framing empty space", () => {
     expect(styles).toMatch(
       /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-list\s*\{[\s\S]*?flex: 0 1 auto;[\s\S]*?max-height: calc\(100dvh - 260px\);/,
@@ -94,6 +113,31 @@ describe("WatchlistPage", () => {
     expect(styles).toMatch(
       /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-viewport\s*\{[\s\S]*?flex: 0 1 auto;/,
     );
+  });
+
+  it("uses price, score, source, and sector as the mobile watchlist decision hierarchy", async () => {
+    useMobileViewport();
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
+      "价格 / 涨跌",
+      "评分",
+      "来源",
+    ]);
+    expect(within(firstCard).getByText("实时雷达")).toBeInTheDocument();
+    expect(within(firstCard).getByText("板块")).toBeInTheDocument();
+    expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
   });
 
   it("shows same-symbol US and JP entries with their real markets and removes only the selected one", async () => {

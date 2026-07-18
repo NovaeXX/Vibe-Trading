@@ -9,7 +9,11 @@ import {
 } from "react";
 
 import { ColumnHeader } from "./ColumnHeader";
-import { MobileRankingList, sortRankingRows } from "./MobileRankingList";
+import {
+  MobileRankingList,
+  sortRankingRows,
+  type MobileRankingLayout,
+} from "./MobileRankingList";
 import { useMobileBreakpoint } from "./useMobileBreakpoint";
 
 export type SortDirection = "desc" | "asc";
@@ -42,7 +46,7 @@ export interface RankingTableProps<Row extends { code: string }> {
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
   hideMobileSortControls?: boolean;
-  mobileColumnIds?: string[];
+  mobileLayout?: MobileRankingLayout<Row>;
 }
 
 function DesktopRankingTable<Row extends { code: string }>({
@@ -164,7 +168,7 @@ export function RankingTable<Row extends { code: string }>({
   initialScrollOffset = 0,
   onScrollOffsetChange,
   hideMobileSortControls = false,
-  mobileColumnIds,
+  mobileLayout,
 }: RankingTableProps<Row>) {
   const isMobile = useMobileBreakpoint();
 
@@ -183,6 +187,6 @@ export function RankingTable<Row extends { code: string }>({
   };
 
   return isMobile
-    ? <MobileRankingList {...sharedProps} hideSortControls={hideMobileSortControls} mobileColumnIds={mobileColumnIds} />
+    ? <MobileRankingList {...sharedProps} hideSortControls={hideMobileSortControls} mobileLayout={mobileLayout} />
     : <DesktopRankingTable {...sharedProps} />;
 }

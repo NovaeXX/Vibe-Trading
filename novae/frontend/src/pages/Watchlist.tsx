@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { FilterBar, type RankingFilters } from "../components/ranking/FilterBar";
+import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { StockDrawer, type StockDetailRow } from "../components/stock/StockDrawer";
@@ -56,6 +57,11 @@ interface WatchlistRow {
   quote: MarketQuote;
   detail: StockDetailRow | null;
 }
+
+const watchlistMobileLayout: MobileRankingLayout<WatchlistRow> = {
+  primaryColumnIds: ["price", "score", "source"],
+  secondaryColumnId: "sector",
+};
 
 const syncLabels = {
   checking: "正在检查",
@@ -220,7 +226,7 @@ export function WatchlistPage({
             {error ? <div className="watchlist-notice" role="status"><TriangleAlert aria-hidden="true" size={16} />{error}</div> : null}
             {loading && !radar && !potential ? <div className="watchlist-loading" role="status"><Cat aria-hidden="true" size={22} />正在补齐最新评分...</div> : null}
             <FilterBar filters={preferences.filters} sectors={sectors} onChange={preferences.setFilters} />
-            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); }} selectedCode={selected ? `A:${selected.code}` : null} emptyMessage="当前筛选条件下没有自选股" onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} />
+            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); }} selectedCode={selected ? `A:${selected.code}` : null} emptyMessage="当前筛选条件下没有自选股" onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} mobileLayout={watchlistMobileLayout} />
           </>
         )}
       </main>

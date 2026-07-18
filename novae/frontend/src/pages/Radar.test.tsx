@@ -293,17 +293,20 @@ describe("RadarPage", () => {
     expect(filter.compareDocumentPosition(sort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
-    expect(Array.from(firstCard.querySelectorAll("dt"), (term) => term.textContent)).toEqual([
+    expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
       "价格 / 涨跌",
       "综合评分",
-      "盘中时机",
-      "风险闸门",
-      "入场状态",
-      "板块",
+      "操作建议",
     ]);
+    expect(within(firstCard).getByText("板块")).toBeInTheDocument();
+    expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
+    expect(within(firstCard).queryByText("盘中时机")).not.toBeInTheDocument();
+    expect(within(firstCard).queryByText("风险闸门")).not.toBeInTheDocument();
 
     const firstIdentity = within(firstCard).getByText("甲公司").closest(".stock-name-line");
     expect(firstIdentity).toHaveTextContent("甲公司SH · 600001");
+    expect(within(firstCard).getByText("12.00").closest(".price-cell"))
+      .toHaveTextContent("12.00+2.00%");
     const watchButton = within(firstCard).getByRole("button", { name: "关注 甲公司" });
     await user.click(watchButton);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

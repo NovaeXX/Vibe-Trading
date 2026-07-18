@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { DataQualityBar } from "../components/ranking/DataQualityBar";
 import { FilterBar } from "../components/ranking/FilterBar";
+import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { StockDrawer } from "../components/stock/StockDrawer";
@@ -25,7 +26,14 @@ import {
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/format";
 import { growthStageLabels, matchesRankingFilters, modeForPhase, riskLabels } from "../lib/ranking";
 
-const multibaggerMobileColumnIds = ["price", "score", "confidence", "stage", "risk", "growth"];
+const multibaggerMobileLayout: MobileRankingLayout<PotentialRow> = {
+  primaryColumnIds: ["price", "score", "stage"],
+  secondaryColumnId: "growth",
+  alert: {
+    columnId: "risk",
+    isVisible: (row) => row.risk_gate === "blocked",
+  },
+};
 
 interface MultibaggerPageProps {
   loadRanking?: PotentialLoader;
@@ -132,7 +140,7 @@ export function MultibaggerPage({
               initialScrollOffset={preferences.scrollOffset}
               onScrollOffsetChange={preferences.setScrollOffset}
               hideMobileSortControls
-              mobileColumnIds={multibaggerMobileColumnIds}
+              mobileLayout={multibaggerMobileLayout}
             />
           </>
         ) : null}

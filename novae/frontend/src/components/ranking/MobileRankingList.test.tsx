@@ -1,14 +1,22 @@
 import { readFileSync } from "node:fs";
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RankingColumn, RankingSort } from "./RankingTable";
-import { MobileRankingList } from "./MobileRankingList";
+import { MobileRankingList, type MobileRankingLayout } from "./MobileRankingList";
 
-type Row = { code: string; name: string; price: number; score: number; confidence: number; risk: string };
+type Row = {
+  code: string;
+  name: string;
+  price: number;
+  score: number;
+  confidence: number;
+  risk: string;
+  sector: string;
+};
 
 const longCompanyName = "甲公司名称非常非常长需要在移动卡片中截断";
 const styles = readFileSync("src/styles.css", "utf8");
@@ -19,8 +27,8 @@ function cssRule(selector: string) {
 }
 
 const rows: Row[] = [
-  { code: "600001", name: longCompanyName, price: 12, score: 50, confidence: 72, risk: "需谨慎" },
-  { code: "600002", name: "乙公司", price: 18, score: 80, confidence: 86, risk: "已通过" },
+  { code: "600001", name: longCompanyName, price: 12, score: 50, confidence: 72, risk: "需谨慎", sector: "半导体" },
+  { code: "600002", name: "乙公司", price: 18, score: 80, confidence: 86, risk: "已阻断", sector: "银行" },
 ];
 
 const columns: RankingColumn<Row>[] = [
@@ -43,21 +51,22 @@ const columns: RankingColumn<Row>[] = [
   { id: "score", label: "评分", width: 100, sortValue: (row) => row.score, render: (row) => row.score },
   { id: "confidence", label: "确信度", width: 100, sortValue: (row) => row.confidence, render: (row) => row.confidence },
   { id: "risk", label: "风险", width: 100, render: (row) => row.risk },
+  { id: "sector", label: "板块", width: 100, render: (row) => row.sector },
 ];
 
 function Harness({
   onVisibleCodes,
   onSelect,
   hideSortControls = false,
-  mobileColumnIds,
+  mobileLayout,
 }: {
   onVisibleCodes: (codes: string[]) => void;
   onSelect: (row: Row) => void;
   hideSortControls?: boolean;
-  mobileColumnIds?: string[];
+  mobileLayout?: MobileRankingLayout<Row>;
 }) {
   const [sort, setSort] = useState<RankingSort | null>(null);
-  return <MobileRankingList rows={rows} columns={columns} sort={sort} onSortChange={setSort} onSelect={onSelect} onVisibleCodes={onVisibleCodes} selectedCode="600002" hideSortControls={hideSortControls} mobileColumnIds={mobileColumnIds} />;
+  return <MobileRankingList rows={rows} columns={columns} sort={sort} onSortChange={setSort} onSelect={onSelect} onVisibleCodes={onVisibleCodes} selectedCode="600002" hideSortControls={hideSortControls} mobileLayout={mobileLayout} />;
 }
 
 describe("MobileRankingList", () => {
@@ -101,22 +110,22 @@ describe("MobileRankingList", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("uses fixed 140px rows with a synchronized 132px inner card", () => {
+  it("uses fixed 148px rows with a synchronized 140px inner card", () => {
     const { container } = render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
 
     const [firstCard, secondCard] = screen.getAllByTestId("mobile-ranking-row");
     const list = container.querySelector<HTMLElement>(".mobile-ranking-list");
     expect(firstCard).toHaveAttribute("data-index", "0");
-    expect(firstCard.style.height).toBe("140px");
-    expect(secondCard.style.height).toBe("140px");
-    expect(secondCard.style.transform).toBe("translateY(140px)");
-    expect(list?.style.getPropertyValue("--mobile-ranking-row-height")).toBe("140px");
-    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("132px");
+    expect(firstCard.style.height).toBe("148px");
+    expect(secondCard.style.height).toBe("148px");
+    expect(secondCard.style.transform).toBe("translateY(148px)");
+    expect(list?.style.getPropertyValue("--mobile-ranking-row-height")).toBe("148px");
+    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("140px");
     expect(cssRule(".mobile-ranking-card")).toContain("height: var(--mobile-ranking-row-height)");
     expect(cssRule(".mobile-ranking-card-inner")).toContain("height: var(--mobile-ranking-card-height)");
   });
 
-  it("keeps long names truncatable and the watch action at a 40px touch target", async () => {
+  it("keeps long names truncatable and the watch action at a 44px touch target", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<Harness onVisibleCodes={() => undefined} onSelect={onSelect} />);
@@ -129,10 +138,10 @@ describe("MobileRankingList", () => {
     expect(nameRule).toContain("text-overflow: ellipsis");
     expect(nameRule).toContain("white-space: nowrap");
     const watchRule = cssRule(".mobile-ranking-card .watch-button");
-    expect(watchRule).toContain("width: 40px");
-    expect(watchRule).toContain("min-width: 40px");
-    expect(watchRule).toContain("height: 40px");
-    expect(watchRule).toContain("max-width: 40px");
+    expect(watchRule).toContain("width: 44px");
+    expect(watchRule).toContain("min-width: 44px");
+    expect(watchRule).toContain("height: 44px");
+    expect(watchRule).toContain("max-width: 44px");
 
     await user.click(screen.getByRole("button", { name: `关注 ${longCompanyName}` }));
     expect(onSelect).not.toHaveBeenCalled();
@@ -151,21 +160,33 @@ describe("MobileRankingList", () => {
     expect(screen.queryByRole("button", { name: "打开排序" })).not.toBeInTheDocument();
   });
 
-  it("uses the configured mobile metric order without appending other columns", () => {
+  it("renders three primary metrics, one secondary field, and only visible alerts", () => {
+    const mobileLayout: MobileRankingLayout<Row> = {
+      primaryColumnIds: ["price", "score", "confidence"],
+      secondaryColumnId: "sector",
+      alert: {
+        columnId: "risk",
+        isVisible: (row) => row.risk === "已阻断",
+      },
+    };
     render(
       <Harness
         onVisibleCodes={() => undefined}
         onSelect={() => undefined}
-        mobileColumnIds={["price", "score", "confidence"]}
+        mobileLayout={mobileLayout}
       />,
     );
 
-    const firstCard = screen.getAllByTestId("mobile-ranking-row")[0];
-    expect(Array.from(firstCard.querySelectorAll("dt"), (term) => term.textContent)).toEqual([
+    const [firstCard, secondCard] = screen.getAllByTestId("mobile-ranking-row");
+    expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
       "价格",
       "评分",
       "确信度",
     ]);
-    expect(firstCard).not.toHaveTextContent("风险需谨慎");
+    expect(within(firstCard).getByText("板块")).toBeInTheDocument();
+    expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
+    expect(firstCard.querySelector(".mobile-ranking-alert")).not.toBeInTheDocument();
+    expect(within(firstCard).queryByText("需谨慎")).not.toBeInTheDocument();
+    expect(secondCard.querySelector(".mobile-ranking-alert")).toHaveTextContent("已阻断");
   });
 });

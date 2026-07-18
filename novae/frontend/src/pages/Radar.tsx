@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Cat, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { FilterBar } from "../components/ranking/FilterBar";
+import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
@@ -30,7 +31,10 @@ import {
 } from "../lib/ranking";
 import type { RadarBoardFilter } from "./MarketOverview";
 
-const radarMobileColumnIds = ["price", "score", "timing", "risk", "entry", "sector"];
+const radarMobileLayout: MobileRankingLayout<RadarRow> = {
+  primaryColumnIds: ["price", "score", "entry"],
+  secondaryColumnId: "sector",
+};
 
 interface RadarPageProps {
   boardFilter?: RadarBoardFilter | null;
@@ -197,7 +201,7 @@ export function RadarPage({
       },
       {
         id: "entry",
-        label: "入场状态",
+        label: "操作建议",
         width: 126,
         className: "column-secondary",
         render: (row) => <span className="entry-state">{entryStateLabels[row.entry_plan.state]}</span>,
@@ -276,7 +280,7 @@ export function RadarPage({
               initialScrollOffset={preferences.scrollOffset}
               onScrollOffsetChange={preferences.setScrollOffset}
               hideMobileSortControls
-              mobileColumnIds={radarMobileColumnIds}
+              mobileLayout={radarMobileLayout}
             />
           </>
         ) : null}

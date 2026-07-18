@@ -4,6 +4,15 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import type { RankingColumn, RankingSort } from "./RankingTable";
 
+export interface MobileRankingLayout<Row> {
+  primaryColumnIds: readonly [string, string, string];
+  secondaryColumnId?: string;
+  alert?: {
+    columnId: string;
+    isVisible: (row: Row) => boolean;
+  };
+}
+
 interface MobileRankingListProps<Row extends { code: string }> {
   rows: Row[];
   columns: RankingColumn<Row>[];
@@ -15,7 +24,7 @@ interface MobileRankingListProps<Row extends { code: string }> {
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
   hideSortControls?: boolean;
-  mobileColumnIds?: string[];
+  mobileLayout?: MobileRankingLayout<Row>;
 }
 
 function compareValues(
@@ -60,8 +69,8 @@ const preferredMobileColumns = [
   "history",
 ];
 
-const MOBILE_RANKING_ROW_HEIGHT = 140;
-const MOBILE_RANKING_CARD_HEIGHT = 132;
+const MOBILE_RANKING_ROW_HEIGHT = 148;
+const MOBILE_RANKING_CARD_HEIGHT = 140;
 const mobileRankingGeometry = {
   "--mobile-ranking-row-height": `${MOBILE_RANKING_ROW_HEIGHT}px`,
   "--mobile-ranking-card-height": `${MOBILE_RANKING_CARD_HEIGHT}px`,
@@ -78,7 +87,7 @@ export function MobileRankingList<Row extends { code: string }>({
   initialScrollOffset = 0,
   onScrollOffsetChange,
   hideSortControls = false,
-  mobileColumnIds,
+  mobileLayout,
 }: MobileRankingListProps<Row>) {
   const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -86,16 +95,26 @@ export function MobileRankingList<Row extends { code: string }>({
   const sortableColumns = columns.filter((column) => column.sortValue);
   const rankColumn = columns.find((column) => column.id === "rank");
   const stockColumn = columns.find((column) => column.id === "stock");
-  const metricColumns = useMemo(() => {
-    const preferred = (mobileColumnIds ?? preferredMobileColumns)
-      .map((id) => columns.find((column) => column.id === id))
+  const resolvedLayout = useMemo(() => {
+    const columnById = new Map(columns.map((column) => [column.id, column]));
+    const fallback = preferredMobileColumns
+      .map((id) => columnById.get(id))
       .filter((column): column is RankingColumn<Row> => Boolean(column));
-    if (mobileColumnIds) return preferred.slice(0, 6);
-    const remaining = columns.filter(
-      (column) => !["rank", "stock"].includes(column.id) && !preferred.includes(column),
-    );
-    return [...preferred, ...remaining].slice(0, 6);
-  }, [columns, mobileColumnIds]);
+    const primary = mobileLayout
+      ? mobileLayout.primaryColumnIds
+          .map((id) => columnById.get(id))
+          .filter((column): column is RankingColumn<Row> => Boolean(column))
+      : fallback.slice(0, 3);
+    return {
+      primary,
+      secondary: mobileLayout?.secondaryColumnId
+        ? columnById.get(mobileLayout.secondaryColumnId)
+        : fallback[3],
+      alert: mobileLayout?.alert
+        ? columnById.get(mobileLayout.alert.columnId)
+        : undefined,
+    };
+  }, [columns, mobileLayout]);
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
@@ -153,6 +172,9 @@ export function MobileRankingList<Row extends { code: string }>({
           <div className="mobile-ranking-virtual-body" style={{ height: virtualizer.getTotalSize() }}>
             {renderedRows.map((virtualRow) => {
               const row = sortedRows[virtualRow.index];
+              const showAlert = Boolean(
+                resolvedLayout.alert && mobileLayout?.alert?.isVisible(row),
+              );
               return (
                 <div
                   className="mobile-ranking-card"
@@ -172,14 +194,34 @@ export function MobileRankingList<Row extends { code: string }>({
                       {rankColumn ? <div className="mobile-rank">{rankColumn.render(row)}</div> : null}
                       <div className="mobile-stock">{stockColumn?.render(row) ?? row.code}</div>
                     </div>
-                    <dl className="mobile-ranking-metrics">
-                      {metricColumns.map((column) => (
-                        <div key={column.id}>
+                    <dl className="mobile-ranking-primary">
+                      {resolvedLayout.primary.map((column) => (
+                        <div data-mobile-field={column.id} key={column.id}>
                           <dt>{column.label}</dt>
                           <dd>{column.render(row)}</dd>
                         </div>
                       ))}
                     </dl>
+                    {resolvedLayout.secondary || showAlert ? (
+                      <div className="mobile-ranking-meta">
+                        {resolvedLayout.secondary ? (
+                          <span data-mobile-field={resolvedLayout.secondary.id}>
+                            <small>{resolvedLayout.secondary.label}</small>
+                            <span className="mobile-ranking-meta-value">
+                              {resolvedLayout.secondary.render(row)}
+                            </span>
+                          </span>
+                        ) : null}
+                        {showAlert && resolvedLayout.alert ? (
+                          <span
+                            className="mobile-ranking-alert"
+                            data-mobile-field={resolvedLayout.alert.id}
+                          >
+                            {resolvedLayout.alert.render(row)}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               );

@@ -3615,7 +3615,7 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
-.mobile-ranking-metrics dt {
+.mobile-ranking-primary dt {
   color: var(--subtle);
   font-size: 12px;
   line-height: 1.2;
@@ -3672,17 +3672,17 @@ button {
   top: 0;
   width: 100%;
   height: var(--mobile-ranking-row-height);
-  padding: 4px 5px;
+  padding: 4px;
   outline: none;
 }
 
 .mobile-ranking-card-inner {
   display: grid;
-  grid-template-rows: 40px 74px;
+  grid-template-rows: 44px minmax(42px, auto) minmax(20px, auto);
   height: var(--mobile-ranking-card-height);
   min-height: 0;
-  gap: 2px;
-  padding: 7px 9px;
+  gap: 6px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-raised);
@@ -3707,15 +3707,15 @@ button {
 
 .mobile-ranking-card-heading {
   display: grid;
-  height: 40px;
-  grid-template-columns: 24px minmax(0, 1fr);
+  height: 44px;
+  grid-template-columns: 26px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
 
 .mobile-rank {
   display: grid;
-  width: 24px;
+  width: 26px;
   place-items: center;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
@@ -3734,35 +3734,90 @@ button {
 }
 
 .mobile-stock .stock-name-line {
-  grid-template-columns: minmax(0, 1fr) 40px;
+  grid-template-columns: minmax(0, 1fr) 44px;
   justify-content: flex-start;
 }
 
 .mobile-stock .stock-name-line.has-inline-code {
-  grid-template-columns: minmax(0, 1fr) auto 40px;
+  display: flex;
+  min-width: 0;
+  align-items: center;
   gap: 6px;
 }
 
-.mobile-ranking-metrics {
+.mobile-ranking-primary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px 8px;
-  margin: 7px 0 0 32px;
+  gap: 12px;
+  margin: 0 0 0 34px;
 }
 
-.mobile-ranking-metrics div {
+.mobile-ranking-primary > div {
+  display: grid;
   min-width: 0;
+  align-content: start;
+  gap: 4px;
 }
 
-.mobile-ranking-metrics dd {
+.mobile-ranking-primary dd {
   min-width: 0;
-  margin: 3px 0 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-ranking-primary .price-cell {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.mobile-ranking-primary .price-cell strong,
+.mobile-ranking-primary .price-cell span {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.mobile-ranking-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-left: 34px;
+  overflow: hidden;
+}
+
+.mobile-ranking-meta > span:not(.mobile-ranking-alert) {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-ranking-meta small {
+  flex: 0 0 auto;
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.mobile-ranking-meta-value {
+  min-width: 0;
   overflow: hidden;
   color: var(--ink);
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mobile-ranking-alert {
+  margin-left: auto;
+  flex: 0 0 auto;
 }
 
 @media (min-width: 768px) and (max-width: 1279px) {
@@ -4052,13 +4107,13 @@ button {
   }
 
   .mobile-ranking-card-heading {
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 7px;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 8px;
   }
 
   .mobile-rank {
-    width: 28px;
-    height: 40px;
+    width: 26px;
+    height: 44px;
   }
 
   .mobile-rank .rank-cell {
@@ -4069,59 +4124,31 @@ button {
   }
 
   .mobile-stock .stock-name-line {
-    grid-template-columns: minmax(0, 1fr) 40px;
+    grid-template-columns: minmax(0, 1fr) 44px;
   }
 
   .mobile-stock .stock-name-line.has-inline-code {
-    grid-template-columns: minmax(0, 1fr) auto 40px;
+    display: flex;
+    min-width: 0;
+    align-items: center;
     gap: 6px;
   }
 
   .mobile-stock .stock-name-line > strong {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .mobile-ranking-metrics {
-    grid-template-rows: repeat(2, 36px);
-    gap: 2px 8px;
-    height: 74px;
-    margin: 0 0 0 35px;
-  }
-
-  .mobile-ranking-metrics > div {
-    display: grid;
-    grid-template-rows: 12px 23px;
-    gap: 1px;
-  }
-
-  .mobile-ranking-metrics dt {
+  .mobile-ranking-primary dt {
     font-size: 12px;
-    line-height: 12px;
+    line-height: 1.2;
   }
 
-  .mobile-ranking-metrics dd {
-    height: 23px;
-    margin-top: 0;
-    font-size: 13px;
-    line-height: 23px;
-  }
-
-  .mobile-ranking-metrics .price-cell {
-    grid-template-rows: 12px 10px;
-    height: 23px;
-    gap: 1px;
-  }
-
-  .mobile-ranking-metrics .price-cell strong {
-    font-size: 12px;
-    line-height: 12px;
-  }
-
-  .mobile-ranking-metrics .price-cell span {
-    font-size: 10px;
-    line-height: 10px;
+  .mobile-ranking-primary dd {
+    font-size: 14px;
+    line-height: 1.35;
   }
 
   .mobile-stock .stock-cell strong {
@@ -4129,11 +4156,11 @@ button {
   }
 
   .mobile-ranking-card .watch-button {
-    width: 40px;
-    min-width: 40px;
-    height: 40px;
-    max-width: 40px;
-    flex: 0 0 40px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    max-width: 44px;
+    flex: 0 0 44px;
   }
 
   .mobile-ranking-card .stock-cell > span {
@@ -4141,6 +4168,7 @@ button {
   }
 
   .mobile-ranking-card .stock-code-inline {
+    flex: 0 0 auto;
     font-size: 12px;
   }
 }
