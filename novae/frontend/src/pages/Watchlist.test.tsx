@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WatchlistProvider, type WatchlistSyncApi } from "../components/watchlist/WatchlistContext";
-import type { LiveQuoteBatch, SparklineBatch } from "../lib/api";
+import type { LiveQuoteBatch, PortfolioPositionsResponse, SparklineBatch } from "../lib/api";
 import { WatchlistPage } from "./Watchlist";
 
 const meta = {
@@ -138,6 +138,62 @@ describe("WatchlistPage", () => {
     expect(within(firstCard).getByText("实时雷达")).toBeInTheDocument();
     expect(within(firstCard).getByText("板块")).toBeInTheDocument();
     expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
+  });
+
+  it("separates holdings from watched stocks and supports manual position entry", async () => {
+    const user = userEvent.setup();
+    const portfolio: PortfolioPositionsResponse = {
+      items: [{
+        id: "position-1",
+        market: "A",
+        symbol: "000001",
+        code: "000001",
+        name: "平安银行",
+        quantity: 1000,
+        average_cost: 10,
+        latest_price: 11,
+        market_value: 11000,
+        unrealized_pnl: 1000,
+        return_percent: 10,
+        quote_available: true,
+        quote_as_of: "2026-07-10T15:00:00+08:00",
+        created_at: "2026-07-10T15:00:00+08:00",
+        updated_at: "2026-07-10T15:00:00+08:00",
+      }],
+      quote_warning: null,
+    };
+    const addPosition = vi.fn().mockResolvedValue(portfolio.items[0]);
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadPositions={vi.fn().mockResolvedValue(portfolio)}
+          addPosition={addPosition}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    expect(await screen.findByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("平安银行")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "持仓" }));
+    expect(screen.getByText("持有市值")).toBeInTheDocument();
+    expect(screen.getByText("11,000.00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "添加持仓" }));
+    await user.type(screen.getByLabelText("股票代码"), "600000");
+    await user.type(screen.getByLabelText("持仓数量"), "100");
+    await user.type(screen.getByLabelText("平均成本"), "12.5");
+    await user.click(within(screen.getByRole("dialog", { name: "手动添加持仓" })).getByRole("button", { name: "添加持仓" }));
+
+    await waitFor(() => expect(addPosition).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: "600000",
+      quantity: 100,
+      average_cost: 12.5,
+    })));
   });
 
   it("shows same-symbol US and JP entries with their real markets and removes only the selected one", async () => {

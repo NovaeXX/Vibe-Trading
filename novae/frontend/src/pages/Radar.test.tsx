@@ -45,6 +45,13 @@ const response: RadarReadResponse = {
         exchange: "SH",
         name: "甲公司",
         score: 58,
+        opportunity: {
+          base_value_score: 58,
+          intraday_opportunity_score: 63,
+          intraday_adjustment: 5,
+          current_opportunity_score: 63,
+          intraday_coverage_pct: 100,
+        },
         confidence: 72,
         timing_score: null,
         risk_gate: "caution",
@@ -100,6 +107,13 @@ const response: RadarReadResponse = {
         exchange: "SZ",
         name: "乙公司",
         score: 48,
+        opportunity: {
+          base_value_score: 48,
+          intraday_opportunity_score: 56,
+          intraday_adjustment: 8,
+          current_opportunity_score: 56,
+          intraday_coverage_pct: 100,
+        },
         confidence: 80,
         timing_score: 78.4,
         risk_gate: "passed",
@@ -190,7 +204,7 @@ afterEach(() => {
 });
 
 describe("RadarPage", () => {
-  it("renders a sortable intraday timing column with unavailable values clearly labeled", async () => {
+  it("separates the stable base value from the realtime opportunity score", async () => {
     render(
       <RadarPage
         loadRanking={vi.fn().mockResolvedValue(response)}
@@ -201,12 +215,13 @@ describe("RadarPage", () => {
     );
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /盘中时机/ })).toBeInTheDocument();
-    expect(screen.getByText("78.4")).toBeInTheDocument();
-    expect(screen.getByText("待更新")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /当前机会分/ })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /基础价值分/ })).toBeInTheDocument();
+    expect(screen.getByText("63.00")).toBeInTheDocument();
+    expect(screen.getByText("58.00")).toBeInTheDocument();
   });
 
-  it("keeps unavailable timing scores at the end in both sort directions", async () => {
+  it("sorts by the current opportunity score in both directions", async () => {
     const user = userEvent.setup();
     render(
       <RadarPage
@@ -218,14 +233,14 @@ describe("RadarPage", () => {
     );
 
     await screen.findByText("甲公司");
-    const timingSort = screen.getByRole("button", { name: /盘中时机/ });
+    const opportunitySort = screen.getByRole("button", { name: /当前机会分/ });
     const rowIndex = (name: string) => screen.getAllByRole("row")
       .findIndex((row) => row.textContent?.includes(name));
 
-    await user.click(timingSort);
-    await waitFor(() => expect(rowIndex("乙公司")).toBeLessThan(rowIndex("甲公司")));
+    await user.click(opportunitySort);
+    await waitFor(() => expect(rowIndex("甲公司")).toBeLessThan(rowIndex("乙公司")));
 
-    await user.click(timingSort);
+    await user.click(opportunitySort);
     await waitFor(() => expect(rowIndex("乙公司")).toBeLessThan(rowIndex("甲公司")));
   });
 
@@ -295,7 +310,7 @@ describe("RadarPage", () => {
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
       "价格 / 涨跌",
-      "综合评分",
+      "当前机会分",
       "操作建议",
     ]);
     expect(within(firstCard).getByText("板块")).toBeInTheDocument();
@@ -307,6 +322,7 @@ describe("RadarPage", () => {
     expect(firstIdentity).toHaveTextContent("甲公司SH · 600001");
     expect(within(firstCard).getByText("12.00").closest(".price-cell"))
       .toHaveTextContent("12.00+2.00%");
+    expect(within(firstCard).getByText("63.00")).toBeInTheDocument();
     const watchButton = within(firstCard).getByRole("button", { name: "关注 甲公司" });
     await user.click(watchButton);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

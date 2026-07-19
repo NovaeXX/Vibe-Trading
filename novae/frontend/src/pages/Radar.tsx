@@ -25,6 +25,7 @@ import {
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/format";
 import {
   entryStateLabels,
+  currentRankingScore,
   matchesRankingFilters,
   modeForPhase,
   riskLabels,
@@ -133,23 +134,20 @@ export function RadarPage({
       },
       {
         id: "score",
-        label: "综合评分",
+        label: "当前机会分",
         width: 102,
         align: "right",
-        sortValue: (row) => row.score,
-        render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong>,
+        sortValue: currentRankingScore,
+        render: (row) => <strong className="score-value">{currentRankingScore(row).toFixed(2)}</strong>,
       },
       {
-        id: "timing",
-        label: "盘中时机",
+        id: "base_score",
+        label: "基础价值分",
         width: 96,
         align: "right",
-        sortValue: (row) => row.timing_score ?? (
-          preferences.sort?.direction === "asc"
-            ? Number.POSITIVE_INFINITY
-            : Number.NEGATIVE_INFINITY
-        ),
-        render: (row) => row.timing_score?.toFixed(1) ?? "待更新",
+        sortValue: (row) => row.opportunity?.base_value_score ?? row.score,
+        className: "column-secondary",
+        render: (row) => (row.opportunity?.base_value_score ?? row.score).toFixed(2),
       },
       {
         id: "confidence",
@@ -213,7 +211,7 @@ export function RadarPage({
         render: (row) => <Sparkline points={live.sparklines[row.code]} label={row.name} />,
       },
     ],
-    [live.quotes, live.sparklines, preferences.sort?.direction],
+    [live.quotes, live.sparklines],
   );
   const changeFilters = (next: typeof preferences.filters) => {
     if (boardFilter && next.sector !== boardFilter.name) onClearBoardFilter?.();

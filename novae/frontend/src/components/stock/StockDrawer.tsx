@@ -9,6 +9,7 @@ import {
   type AnnouncementContent,
   type AnnouncementLoader,
   type AnnouncementRiskSummary,
+  type DiagnosisLoader,
   type EntryPlan,
   type KlineLoader,
   type KlineSeries,
@@ -20,6 +21,8 @@ import {
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
 import { entryStateLabels } from "../../lib/ranking";
 import { WatchButton } from "../watchlist/WatchButton";
+import { InfoPopover } from "../observation/InfoPopover";
+import { DiagnosisPanel } from "./DiagnosisPanel";
 import { KlineChartBoundary } from "./KlineChartBoundary";
 import { sanitizeKlineBars } from "./klineValidation";
 
@@ -58,6 +61,7 @@ interface StockDrawerProps {
   loadKline?: KlineLoader;
   loadAnnouncement?: AnnouncementLoader;
   loadStockAnnouncements?: StockAnnouncementsLoader;
+  diagnose?: DiagnosisLoader;
 }
 
 interface AnnouncementReadState {
@@ -106,6 +110,44 @@ function TradePlan({ plan }: { plan: EntryPlan }) {
       <div><span>风险线 </span><strong>{plan.stop_loss.toFixed(2)}</strong></div>
       <div><span>收益风险比 </span><strong>{plan.risk_reward_ratio.toFixed(2)}</strong></div>
     </div>
+  );
+}
+
+const trendStateLabels = {
+  bull: "多头",
+  bear: "空头",
+  range: "震荡",
+} as const;
+
+const rsiStateLabels = {
+  extreme_oversold: "极度超卖",
+  recovering: "超卖修复",
+  pullback: "健康回踩",
+  strong: "强势",
+  overheated: "过热",
+} as const;
+
+function TechnicalStrategy({ row }: { row: RadarRow }) {
+  const technical = row.technical;
+  if (!technical) return null;
+  return (
+    <section className="technical-strategy" aria-label="ATR RSI 策略状态">
+      <header>
+        <h3>技术策略</h3>
+        <InfoPopover label="查看技术策略计算方法">
+          <strong>ATR + RSI 日线策略</strong>
+          <span>趋势由均线结构判断；ATR(14)确定风险线和交易区间；RSI(14)判断过热、回踩或修复。盘中价格只调整当前机会分，基础价值分保持稳定。</span>
+        </InfoPopover>
+      </header>
+      <dl>
+        <div><dt>趋势状态</dt><dd>{technical.trend_state ? trendStateLabels[technical.trend_state] : "待确认"}</dd></div>
+        <div><dt>RSI(14)</dt><dd>{technical.rsi14?.toFixed(2) ?? "--"}</dd></div>
+        <div><dt>RSI 状态</dt><dd>{technical.rsi_state ? rsiStateLabels[technical.rsi_state] : "待确认"}</dd></div>
+        <div><dt>ATR(14)</dt><dd>{technical.atr14.toFixed(2)}</dd></div>
+        <div><dt>ATR 下轨</dt><dd>{formatNumber(technical.atr_lower)}</dd></div>
+        <div><dt>ATR 上轨</dt><dd>{formatNumber(technical.atr_upper)}</dd></div>
+      </dl>
+    </section>
   );
 }
 
@@ -170,8 +212,9 @@ export function StockDrawer({
   loadKline = getStockKline,
   loadAnnouncement = getAnnouncementContent,
   loadStockAnnouncements = getStockAnnouncements,
+  diagnose,
 }: StockDrawerProps) {
-  const [activeTab, setActiveTab] = useState<"chart" | "score" | "risk" | "announcements">("chart");
+  const [activeTab, setActiveTab] = useState<"chart" | "score" | "diagnosis" | "risk" | "announcements">("chart");
   const [kline, setKline] = useState<KlineSeries | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -304,15 +347,17 @@ export function StockDrawer({
         </header>
 
         <div className="drawer-summary-strip">
-          <div><span>综合分</span><strong>{row.score.toFixed(2)}</strong></div>
+          <div><span>{isPotential ? "潜力评分" : "当前机会分"}</span><strong>{(!isPotential && row.opportunity ? row.opportunity.current_opportunity_score : row.score).toFixed(2)}</strong></div>
+          {!isPotential ? <div><span>基础价值分</span><strong>{row.opportunity?.base_value_score.toFixed(2) ?? row.score.toFixed(2)}</strong></div> : null}
           <div><span>确信度</span><strong>{row.confidence.toFixed(1)}</strong></div>
-          <div><span>总市值</span><strong>{formatMarketCap(quote.market_cap)}</strong></div>
+          {isPotential ? <div><span>总市值</span><strong>{formatMarketCap(quote.market_cap)}</strong></div> : null}
           <div><span>风险</span><strong data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</strong></div>
         </div>
 
         <div className="drawer-tabs" role="tablist" aria-label="股票详情视图">
           <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>日K线</button>
           <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button>
+          <button type="button" role="tab" aria-selected={activeTab === "diagnosis"} onClick={() => setActiveTab("diagnosis")}>五维诊股</button>
           <button type="button" role="tab" aria-selected={activeTab === "risk"} onClick={() => setActiveTab("risk")}>风险与缺失</button>
           <button type="button" role="tab" aria-selected={activeTab === "announcements"} onClick={() => setActiveTab("announcements")}>公司公告</button>
         </div>
@@ -338,6 +383,7 @@ export function StockDrawer({
                 <p className="drawer-research-summary">{row.research_summary}</p>
               ) : (
                 <>
+                  <TechnicalStrategy row={row} />
                   <TradePlan plan={row.entry_plan} />
                   <div className="entry-plan-summary">
                     <div>
@@ -368,6 +414,10 @@ export function StockDrawer({
                 </div>
               ))}
             </section>
+          ) : null}
+
+          {activeTab === "diagnosis" ? (
+            <DiagnosisPanel code={row.code} diagnose={diagnose} />
           ) : null}
 
           {activeTab === "risk" ? (

@@ -16,7 +16,9 @@ export type RiskGate = "passed" | "caution" | "blocked";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 export type EntryState =
   | "ready"
+  | "near_entry"
   | "wait_pullback"
+  | "not_participating"
   | "wait_confirmation"
   | "do_not_chase"
   | "blocked"
@@ -186,10 +188,36 @@ export interface TechnicalSnapshot {
   ma5: number;
   ma10: number;
   ma20: number;
+  ma60?: number | null;
+  ma200?: number | null;
   atr14: number;
+  atr_percent?: number | null;
+  atr_lower?: number | null;
+  atr_upper?: number | null;
+  rsi14?: number | null;
+  rsi_state?: "extreme_oversold" | "recovering" | "pullback" | "strong" | "overheated" | null;
+  trend_state?: "bull" | "bear" | "range" | null;
   support: number;
   resistance: number;
   trend_score: number;
+  as_of?: string | null;
+}
+
+export interface OpportunityScoreSnapshot {
+  base_value_score: number;
+  intraday_opportunity_score: number | null;
+  intraday_adjustment: number;
+  current_opportunity_score: number;
+  intraday_coverage_pct: number;
+}
+
+export interface MarketHeatSnapshot {
+  score: number | null;
+  state: "panic" | "weak" | "neutral" | "active" | "hot" | "unavailable";
+  components: Record<string, number | null>;
+  coverage_pct: number;
+  degraded: boolean;
+  reason: string | null;
 }
 
 export interface HistoricalPerformance {
@@ -205,12 +233,16 @@ export interface HistoricalPerformance {
 
 export interface EntryPlan {
   state: EntryState;
+  setup?: "trend_pullback" | "volume_breakout" | null;
   entry_low: number | null;
   entry_high: number | null;
   target_low: number | null;
   target_high: number | null;
   stop_loss: number | null;
+  trailing_stop?: number | null;
   risk_reward_ratio: number | null;
+  break_even_win_rate?: number | null;
+  missing_conditions?: string[];
   trigger: string;
   rationale: string;
 }
@@ -221,6 +253,7 @@ export interface RadarRow {
   exchange: "SH" | "SZ";
   name: string;
   score: number;
+  opportunity?: OpportunityScoreSnapshot | null;
   confidence: number;
   timing_score: number | null;
   risk_gate: RiskGate;
@@ -290,10 +323,12 @@ export interface RadarDataQuality {
 export interface RadarRankingPayload {
   meta: DataMeta;
   score_version: string;
+  shadow_strategy_version?: string | null;
   universe_count: number;
   eligible_count: number;
   candidate_count: number;
   blocked_count: number;
+  market_heat?: MarketHeatSnapshot | null;
   data_quality: RadarDataQuality;
   rows: RadarRow[];
 }
@@ -348,6 +383,79 @@ export interface ConnectRequest {
   provider?: string;
   model?: string;
   base_url?: string;
+}
+
+export interface PortfolioPositionInput {
+  market: MarketCode;
+  symbol: string;
+  name?: string | null;
+  quantity: number;
+  average_cost: number;
+}
+
+export interface PortfolioPositionUpdate {
+  name?: string | null;
+  quantity?: number;
+  average_cost?: number;
+}
+
+export interface PortfolioPosition {
+  id: string;
+  market: MarketCode;
+  symbol: string;
+  code?: string | null;
+  name: string;
+  quantity: number;
+  average_cost: number;
+  latest_price?: number | null;
+  market_value?: number | null;
+  unrealized_pnl?: number | null;
+  return_percent?: number | null;
+  quote_available: boolean;
+  quote_as_of?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortfolioPositionsResponse {
+  items: PortfolioPosition[];
+  quote_warning?: string | null;
+}
+
+export type DiagnosisDimensionCode =
+  | "technical"
+  | "news"
+  | "fund_flow"
+  | "financial"
+  | "valuation";
+
+export interface DiagnosisDimension {
+  code: DiagnosisDimensionCode;
+  name: string;
+  score: number | null;
+  conclusion: string;
+  evidence: string[];
+  as_of?: string | null;
+  completeness_pct: number;
+  sources: string[];
+  unavailable_reason?: string | null;
+}
+
+export interface StockDiagnosis {
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  current_price?: number | null;
+  generated_at: string;
+  data_as_of: string;
+  overall_score?: number | null;
+  conclusion: string;
+  dimensions: DiagnosisDimension[];
+  technical?: TechnicalSnapshot | null;
+  entry_plan: EntryPlan;
+  warnings: string[];
+  cached: boolean;
+  ai_summary?: string | null;
 }
 
 export type NewsCategory =
@@ -574,6 +682,10 @@ export type StockAnnouncementsLoader = (
   limit?: number,
   request?: ApiRequest,
 ) => Promise<AnnouncementListResponse>;
+export type DiagnosisLoader = (
+  code: string,
+  options?: { forceRefresh?: boolean },
+) => Promise<StockDiagnosis>;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -594,6 +706,7 @@ async function readJson<Response>(
     headers: { Accept: "application/json" },
     cache: "no-store",
     signal: request.signal,
+    credentials: "same-origin",
   });
   if (!response.ok) {
     throw new ApiError(`${failureLabel}（${response.status}）`, response.status);
@@ -603,7 +716,7 @@ async function readJson<Response>(
 
 async function writeJson<Response>(
   url: string,
-  method: "POST" | "DELETE",
+  method: "POST" | "PATCH" | "DELETE",
   failureLabel: string,
   body?: unknown,
 ): Promise<Response> {
@@ -765,6 +878,59 @@ export function removeServerWatchlistItem({ market, symbol }: InstrumentId): Pro
 
 export function getLatestDailyReport(request: ApiRequest = {}): Promise<DailyReportReadResponse> {
   return readJson("/api/novae/v1/reports/daily/latest", "每日日报读取失败", request);
+}
+
+export function getPortfolioPositions(
+  request: ApiRequest = {},
+): Promise<PortfolioPositionsResponse> {
+  return readJson("/api/novae/v1/portfolios/positions", "持仓读取失败", request);
+}
+
+export function createPortfolioPosition(
+  position: PortfolioPositionInput,
+): Promise<PortfolioPosition> {
+  return writeJson(
+    "/api/novae/v1/portfolios/positions",
+    "POST",
+    "持仓添加失败",
+    position,
+  );
+}
+
+export function updatePortfolioPosition(
+  market: MarketCode,
+  symbol: string,
+  update: PortfolioPositionUpdate,
+): Promise<PortfolioPosition> {
+  return writeJson(
+    `/api/novae/v1/portfolios/positions/${encodeURIComponent(market)}/${encodeURIComponent(symbol)}`,
+    "PATCH",
+    "持仓更新失败",
+    update,
+  );
+}
+
+export function deletePortfolioPosition(
+  market: MarketCode,
+  symbol: string,
+): Promise<void> {
+  return writeJson(
+    `/api/novae/v1/portfolios/positions/${encodeURIComponent(market)}/${encodeURIComponent(symbol)}`,
+    "DELETE",
+    "持仓删除失败",
+  );
+}
+
+export function diagnoseStock(
+  code: string,
+  options: { forceRefresh?: boolean } = {},
+): Promise<StockDiagnosis> {
+  const query = options.forceRefresh ? "?force_refresh=true" : "";
+  return writeJson(
+    `/api/novae/v1/stocks/${encodeURIComponent(code)}/diagnosis${query}`,
+    "POST",
+    "诊股失败",
+  );
 }
 
 function dailyReportRequestBody() {

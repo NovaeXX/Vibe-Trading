@@ -117,8 +117,10 @@ export function FilterBar({
           <span>入场状态</span>
           <select aria-label="入场状态" value={filters.entryState} onChange={(event) => update("entryState", event.target.value as EntryStateFilter)}>
             <option value="all">全部状态</option>
-            <option value="ready">条件就绪</option>
+            <option value="ready">入场信号已确认</option>
+            <option value="near_entry">接近买入区</option>
             <option value="wait_pullback">等待回踩</option>
+            <option value="not_participating">暂不参与</option>
             <option value="wait_confirmation">等待确认</option>
             <option value="do_not_chase">不可追价</option>
             <option value="blocked">风险阻断</option>

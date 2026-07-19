@@ -16,8 +16,10 @@ export const growthStageLabels: Record<GrowthStage, string> = {
 };
 
 export const entryStateLabels = {
-  ready: "条件就绪",
+  ready: "入场信号已确认",
+  near_entry: "接近买入区",
   wait_pullback: "等待回踩",
+  not_participating: "暂不参与",
   wait_confirmation: "等待确认",
   do_not_chase: "不可追价",
   blocked: "风险阻断",
@@ -36,6 +38,12 @@ export function scoreBand(score: number): "focus" | "track" | "observe" {
   return "observe";
 }
 
+export function currentRankingScore(row: RadarRow | PotentialRow): number {
+  return "opportunity" in row && row.opportunity
+    ? row.opportunity.current_opportunity_score
+    : row.score;
+}
+
 function marketCapBand(
   marketCap: number | null | undefined,
 ): "small" | "mid" | "large" | null {
@@ -52,7 +60,7 @@ export function matchesRankingFilters(
   const query = filters.query.trim().toLowerCase();
   if (query && !`${row.code}${row.name}`.toLowerCase().includes(query)) return false;
   if (filters.sector !== "all" && row.sector !== filters.sector) return false;
-  if (filters.rating !== "all" && scoreBand(row.score) !== filters.rating) return false;
+  if (filters.rating !== "all" && scoreBand(currentRankingScore(row)) !== filters.rating) return false;
   if (filters.risk !== "all" && row.risk_gate !== filters.risk) return false;
   if (
     filters.entryState !== "all" &&
