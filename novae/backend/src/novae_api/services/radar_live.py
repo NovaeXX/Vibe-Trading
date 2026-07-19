@@ -1,6 +1,6 @@
 import logging
 
-from novae_api.models.common import CacheState
+from novae_api.models.common import CacheState, MarketPhase
 from novae_api.models.market import LiveQuoteBatch
 from novae_api.models.radar import (
     DimensionQuality,
@@ -26,6 +26,7 @@ _IMMEDIATE_STATES = {
     EntryState.DO_NOT_CHASE,
     EntryState.INSUFFICIENT_DATA,
 }
+_LIVE_TIMING_PHASES = {MarketPhase.INTRADAY, MarketPhase.LUNCH_BREAK}
 
 
 def _plan_fingerprint(
@@ -89,6 +90,71 @@ def apply_live_quotes(
         if quote.exchange is not None
     }
     stale_symbols = set(batch.stale_symbols)
+    if batch.meta.market_phase not in _LIVE_TIMING_PHASES:
+        confirmed_quotes = {
+            symbol: quote
+            for symbol, quote in live_quotes.items()
+            if symbol not in stale_symbols
+        }
+        rows = [
+            row.model_copy(
+                update={
+                    "quote": confirmed_quotes.get(
+                        f"{row.code}.{row.exchange}", row.quote
+                    ),
+                    "timing_score": None,
+                    "opportunity": (
+                        row.opportunity.model_copy(
+                            update={
+                                "intraday_opportunity_score": None,
+                                "intraday_adjustment": 0,
+                                "current_opportunity_score": (
+                                    row.opportunity.base_value_score
+                                ),
+                            }
+                        )
+                        if row.opportunity is not None
+                        else None
+                    ),
+                }
+            )
+            for row in ranking.rows
+        ]
+        confirmed_times = [
+            quote.timestamp
+            for quote in confirmed_quotes.values()
+            if quote.timestamp is not None
+        ]
+        return ranking.model_copy(
+            update={
+                "meta": ranking.meta.model_copy(
+                    update={
+                        "source": (
+                            "+".join(
+                                dict.fromkeys(
+                                    (ranking.meta.source, f"{batch.meta.source}-close")
+                                )
+                            )
+                            if confirmed_quotes
+                            else ranking.meta.source
+                        ),
+                        "as_of": (
+                            max([ranking.meta.as_of, *confirmed_times])
+                            if confirmed_times
+                            else ranking.meta.as_of
+                        ),
+                        "market_phase": batch.meta.market_phase,
+                        "warnings": list(
+                            dict.fromkeys(
+                                (*ranking.meta.warnings, *batch.meta.warnings)
+                            )
+                        ),
+                    }
+                ),
+                "rows": rows,
+            }
+        )
+
     rows: list[RadarRow] = []
     timing_count = 0
     warnings = list(dict.fromkeys((*ranking.meta.warnings, *batch.meta.warnings)))

@@ -328,6 +328,29 @@ def test_missing_live_quote_degrades_timing_without_changing_stable_fields() -> 
     assert result.data_quality.dimensions["intraday_timing"].available_count == 0
 
 
+def test_missing_live_quote_preserves_daily_plan_outside_intraday() -> None:
+    ranking = _ranking()
+    original = ranking.rows[0]
+    batch = LiveQuoteBatch(
+        meta=_meta(LIVE_TIME).model_copy(
+            update={"market_phase": MarketPhase.PRE_MARKET}
+        ),
+        requested_count=1,
+        quotes=[],
+        missing_symbols=["600001.SH"],
+    )
+
+    result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
+    row = result.rows[0]
+
+    assert row.quote == original.quote
+    assert row.timing_score is None
+    assert row.entry_plan == original.entry_plan
+    assert row.opportunity == original.opportunity
+    assert result.meta.market_phase is MarketPhase.PRE_MARKET
+    assert "intraday_timing" not in result.data_quality.dimensions
+
+
 def test_missing_live_quote_is_insufficient_even_for_a_blocked_base_row() -> None:
     ranking = _ranking()
     blocked = ranking.rows[0].model_copy(

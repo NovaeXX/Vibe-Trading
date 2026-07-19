@@ -308,7 +308,7 @@ def test_stale_cached_quote_immediately_clears_ready_state() -> None:
     assert row["entry_plan"]["state"] == "insufficient_data"
 
 
-def test_live_provider_failure_clears_old_timing_state_and_keeps_ranking() -> None:
+def test_off_market_live_failure_clears_timing_but_preserves_daily_plan() -> None:
     jobs = LiveJobs(live_ranking(entry_state=EntryState.READY, timing_score=88))
     app.state.ranking_job_service = jobs
     app.state.radar_service = object()
@@ -321,7 +321,9 @@ def test_live_provider_failure_clears_old_timing_state_and_keeps_ranking() -> No
     assert response.status_code == 200
     row = response.json()["data"]["rows"][0]
     assert row["timing_score"] is None
-    assert row["entry_plan"]["state"] == "insufficient_data"
+    assert row["entry_plan"]["state"] == "ready"
+    assert row["opportunity"]["intraday_opportunity_score"] is None
+    assert row["opportunity"]["current_opportunity_score"] == 70
     assert row["score"] == 66
     assert row["rank"] == 1
     assert any(
