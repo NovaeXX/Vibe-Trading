@@ -256,7 +256,7 @@ export function StockDrawer({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [loadKline, row]);
+  }, [loadKline, row?.code]);
 
   useEffect(() => {
     if (

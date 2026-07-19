@@ -146,6 +146,15 @@ def test_diagnosis_returns_five_explainable_dimensions() -> None:
     assert result.technical is not None
     assert result.entry_plan is not None
     assert result.cached is False
+    technical = next(
+        dimension for dimension in result.dimensions if dimension.code.value == "technical"
+    )
+    assert technical.evidence[0] in {
+        "趋势状态：多头",
+        "趋势状态：空头",
+        "趋势状态：震荡",
+        "趋势状态：未知",
+    }
 
 
 def test_diagnosis_caches_recent_success_and_supports_manual_refresh() -> None:

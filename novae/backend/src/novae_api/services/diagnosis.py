@@ -13,7 +13,7 @@ from novae_api.models.diagnosis import (
 )
 from novae_api.models.fundamentals import FundamentalProfile
 from novae_api.models.market import KlineBar, Quote
-from novae_api.models.radar import EntryPlan, EntryState, TechnicalSnapshot
+from novae_api.models.radar import EntryPlan, EntryState, TechnicalSnapshot, TrendState
 from novae_api.models.signals import DragonTigerSummary, SignalSnapshot, UnlockSummary
 from novae_api.providers.astock.cninfo import Announcement
 from novae_api.providers.astock.symbols import AStockSymbol
@@ -37,6 +37,11 @@ DIMENSION_WEIGHTS = {
 }
 POSITIVE_NEWS = ("预增", "中标", "回购", "增持", "增长", "突破", "获批", "签约")
 NEGATIVE_NEWS = ("预亏", "减持", "立案", "处罚", "诉讼", "下滑", "终止", "风险")
+TREND_LABELS = {
+    TrendState.BULL: "多头",
+    TrendState.BEAR: "空头",
+    TrendState.RANGE: "震荡",
+}
 
 
 @dataclass(slots=True)
@@ -288,7 +293,7 @@ class DiagnosisService:
                 else "技术形态仍有阻断条件。"
             ),
             evidence=[
-                f"趋势状态：{technical.trend_state.value if technical.trend_state else '未知'}",
+                f"趋势状态：{TREND_LABELS.get(technical.trend_state, '未知')}",
                 f"RSI(14)：{technical.rsi14:.2f}" if technical.rsi14 is not None else "RSI(14) 不可用",
                 f"ATR(14)：{technical.atr14:.2f}，波动率 {technical.atr_percent:.2f}%"
                 if technical.atr_percent is not None

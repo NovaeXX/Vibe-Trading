@@ -200,6 +200,42 @@ describe("StockDrawer", () => {
     );
   });
 
+  it("keeps the active detail tab when live data refreshes the same stock", async () => {
+    const user = userEvent.setup();
+    const loadKline = vi.fn(() => new Promise<never>(() => undefined));
+    const { rerender } = render(
+      <StockDrawer
+        row={row}
+        onClose={vi.fn()}
+        loadKline={loadKline}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "五维诊股" }));
+    expect(screen.getByRole("tab", { name: "五维诊股" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    rerender(
+      <StockDrawer
+        row={{
+          ...row,
+          quote: { ...row.quote, price: 12.1, pct: 2.5 },
+        }}
+        onClose={vi.fn()}
+        loadKline={loadKline}
+      />,
+    );
+
+    expect(screen.getByRole("tab", { name: "五维诊股" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("region", { name: "五维诊股" })).toBeInTheDocument();
+    expect(loadKline).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps other detail tabs usable when every returned K-line bar is invalid", async () => {
     const user = userEvent.setup();
     render(
