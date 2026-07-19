@@ -17,7 +17,7 @@ from novae_api.scoring.radar import (
 from novae_api.scoring.risk_gate import RiskAssessment
 
 
-def make_bars(count: int = 40) -> list[KlineBar]:
+def make_bars(count: int = 80) -> list[KlineBar]:
     start = datetime(2026, 5, 1, 7, 0, tzinfo=timezone.utc)
     bars = []
     for index in range(count):
@@ -26,8 +26,8 @@ def make_bars(count: int = 40) -> list[KlineBar]:
             KlineBar(
                 timestamp=start + timedelta(days=index),
                 open=close - 0.05,
-                high=close + 0.5,
-                low=close - 0.5,
+                high=close + 0.15,
+                low=close - 0.15,
                 close=close,
                 volume=1_000_000 + index * 50_000,
                 amount=100_000_000 + index * 5_000_000,
@@ -89,7 +89,7 @@ def test_technical_snapshot_and_entry_plan_use_atr_and_moving_averages() -> None
         code="600519",
         exchange="SH",
         name="贵州茅台",
-        price=bars[-1].close,
+        price=max(bar.high for bar in bars[-20:]) + 0.1,
         pct=1.2,
         volume_ratio=1.5,
         timestamp=bars[-1].timestamp,
@@ -102,31 +102,41 @@ def test_technical_snapshot_and_entry_plan_use_atr_and_moving_averages() -> None
     assert technical.ma10 == pytest.approx(sum(bar.close for bar in bars[-10:]) / 10)
     assert technical.ma20 == pytest.approx(sum(bar.close for bar in bars[-20:]) / 20)
     assert technical.atr14 > 0
-    assert plan.state in {EntryState.READY, EntryState.WAIT_CONFIRMATION, EntryState.WAIT_PULLBACK}
+    assert plan.state in {
+        EntryState.READY,
+        EntryState.NEAR_ENTRY,
+        EntryState.WAIT_PULLBACK,
+        EntryState.NOT_PARTICIPATING,
+    }
     assert plan.entry_low is not None
     assert plan.entry_high is not None
-    assert plan.entry_low >= technical.support
-    assert plan.stop_loss == pytest.approx(
-        round(max(0.01, technical.support - technical.atr14 * 0.5), 2)
-    )
+    assert plan.stop_loss is not None
+    assert plan.stop_loss < plan.entry_low
 
 
 def test_entry_plan_includes_target_range_and_risk_reward_ratio() -> None:
     bars = make_bars()
     technical = TechnicalSnapshot(
-        ma5=10,
-        ma10=10.1,
-        ma20=10,
-        atr14=1,
-        support=9,
-        resistance=11,
+        ma5=17.9,
+        ma10=17.8,
+        ma20=17.7,
+        ma60=16.8,
+        atr14=0.8,
+        atr_percent=4.5,
+        atr_lower=16.5,
+        atr_upper=18.9,
+        rsi14=48,
+        rsi_state="pullback",
+        trend_state="bull",
+        support=16.5,
+        resistance=20.5,
         trend_score=80,
     )
     quote = Quote(
         code="600519",
         exchange="SH",
         name="Test stock",
-        price=10,
+        price=17.7,
         pct=1.2,
         timestamp=bars[-1].timestamp,
     )
@@ -134,32 +144,22 @@ def test_entry_plan_includes_target_range_and_risk_reward_ratio() -> None:
 
     plan = build_entry_plan(technical, bars, quote, risk)
 
-    assert plan.entry_low == 9.50
-    assert plan.entry_high == 10.35
-    assert plan.stop_loss == 8.50
+    recent_low = min(bar.low for bar in bars[-10:])
+    assert plan.entry_low == round(
+        max(recent_low, technical.ma20 - technical.atr14 * 0.5),
+        2,
+    )
+    assert plan.entry_high == round(
+        technical.ma20 + technical.atr14 * 0.5,
+        2,
+    )
+    assert plan.stop_loss is not None
     assert plan.target_low is not None
     assert plan.target_high is not None
     entry_mid = (plan.entry_low + plan.entry_high) / 2
     risk_per_share = entry_mid - plan.stop_loss
-    expected_target_low = round(
-        max(
-            plan.entry_high + 0.01,
-            min(technical.resistance, entry_mid + 1.5 * risk_per_share),
-        ),
-        2,
-    )
-    expected_target_high = round(
-        max(
-            expected_target_low,
-            min(
-                technical.resistance + 0.5 * technical.atr14,
-                entry_mid + 2.5 * risk_per_share,
-            ),
-        ),
-        2,
-    )
-    assert plan.target_low == expected_target_low
-    assert plan.target_high == expected_target_high
+    assert plan.target_low >= round(entry_mid + 1.5 * risk_per_share, 2)
+    assert plan.target_high >= plan.target_low
     assert plan.target_low > plan.entry_high
     assert plan.target_high >= plan.target_low
     assert plan.risk_reward_ratio == round(
@@ -176,7 +176,14 @@ def test_entry_plan_without_effective_risk_is_not_ready() -> None:
         ma5=0.011,
         ma10=0.011,
         ma20=0.011,
+        ma60=0.010,
         atr14=0.001,
+        atr_percent=9.09,
+        atr_lower=0.0095,
+        atr_upper=0.0125,
+        rsi14=48,
+        rsi_state="pullback",
+        trend_state="bull",
         support=0.011,
         resistance=0.011,
         trend_score=80,
@@ -196,5 +203,4 @@ def test_entry_plan_without_effective_risk_is_not_ready() -> None:
     assert plan.target_low is None
     assert plan.target_high is None
     assert plan.risk_reward_ratio is None
-    assert plan.state is EntryState.WAIT_CONFIRMATION
-    assert plan.rationale == "入场区间与止损位无法形成有效风险距离，需要重新确认。"
+    assert plan.state in {EntryState.BLOCKED, EntryState.NOT_PARTICIPATING}

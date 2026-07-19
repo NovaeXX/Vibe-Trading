@@ -5,6 +5,10 @@ from novae_api.models.common import RiskGate
 from novae_api.models.market import KlineBar, Quote
 from novae_api.models.radar import EntryPlan, EntryState, TechnicalSnapshot
 from novae_api.scoring.risk_gate import RiskAssessment
+from novae_api.services.technical_indicators import TechnicalIndicatorService
+
+
+_TECHNICAL_INDICATORS = TechnicalIndicatorService()
 
 
 class RadarDimension(str, Enum):
@@ -137,6 +141,12 @@ def score_liquidity(amount: float | None, turnover: float | None) -> float | Non
 
 def calculate_technical(bars: list[KlineBar]) -> TechnicalSnapshot:
     ordered = sorted(bars, key=lambda bar: bar.timestamp)
+    if len(ordered) >= 60:
+        return _TECHNICAL_INDICATORS.calculate(
+            "legacy",
+            ordered,
+            completed_through=ordered[-1].timestamp.date(),
+        )
     if len(ordered) < 20:
         raise ValueError("at least 20 bars are required")
     closes = [bar.close for bar in ordered]
@@ -185,96 +195,6 @@ def build_entry_plan(
     quote: Quote,
     risk: RiskAssessment,
 ) -> EntryPlan:
-    if risk.gate is RiskGate.BLOCKED:
-        return EntryPlan(
-            state=EntryState.BLOCKED,
-            trigger="风险闸门解除后重新评估",
-            rationale="存在阻断级风险，不进入交易池。",
-        )
-    if technical is None or quote.price is None or len(bars) < 20:
-        return EntryPlan(
-            state=EntryState.INSUFFICIENT_DATA,
-            trigger="补齐至少20根日K后再评估",
-            rationale="均线、ATR或当前价格数据不足。",
-        )
+    from novae_api.scoring.technical_strategy import build_atr_trade_plan
 
-    price = quote.price
-    at_limit_up = (
-        quote.limit_up is not None and price >= quote.limit_up * 0.995
-    ) or (quote.limit_up is None and quote.pct is not None and quote.pct >= 8.5)
-    entry_low = max(
-        technical.support,
-        min(technical.ma5, technical.ma10) - technical.atr14 * 0.5,
-    )
-    entry_high = min(
-        technical.resistance,
-        max(technical.ma5, technical.ma10) + technical.atr14 * 0.25,
-    )
-    entry_high = max(entry_low, entry_high)
-    stop_loss = max(0.01, technical.support - technical.atr14 * 0.5)
-    entry_low = round(entry_low, 2)
-    entry_high = round(entry_high, 2)
-    stop_loss = round(stop_loss, 2)
-    entry_mid = (entry_low + entry_high) / 2
-    risk_per_share = entry_mid - stop_loss
-    target_low = None
-    target_high = None
-    risk_reward_ratio = None
-    if risk_per_share > 0:
-        target_low = round(
-            max(
-                entry_high + 0.01,
-                min(technical.resistance, entry_mid + 1.5 * risk_per_share),
-            ),
-            2,
-        )
-        target_high = round(
-            max(
-                target_low,
-                min(
-                    technical.resistance + 0.5 * technical.atr14,
-                    entry_mid + 2.5 * risk_per_share,
-                ),
-            ),
-            2,
-        )
-        risk_reward_ratio = round((target_low - entry_mid) / risk_per_share, 2)
-
-    ordered = sorted(bars, key=lambda bar: bar.timestamp)
-    prior_volumes = [bar.volume for bar in ordered[-6:-1]]
-    average_volume = sum(prior_volumes) / len(prior_volumes) if prior_volumes else 0
-    volume_confirmed = bool(average_volume and ordered[-1].volume >= average_volume * 1.2)
-
-    if at_limit_up:
-        state = EntryState.DO_NOT_CHASE
-        rationale = "价格接近涨停或当日急涨，等待回落到均线区间。"
-    elif price > entry_high + technical.atr14 * 0.5:
-        state = EntryState.WAIT_PULLBACK
-        rationale = "价格偏离均线和ATR区间，等待回踩。"
-    elif (
-        entry_low <= price <= entry_high
-        and volume_confirmed
-        and technical.trend_score >= 60
-        and risk.gate is RiskGate.PASSED
-    ):
-        state = EntryState.READY
-        rationale = "价格位于均线支撑区，趋势和成交量同时确认。"
-    else:
-        state = EntryState.WAIT_CONFIRMATION
-        rationale = "价格接近观察区，但量能、趋势或风险核验尚未同时满足。"
-
-    if risk_per_share <= 0 and state is EntryState.READY:
-        state = EntryState.WAIT_CONFIRMATION
-        rationale = "入场区间与止损位无法形成有效风险距离，需要重新确认。"
-
-    return EntryPlan(
-        state=state,
-        entry_low=entry_low,
-        entry_high=entry_high,
-        stop_loss=stop_loss,
-        target_low=target_low,
-        target_high=target_high,
-        risk_reward_ratio=risk_reward_ratio,
-        trigger="进入观察区且成交量达到近5日均量的1.2倍",
-        rationale=rationale,
-    )
+    return build_atr_trade_plan(technical, bars, quote, risk)

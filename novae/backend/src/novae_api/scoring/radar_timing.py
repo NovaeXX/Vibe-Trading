@@ -13,6 +13,32 @@ class TimingEvaluation:
     rationale: str
 
 
+@dataclass(frozen=True, slots=True)
+class OpportunityScore:
+    base_score: float
+    intraday_score: float | None
+    adjustment: float
+    current_score: float
+
+
+def combine_opportunity_scores(
+    base_score: float,
+    intraday_score: float | None,
+) -> OpportunityScore:
+    base = round(clamp(base_score), 2)
+    if intraday_score is None:
+        return OpportunityScore(base, None, 0.0, base)
+    intraday = round(clamp(intraday_score), 2)
+    candidate = base * 0.75 + intraday * 0.25
+    current = round(clamp(candidate, base - 8, base + 8), 2)
+    return OpportunityScore(
+        base_score=base,
+        intraday_score=intraday,
+        adjustment=round(current - base, 2),
+        current_score=current,
+    )
+
+
 def _has_required_data(
     plan: EntryPlan,
     technical: TechnicalSnapshot | None,

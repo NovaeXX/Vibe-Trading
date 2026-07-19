@@ -6,6 +6,11 @@ from pydantic import ValidationError
 from novae_api.models.common import CacheState, DataMeta, MarketPhase, RiskGate
 from novae_api.models.market import KlineBar, Quote
 from novae_api.models.ranking import RankingRow
+from novae_api.models.radar import (
+    MarketHeatSnapshot,
+    MarketHeatState,
+    OpportunityScoreSnapshot,
+)
 
 
 def test_data_meta_requires_timezone_and_preserves_source_state() -> None:
@@ -73,4 +78,31 @@ def test_kline_and_ranking_contracts_validate_boundaries() -> None:
             confidence=73,
             risk_gate=RiskGate.PASSED,
             factors={},
+        )
+
+
+def test_shadow_opportunity_and_market_heat_contracts_keep_safety_bounds() -> None:
+    opportunity = OpportunityScoreSnapshot(
+        base_value_score=70,
+        intraday_opportunity_score=90,
+        intraday_adjustment=5,
+        current_opportunity_score=75,
+        intraday_coverage_pct=80,
+    )
+    heat = MarketHeatSnapshot(
+        score=62,
+        state=MarketHeatState.ACTIVE,
+        components={"breadth": 68, "median_return": 57},
+        coverage_pct=80,
+    )
+
+    assert opportunity.current_opportunity_score == 75
+    assert heat.state is MarketHeatState.ACTIVE
+
+    with pytest.raises(ValidationError):
+        OpportunityScoreSnapshot(
+            base_value_score=70,
+            intraday_opportunity_score=100,
+            intraday_adjustment=8.01,
+            current_opportunity_score=78.01,
         )

@@ -3,7 +3,11 @@ import pytest
 from novae_api.models.common import RiskGate
 from novae_api.models.market import Quote
 from novae_api.models.radar import EntryPlan, EntryState, TechnicalSnapshot
-from novae_api.scoring.radar_timing import _price_location_score, evaluate_intraday_timing
+from novae_api.scoring.radar_timing import (
+    _price_location_score,
+    combine_opportunity_scores,
+    evaluate_intraday_timing,
+)
 
 
 def plan(**changes: object) -> EntryPlan:
@@ -233,3 +237,24 @@ def test_price_above_entry_zone_waits_for_pullback() -> None:
     )
 
     assert result.candidate_state is EntryState.WAIT_PULLBACK
+
+
+@pytest.mark.parametrize(
+    ("base_score", "intraday_score", "expected_current", "expected_adjustment"),
+    [
+        (60.0, 100.0, 68.0, 8.0),
+        (70.0, 0.0, 62.0, -8.0),
+        (70.0, 74.0, 71.0, 1.0),
+        (70.0, None, 70.0, 0.0),
+    ],
+)
+def test_current_opportunity_score_uses_75_25_mix_with_eight_point_cap(
+    base_score: float,
+    intraday_score: float | None,
+    expected_current: float,
+    expected_adjustment: float,
+) -> None:
+    result = combine_opportunity_scores(base_score, intraday_score)
+
+    assert result.current_score == expected_current
+    assert result.adjustment == expected_adjustment
