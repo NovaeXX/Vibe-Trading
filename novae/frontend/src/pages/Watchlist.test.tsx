@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WatchlistProvider, type WatchlistSyncApi } from "../components/watchlist/WatchlistContext";
-import type { LiveQuoteBatch, PortfolioPositionsResponse, SparklineBatch } from "../lib/api";
+import { ApiError, type LiveQuoteBatch, type PortfolioPositionsResponse, type SparklineBatch } from "../lib/api";
 import { WatchlistPage } from "./Watchlist";
 
 const meta = {
@@ -194,6 +194,38 @@ describe("WatchlistPage", () => {
       quantity: 100,
       average_cost: 12.5,
     })));
+  });
+
+  it("opens connection settings before position entry when the session is unavailable", async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+    const loadAuthStatus = vi.fn().mockResolvedValue({
+      authorized: false,
+      expires_at: null,
+      scope: null,
+      personal_api_enabled: true,
+    });
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadPositions={vi.fn().mockRejectedValue(new ApiError("需要有效连接", 401))}
+          loadAuthStatus={loadAuthStatus}
+          onOpenRadar={vi.fn()}
+          onOpenSettings={onOpenSettings}
+        />
+      </WatchlistProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("连接后可同步持仓；本地自选不受影响。")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "添加持仓" }));
+
+    await waitFor(() => expect(loadAuthStatus).toHaveBeenCalledTimes(1));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog", { name: "手动添加持仓" })).not.toBeInTheDocument();
   });
 
   it("shows same-symbol US and JP entries with their real markets and removes only the selected one", async () => {

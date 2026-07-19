@@ -51,7 +51,8 @@ def ranking() -> RadarRanking:
             market_phase=MarketPhase.AFTER_CLOSE,
             cache_state=CacheState.FRESH,
         ),
-        score_version="radar-v1.1.0",
+        score_version="radar-v2.0.0",
+        shadow_strategy_version="atr-rsi-shadow-v1.0.0",
         universe_count=5000,
         eligible_count=4100,
         candidate_count=300,
@@ -343,9 +344,37 @@ def test_cached_radar_is_publicly_readable() -> None:
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["data"]["score_version"] == "radar-v1.1.0"
+    assert payload["data"]["score_version"] == "radar-v2.0.0"
     assert payload["data"]["data_quality"]["dimensions"]["fund_flow"]["coverage_pct"] == 96
     assert payload["refresh_job"]["status"] == "queued"
+    assert jobs.triggered is True
+
+
+def test_current_but_legacy_strategy_cache_starts_internal_rebuild(monkeypatch) -> None:
+    class LegacyJobs(StubJobs):
+        def get_latest_result(self, kind: str):
+            return ranking().model_copy(
+                update={
+                    "score_version": "radar-v1.1.0",
+                    "shadow_strategy_version": None,
+                }
+            ).model_dump(mode="json")
+
+    jobs = LegacyJobs()
+    app.state.ranking_job_service = jobs
+    app.state.radar_service = object()
+    monkeypatch.setattr(radar_route, "ranking_needs_refresh", lambda *_args, **_kwargs: False)
+    try:
+        response = TestClient(app).get("/api/novae/v1/radar")
+    finally:
+        del app.state.ranking_job_service
+        del app.state.radar_service
+        if hasattr(app.state, "radar_runner_jobs"):
+            del app.state.radar_runner_jobs
+
+    assert response.status_code == 200
+    assert response.json()["data"]["score_version"] == "radar-v1.1.0"
+    assert response.json()["refresh_job"]["status"] == "queued"
     assert jobs.triggered is True
 
 

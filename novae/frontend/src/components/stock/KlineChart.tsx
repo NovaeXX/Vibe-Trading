@@ -3,7 +3,6 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
-  TooltipComponent,
 } from "echarts/components";
 import { init, use, type EChartsType } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -19,7 +18,6 @@ use([
   DataZoomComponent,
   GridComponent,
   LegendComponent,
-  TooltipComponent,
   CanvasRenderer,
 ]);
 
@@ -42,7 +40,6 @@ const movingAverageColors = [
   "#5cc8ff",
   "#ff7aa8",
   "#d6a4ff",
-  "#dce8e4",
 ];
 
 export function KlineChart({ bars }: KlineChartProps) {
@@ -80,11 +77,11 @@ export function KlineChart({ bars }: KlineChartProps) {
       showSymbol: false,
       smooth: false,
       connectNulls: false,
+      silent: true,
       lineStyle: {
-        width: period === 200 ? 1.4 : 1,
+        width: 1,
         color: movingAverageColors[index],
       },
-      emphasis: { focus: "series" as const },
       z: 4,
     }));
     chart.setOption(
@@ -110,16 +107,7 @@ export function KlineChart({ bars }: KlineChartProps) {
           { left: 52, right: 16, top: "76%", height: "14%" },
         ],
         tooltip: {
-          trigger: "axis",
-          axisPointer: {
-            type: "cross",
-            lineStyle: { color: "#a7ff3f", opacity: 0.55 },
-            crossStyle: { color: "#a7ff3f", opacity: 0.55 },
-            label: { color: "#153000", backgroundColor: "#a7ff3f" },
-          },
-          borderColor: "#2a5450",
-          backgroundColor: "rgba(8, 35, 36, 0.98)",
-          textStyle: { color: "#f1f7f3", fontSize: 12 },
+          show: false,
         },
         xAxis: [
           {
@@ -195,6 +183,7 @@ export function KlineChart({ bars }: KlineChartProps) {
           {
             name: "日K线",
             type: "candlestick",
+            silent: true,
             data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high]),
             itemStyle: {
               color: "#ff607d",
@@ -207,6 +196,7 @@ export function KlineChart({ bars }: KlineChartProps) {
           {
             name: "成交量",
             type: "bar",
+            silent: true,
             xAxisIndex: 1,
             yAxisIndex: 1,
             data: bars.map((bar, index) => ({

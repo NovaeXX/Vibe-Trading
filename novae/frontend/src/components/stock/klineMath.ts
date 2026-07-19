@@ -1,6 +1,6 @@
 import type { KlineBar } from "../../lib/api";
 
-export const MOVING_AVERAGE_PERIODS = [5, 10, 20, 30, 60, 200] as const;
+export const MOVING_AVERAGE_PERIODS = [5, 10, 20, 30, 60] as const;
 
 export function calculateMovingAverage(
   bars: KlineBar[],

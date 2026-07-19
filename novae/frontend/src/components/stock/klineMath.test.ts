@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import type { KlineBar } from "../../lib/api";
@@ -16,8 +18,15 @@ function makeBars(closes: number[]): KlineBar[] {
 }
 
 describe("klineMath", () => {
-  it("uses the six expected daily moving-average periods", () => {
-    expect(MOVING_AVERAGE_PERIODS).toEqual([5, 10, 20, 30, 60, 200]);
+  it("uses the five expected daily moving-average periods", () => {
+    expect(MOVING_AVERAGE_PERIODS).toEqual([5, 10, 20, 30, 60]);
+  });
+
+  it("keeps the daily chart free of hover and tap overlays", () => {
+    const source = readFileSync("src/components/stock/KlineChart.tsx", "utf8");
+
+    expect(source).not.toContain("TooltipComponent");
+    expect(source).toMatch(/tooltip:\s*\{\s*show:\s*false/);
   });
 
   it("returns gaps until a complete window exists and then rolls forward", () => {

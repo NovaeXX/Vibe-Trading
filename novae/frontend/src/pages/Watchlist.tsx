@@ -13,14 +13,17 @@ import { instrumentKey, useWatchlist } from "../components/watchlist/WatchlistCo
 import { useRankingPreferences } from "../hooks/useRankingPreferences";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
 import {
+  ApiError,
   getLiveQuotes,
   createPortfolioPosition,
   deletePortfolioPosition,
+  getAuthStatus,
   getPortfolioPositions,
   getPotentialRanking,
   getRadarRanking,
   getSparklines,
   updatePortfolioPosition,
+  type AuthStatus,
   type DiagnosisLoader,
   type KlineLoader,
   type LiveQuoteLoader,
@@ -49,6 +52,7 @@ interface WatchlistPageProps {
   loadSparklines?: SparklineLoader;
   loadKline?: KlineLoader;
   loadPositions?: () => Promise<PortfolioPositionsResponse>;
+  loadAuthStatus?: () => Promise<AuthStatus>;
   addPosition?: (position: PortfolioPositionInput) => Promise<PortfolioPosition>;
   editPosition?: (
     market: MarketCode,
@@ -141,6 +145,7 @@ export function WatchlistPage({
   loadSparklines = getSparklines,
   loadKline,
   loadPositions = getPortfolioPositions,
+  loadAuthStatus = getAuthStatus,
   addPosition = createPortfolioPosition,
   editPosition = updatePortfolioPosition,
   removePosition = deletePortfolioPosition,
@@ -159,6 +164,7 @@ export function WatchlistPage({
   const [view, setView] = useState<WatchlistView>("all");
   const [positions, setPositions] = useState<PortfolioPosition[]>([]);
   const [portfolioWarning, setPortfolioWarning] = useState<string | null>(null);
+  const [portfolioAccess, setPortfolioAccess] = useState<"unknown" | "connected" | "unauthorized">("unknown");
   const [portfolioDialogOpen, setPortfolioDialogOpen] = useState(false);
   const [editingPosition, setEditingPosition] = useState<PortfolioPosition | null>(null);
   const [diagnosisCode, setDiagnosisCode] = useState<string | null>(null);
@@ -168,9 +174,13 @@ export function WatchlistPage({
     try {
       const response = await loadPositions();
       setPositions(response.items);
+      setPortfolioAccess("connected");
       setPortfolioWarning(response.quote_warning ?? null);
-    } catch {
-      setPortfolioWarning("连接后可同步券商持仓；本地自选不受影响。");
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        setPortfolioAccess("unauthorized");
+      }
+      setPortfolioWarning("连接后可同步持仓；本地自选不受影响。");
     }
   }, [loadPositions]);
 
@@ -300,17 +310,45 @@ export function WatchlistPage({
     [allRows],
   );
   const savePosition = async (input: PortfolioPositionInput) => {
-    const saved = editingPosition
-      ? await editPosition(input.market, input.symbol, {
-          name: input.name,
-          quantity: input.quantity,
-          average_cost: input.average_cost,
-        })
-      : await addPosition(input);
-    setPositions((current) => {
-      const remaining = current.filter((item) => item.id !== saved.id);
-      return [...remaining, saved];
-    });
+    try {
+      const saved = editingPosition
+        ? await editPosition(input.market, input.symbol, {
+            name: input.name,
+            quantity: input.quantity,
+            average_cost: input.average_cost,
+          })
+        : await addPosition(input);
+      setPortfolioAccess("connected");
+      setPositions((current) => {
+        const remaining = current.filter((item) => item.id !== saved.id);
+        return [...remaining, saved];
+      });
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        setPortfolioAccess("unauthorized");
+        onOpenSettings?.();
+        throw new Error("连接已失效，请在设置中重新连接后再次保存。");
+      }
+      throw caught;
+    }
+  };
+  const openNewPosition = async () => {
+    if (portfolioAccess === "unauthorized") {
+      try {
+        const status = await loadAuthStatus();
+        if (!status.authorized) {
+          setPortfolioWarning("请先在设置中完成连接，再添加持仓。");
+          onOpenSettings?.();
+          return;
+        }
+        setPortfolioAccess("connected");
+      } catch {
+        setPortfolioWarning("连接状态暂时无法确认，请稍后重试。");
+        return;
+      }
+    }
+    setEditingPosition(null);
+    setPortfolioDialogOpen(true);
   };
   const discardPosition = async (position: PortfolioPosition) => {
     await removePosition(position.market, position.symbol);
@@ -343,7 +381,7 @@ export function WatchlistPage({
           <div><p>A股 · 本地优先</p><h1>自选股</h1></div>
           <div className="watchlist-heading-actions">
             <dl className="ranking-stats"><div><dt>关注</dt><dd>{watchlist.entries.length}</dd></div><div><dt>持仓</dt><dd>{positions.length}</dd></div><div><dt>同步</dt><dd>{syncLabels[watchlist.syncState]}</dd></div></dl>
-            <button className="watchlist-add-position" type="button" aria-label="添加持仓" onClick={() => { setEditingPosition(null); setPortfolioDialogOpen(true); }}><Plus aria-hidden="true" size={16} />添加持仓</button>
+            <button className="watchlist-add-position" type="button" aria-label="添加持仓" onClick={() => void openNewPosition()}><Plus aria-hidden="true" size={16} />添加持仓</button>
           </div>
         </header>
         <div className="watchlist-view-tabs" role="tablist" aria-label="自选股视图">

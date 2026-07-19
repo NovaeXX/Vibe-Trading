@@ -43,7 +43,12 @@ from novae_api.services.radar_enrichment import (
     AStockRadarEnrichmentProvider,
     AStockRadarRiskEnrichmentProvider,
 )
-from novae_api.services.radar_service import RadarService, ThsRadarEnrichmentProvider
+from novae_api.services.radar_service import (
+    SCORE_VERSION,
+    SHADOW_STRATEGY_VERSION,
+    RadarService,
+    ThsRadarEnrichmentProvider,
+)
 from novae_api.services.radar_live import apply_live_quotes
 from novae_api.services.radar_timing_state import RadarTimingStabilizer
 from novae_api.services.ranking_freshness import ranking_needs_refresh
@@ -203,12 +208,21 @@ def read_radar(
             refresh_job=latest_job,
             message="雷达缓存版本已升级，正在重建最新榜单",
         )
-    if ranking_needs_refresh(
+    version_outdated = (
+        ranking.score_version != SCORE_VERSION
+        or ranking.shadow_strategy_version != SHADOW_STRATEGY_VERSION
+    )
+    if version_outdated or ranking_needs_refresh(
         ranking.meta,
         now=datetime.now(timezone.utc),
         intraday_max_age=timedelta(minutes=15),
     ):
         latest_job = _start_internal_rebuild(request, jobs, latest_job)
+        refresh_warning = (
+            "雷达策略已升级，正在后台重算 RSI/ATR"
+            if version_outdated
+            else "基础评分正在后台更新"
+        )
         ranking = ranking.model_copy(
             update={
                 "meta": ranking.meta.model_copy(
@@ -216,7 +230,7 @@ def read_radar(
                         "cache_state": CacheState.STALE,
                         "warnings": list(
                             dict.fromkeys(
-                                (*ranking.meta.warnings, "基础评分正在后台更新")
+                                (*ranking.meta.warnings, refresh_warning)
                             )
                         ),
                     }
