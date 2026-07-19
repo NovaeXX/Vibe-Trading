@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -124,5 +124,25 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
     ),
     5: (
         "ALTER TABLE report_versions ADD COLUMN content_json TEXT",
+    ),
+    6: (
+        """
+        CREATE TABLE portfolio_positions (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            market TEXT NOT NULL CHECK (market IN ('A', 'US', 'KR', 'JP')),
+            symbol TEXT NOT NULL,
+            name TEXT NOT NULL,
+            quantity REAL NOT NULL CHECK (quantity > 0),
+            average_cost REAL NOT NULL CHECK (average_cost > 0),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(owner_id, market, symbol)
+        )
+        """,
+        """
+        CREATE INDEX ix_portfolio_positions_owner_updated
+        ON portfolio_positions(owner_id, updated_at DESC)
+        """,
     ),
 }

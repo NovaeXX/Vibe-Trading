@@ -20,6 +20,7 @@ EXPECTED_TABLES = {
     "report_versions",
     "auth_sessions",
     "cache_meta",
+    "portfolio_positions",
 }
 
 
@@ -118,6 +119,10 @@ def test_schema_migration_is_idempotent_and_enforces_foreign_keys(tmp_path) -> N
             row[1]
             for row in connection.execute("PRAGMA table_info(report_versions)")
         }
+        portfolio_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(portfolio_positions)")
+        }
 
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
@@ -130,6 +135,13 @@ def test_schema_migration_is_idempotent_and_enforces_foreign_keys(tmp_path) -> N
     assert EXPECTED_TABLES <= tables
     assert int(version) == SCHEMA_VERSION
     assert "content_json" in report_columns
+    assert {
+        "owner_id",
+        "market",
+        "symbol",
+        "quantity",
+        "average_cost",
+    } <= portfolio_columns
 
 
 def test_schema_migrates_a_share_watchlist_items_to_market_symbol(tmp_path) -> None:

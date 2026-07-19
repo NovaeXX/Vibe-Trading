@@ -7,6 +7,7 @@ from novae_api.api.routes.announcements import router as announcements_router
 from novae_api.api.routes.jobs import router as jobs_router
 from novae_api.api.routes.market import router as market_router
 from novae_api.api.routes.multibagger import router as multibagger_router
+from novae_api.api.routes.portfolios import router as portfolios_router
 from novae_api.api.routes.quotes import router as quotes_router
 from novae_api.api.routes.radar import router as radar_router
 from novae_api.api.routes.reports import router as reports_router
@@ -32,4 +33,5 @@ app.include_router(radar_router, prefix=settings.api_prefix)
 app.include_router(multibagger_router, prefix=settings.api_prefix)
 app.include_router(quotes_router, prefix=settings.api_prefix)
 app.include_router(watchlists_router, prefix=settings.api_prefix)
+app.include_router(portfolios_router, prefix=settings.api_prefix)
 app.include_router(reports_router, prefix=settings.api_prefix)
