@@ -1,9 +1,15 @@
 from enum import Enum
 from datetime import datetime
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from novae_api.models.common import ContractModel, DataMeta, JobState, RiskGate
+from novae_api.models.common import (
+    ContractModel,
+    DataMeta,
+    JobState,
+    RiskGate,
+    require_timezone,
+)
 from novae_api.models.market import Quote
 from novae_api.models.signals import (
     AnnouncementRiskSummary,
@@ -21,14 +27,41 @@ class EntryState(str, Enum):
     INSUFFICIENT_DATA = "insufficient_data"
 
 
+class TrendState(str, Enum):
+    BULL = "bull"
+    BEAR = "bear"
+    RANGE = "range"
+
+
+class RsiState(str, Enum):
+    EXTREME_OVERSOLD = "extreme_oversold"
+    RECOVERING = "recovering"
+    PULLBACK = "pullback"
+    STRONG = "strong"
+    OVERHEATED = "overheated"
+
+
 class TechnicalSnapshot(ContractModel):
     ma5: float = Field(gt=0)
     ma10: float = Field(gt=0)
     ma20: float = Field(gt=0)
+    ma60: float | None = Field(default=None, gt=0)
+    ma200: float | None = Field(default=None, gt=0)
     atr14: float = Field(gt=0)
+    atr_percent: float | None = Field(default=None, ge=0)
+    atr_lower: float | None = Field(default=None, gt=0)
+    atr_upper: float | None = Field(default=None, gt=0)
+    rsi14: float | None = Field(default=None, ge=0, le=100)
+    rsi_state: RsiState | None = None
+    trend_state: TrendState | None = None
     support: float = Field(gt=0)
     resistance: float = Field(gt=0)
     trend_score: float = Field(ge=0, le=100)
+    as_of: datetime | None = None
+
+    _validate_as_of = field_validator("as_of")(
+        lambda value: require_timezone(value) if value is not None else value
+    )
 
 
 class EntryPlan(ContractModel):
