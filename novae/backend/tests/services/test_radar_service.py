@@ -146,6 +146,17 @@ def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() ->
     assert [row.code for row in ranking.rows] == ["600001", "600002"]
     assert ranking.rows[0].rank_change == 4
     assert all(row.timing_score is None for row in ranking.rows)
+    assert all(row.opportunity is not None for row in ranking.rows)
+    assert all(
+        row.opportunity.current_opportunity_score
+        == row.opportunity.base_value_score
+        for row in ranking.rows
+        if row.opportunity is not None
+    )
+    assert all(row.technical is not None for row in ranking.rows)
+    assert all(row.technical.rsi14 is not None for row in ranking.rows if row.technical)
+    assert ranking.market_heat is not None
+    assert ranking.market_heat.score is not None
     assert ranking.score_version == "radar-v2.0.0"
 
 
@@ -316,3 +327,53 @@ def test_history_quality_explains_sample_threshold_instead_of_source_failure() -
     assert quality.reason is not None
     assert "30 次" in quality.reason
     assert "并非 K 线缺失" in quality.reason
+
+
+def test_intraday_radar_excludes_the_incomplete_current_daily_bar() -> None:
+    intraday_now = NOW.replace(hour=2)
+
+    class HistoryWithIncompleteBar(RecordingHistory):
+        def fetch_daily(self, symbol, *, limit: int):
+            result = super().fetch_daily(symbol, limit=limit)
+            incomplete = KlineBar(
+                timestamp=NOW,
+                open=99,
+                high=101,
+                low=98,
+                close=100,
+                volume=99_000_000,
+                amount=9_900_000_000,
+            )
+            return ProviderResult(
+                source=result.source,
+                as_of=result.as_of,
+                data=[*result.data, incomplete],
+                warnings=result.warnings,
+            )
+
+    baseline = RadarService(
+        universe=StaticUniverse(),
+        history=RecordingHistory(),
+        enrichment=StaticEnrichment(),
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: intraday_now,
+    ).generate()
+    with_incomplete = RadarService(
+        universe=StaticUniverse(),
+        history=HistoryWithIncompleteBar(),
+        enrichment=StaticEnrichment(),
+        candidate_limit=3,
+        top_n=2,
+        now=lambda: intraday_now,
+    ).generate()
+
+    assert [row.opportunity for row in with_incomplete.rows] == [
+        row.opportunity for row in baseline.rows
+    ]
+    assert all(
+        row.technical is not None
+        and row.technical.as_of is not None
+        and row.technical.as_of.date() < intraday_now.date()
+        for row in with_incomplete.rows
+    )

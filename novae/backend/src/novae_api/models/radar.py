@@ -171,6 +171,7 @@ class RadarDataQuality(ContractModel):
 class RadarRanking(ContractModel):
     meta: DataMeta
     score_version: str = Field(min_length=1)
+    shadow_strategy_version: str | None = Field(default=None, min_length=1)
     universe_count: int = Field(ge=0)
     eligible_count: int = Field(ge=0)
     candidate_count: int = Field(ge=0)

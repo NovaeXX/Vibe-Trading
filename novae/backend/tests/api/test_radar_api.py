@@ -21,6 +21,7 @@ from novae_api.models.radar import (
     EntryPlan,
     EntryState,
     HistoricalPerformance,
+    OpportunityScoreSnapshot,
     RadarDataQuality,
     RadarRanking,
     RadarRow,
@@ -85,6 +86,12 @@ def live_ranking(
         exchange="SH",
         name="测试股份",
         score=66,
+        opportunity=OpportunityScoreSnapshot(
+            base_value_score=70,
+            intraday_opportunity_score=None,
+            intraday_adjustment=0,
+            current_opportunity_score=70,
+        ),
         confidence=80,
         risk_gate=RiskGate.PASSED,
         risk_data_complete=True,
@@ -264,6 +271,9 @@ def test_radar_reuses_one_stabilizer_until_two_quotes_confirm_ready() -> None:
     assert second.status_code == 200
     assert first.json()["data"]["rows"][0]["entry_plan"]["state"] == "wait_confirmation"
     assert second.json()["data"]["rows"][0]["entry_plan"]["state"] == "ready"
+    opportunity = second.json()["data"]["rows"][0]["opportunity"]
+    assert opportunity["intraday_opportunity_score"] is not None
+    assert abs(opportunity["intraday_adjustment"]) <= 8
 
 
 def test_stale_cached_quote_immediately_clears_ready_state() -> None:

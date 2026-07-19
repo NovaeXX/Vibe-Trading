@@ -65,19 +65,18 @@ def _limit_strength_score(
     limit_down_count: int | None,
     broken_limit_count: int | None,
 ) -> float | None:
-    if (
-        limit_up_count is None
-        or limit_down_count is None
-        or broken_limit_count is None
-    ):
+    if limit_up_count is None or limit_down_count is None:
         return None
-    attempts = limit_up_count + broken_limit_count
-    seal_rate = limit_up_count / attempts if attempts else 0
     directional = (limit_up_count - limit_down_count) / max(
         limit_up_count + limit_down_count,
         1,
     )
-    return clamp(50 + directional * 35 + (seal_rate - 0.5) * 30)
+    score = 50 + directional * 35
+    if broken_limit_count is not None:
+        attempts = limit_up_count + broken_limit_count
+        seal_rate = limit_up_count / attempts if attempts else 0
+        score += (seal_rate - 0.5) * 30
+    return clamp(score)
 
 
 def _turnover_relative_score(

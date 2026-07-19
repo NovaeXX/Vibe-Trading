@@ -7,6 +7,7 @@ from novae_api.scoring.radar_timing import (
     _price_location_score,
     combine_opportunity_scores,
     evaluate_intraday_timing,
+    score_intraday_opportunity,
 )
 
 
@@ -258,3 +259,45 @@ def test_current_opportunity_score_uses_75_25_mix_with_eight_point_cap(
 
     assert result.current_score == expected_current
     assert result.adjustment == expected_adjustment
+
+
+def test_intraday_opportunity_uses_35_25_20_20_and_renormalizes() -> None:
+    result = score_intraday_opportunity(
+        plan(),
+        technical(),
+        quote(),
+        relative_strength_score=80,
+        fund_flow_score=70,
+    )
+
+    assert result.score is not None
+    assert result.coverage_pct == 100
+    assert result.weights == {
+        "price_location": 35,
+        "relative_strength": 25,
+        "volume_quality": 20,
+        "fund_flow": 20,
+    }
+
+    partial = score_intraday_opportunity(
+        plan(),
+        technical(),
+        quote(),
+        relative_strength_score=80,
+        fund_flow_score=None,
+    )
+    assert partial.score is not None
+    assert partial.coverage_pct == 80
+
+
+def test_intraday_opportunity_freezes_below_sixty_percent_coverage() -> None:
+    result = score_intraday_opportunity(
+        plan(),
+        technical(),
+        quote(volume_ratio=None),
+        relative_strength_score=None,
+        fund_flow_score=None,
+    )
+
+    assert result.score is None
+    assert result.coverage_pct == 35

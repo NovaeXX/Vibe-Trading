@@ -8,6 +8,7 @@ from novae_api.models.radar import (
     EntryPlan,
     EntryState,
     HistoricalPerformance,
+    OpportunityScoreSnapshot,
     RadarDataQuality,
     RadarRanking,
     RadarRow,
@@ -69,6 +70,12 @@ def _ranking() -> RadarRanking:
                 exchange="SH",
                 name="测试股份",
                 score=50,
+                opportunity=OpportunityScoreSnapshot(
+                    base_value_score=68,
+                    intraday_opportunity_score=None,
+                    intraday_adjustment=0,
+                    current_opportunity_score=68,
+                ),
                 confidence=50,
                 risk_gate=RiskGate.PASSED,
                 risk_data_complete=True,
@@ -164,6 +171,10 @@ def test_live_quotes_only_overlay_intraday_fields() -> None:
     assert row.quote.price == 10
     assert row.timing_score is not None
     assert row.score == original.score
+    assert row.opportunity is not None
+    assert row.opportunity.intraday_opportunity_score is not None
+    assert abs(row.opportunity.intraday_adjustment) <= 8
+    assert row.opportunity.current_opportunity_score != row.opportunity.base_value_score
     assert row.confidence == original.confidence
     assert row.dimension_scores == original.dimension_scores
     assert row.contributions == original.contributions
@@ -309,6 +320,10 @@ def test_missing_live_quote_degrades_timing_without_changing_stable_fields() -> 
     assert row.entry_plan.target_low == original.entry_plan.target_low
     assert row.entry_plan.target_high == original.entry_plan.target_high
     assert row.score == original.score
+    assert row.opportunity is not None
+    assert row.opportunity.intraday_opportunity_score is None
+    assert row.opportunity.current_opportunity_score == 68
+    assert row.opportunity.intraday_adjustment == 0
     assert row.rank == original.rank
     assert result.data_quality.dimensions["intraday_timing"].available_count == 0
 

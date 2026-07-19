@@ -2,11 +2,13 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
+from statistics import median
 from typing import Protocol
 
-from novae_api.models.common import CacheState, DataMeta, RiskGate
+from novae_api.models.common import CacheState, DataMeta, MarketPhase, RiskGate
 from novae_api.models.radar import (
     DimensionQuality,
+    OpportunityScoreSnapshot,
     RadarDataQuality,
     RadarRanking,
     RadarRow,
@@ -31,13 +33,17 @@ from novae_api.scoring.radar import (
     score_radar,
 )
 from novae_api.scoring.risk_gate import RiskInputs, assess_risk
+from novae_api.scoring.market_heat import MarketHeatInputs, score_market_heat
+from novae_api.scoring.technical_strategy import score_technical_strategy
 from novae_api.services.radar_enrichment import (
     RadarEnrichment,
     merge_risk_enrichment,
 )
 from novae_api.services.trading_calendar import ChinaTradingCalendar
+from novae_api.services.technical_indicators import TechnicalIndicatorService
 
 SCORE_VERSION = "radar-v2.0.0"
+SHADOW_STRATEGY_VERSION = "atr-rsi-shadow-v1.0.0"
 
 
 class UniverseProvider(Protocol):
@@ -146,6 +152,7 @@ class RadarService:
         self._minimum_history_bars = minimum_history_bars
         self._calendar = calendar or ChinaTradingCalendar()
         self._now = now or (lambda: datetime.now(timezone.utc))
+        self._technical_indicators = TechnicalIndicatorService()
 
     def generate(
         self,
@@ -161,6 +168,12 @@ class RadarService:
             for member in universe.members
             if member.eligible and member.quote is not None and member.quote.price is not None
         ]
+        market_heat = self._market_heat(universe)
+        completed_through = (
+            moment.trade_date
+            if moment.phase in {MarketPhase.AFTER_CLOSE, MarketPhase.HOLIDAY}
+            else moment.previous_trade_date
+        )
 
         warnings = list(universe.warnings)
         sources = [universe.source]
@@ -228,8 +241,19 @@ class RadarService:
             ):
                 recent_or_short_history_count += 1
                 continue
-            if len(bars) >= 20:
-                technical = calculate_technical(bars)
+            completed_bars = [
+                bar
+                for bar in bars
+                if bar.timestamp.date() <= completed_through
+            ]
+            if len(completed_bars) >= 60:
+                technical = self._technical_indicators.calculate(
+                    security.qualified,
+                    completed_bars,
+                    completed_through=completed_through,
+                )
+            elif len(completed_bars) >= 20:
+                technical = calculate_technical(completed_bars)
 
             historical = summarize_history(detect_signal_outcomes(bars))
             enrichment = merge_risk_enrichment(
@@ -284,11 +308,32 @@ class RadarService:
                     )
                 continue
             score = score_radar(signals)
+            opportunity = None
+            if (
+                technical is not None
+                and technical.trend_state is not None
+                and quote.price is not None
+            ):
+                technical_score = score_technical_strategy(
+                    technical,
+                    close=completed_bars[-1].close,
+                )
+                shadow_values = signals.as_dict()
+                shadow_values[RadarDimension.TREND_STRUCTURE.value] = (
+                    technical_score.score
+                )
+                shadow_score = score_radar(RadarSignals(**shadow_values))
+                opportunity = OpportunityScoreSnapshot(
+                    base_value_score=shadow_score.score,
+                    intraday_opportunity_score=None,
+                    intraday_adjustment=0,
+                    current_opportunity_score=shadow_score.score,
+                )
             confidence = confidence_score(
                 signals,
                 sample_count=historical.sample_count,
             )
-            entry_plan = build_entry_plan(technical, bars, quote, risk)
+            entry_plan = build_entry_plan(technical, completed_bars, quote, risk)
             if risk.gate is RiskGate.BLOCKED:
                 continue
 
@@ -299,6 +344,7 @@ class RadarService:
                     exchange=security.exchange,
                     name=security.name,
                     score=score.score,
+                    opportunity=opportunity,
                     confidence=confidence,
                     risk_gate=risk.gate,
                     risk_flags=risk.flags,
@@ -365,10 +411,12 @@ class RadarService:
                 warnings=warnings,
             ),
             score_version=SCORE_VERSION,
+            shadow_strategy_version=SHADOW_STRATEGY_VERSION,
             universe_count=universe.total_count,
             eligible_count=universe.eligible_count,
             candidate_count=len(candidates),
             blocked_count=blocked_count,
+            market_heat=market_heat,
             data_quality=self._data_quality(
                 ranked_rows,
                 source="+".join(dict.fromkeys(sources)),
@@ -378,6 +426,53 @@ class RadarService:
             ),
             rows=ranked_rows,
         )
+
+    @staticmethod
+    def _market_heat(universe: UniverseSnapshot):
+        quotes = [
+            member.quote
+            for member in universe.members
+            if member.eligible and member.quote is not None
+        ]
+        quoted = [quote for quote in quotes if quote.pct is not None]
+        denominator = max(universe.eligible_count, len(quotes), 1)
+        limit_up_count = sum(
+            bool(
+                (quote.price is not None and quote.limit_up is not None
+                 and quote.price >= quote.limit_up * 0.995)
+                or (quote.pct is not None and quote.pct >= 8.5)
+            )
+            for quote in quoted
+        )
+        limit_down_count = sum(
+            bool(
+                (quote.price is not None and quote.limit_down is not None
+                 and quote.price <= quote.limit_down * 1.005)
+                or (quote.pct is not None and quote.pct <= -8.5)
+            )
+            for quote in quoted
+        )
+        turnover_values = [
+            quote.amount for quote in quotes if quote.amount is not None
+        ]
+        result = score_market_heat(
+            MarketHeatInputs(
+                up_count=sum((quote.pct or 0) > 0 for quote in quoted),
+                down_count=sum((quote.pct or 0) < 0 for quote in quoted),
+                median_pct=(
+                    median(quote.pct for quote in quoted if quote.pct is not None)
+                    if quoted
+                    else None
+                ),
+                limit_up_count=limit_up_count,
+                limit_down_count=limit_down_count,
+                broken_limit_count=None,
+                turnover_amount=(sum(turnover_values) if turnover_values else None),
+                average_turnover_20d=None,
+                quote_coverage_pct=len(quoted) / denominator * 100,
+            )
+        )
+        return result.to_snapshot()
 
     @staticmethod
     def _data_quality(

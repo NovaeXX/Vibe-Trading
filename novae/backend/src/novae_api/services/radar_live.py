@@ -6,12 +6,15 @@ from novae_api.models.radar import (
     DimensionQuality,
     EntryPlan,
     EntryState,
+    OpportunityScoreSnapshot,
     RadarRanking,
     RadarRow,
 )
 from novae_api.scoring.radar_timing import (
     TimingEvaluation,
+    combine_opportunity_scores,
     evaluate_intraday_timing,
+    score_intraday_opportunity,
 )
 from novae_api.services.radar_timing_state import RadarTimingStabilizer
 
@@ -140,6 +143,43 @@ def apply_live_quotes(
                 evaluation.rationale,
             ),
         }
+        base_score = (
+            row.opportunity.base_value_score
+            if row.opportunity is not None
+            else row.score
+        )
+        relative_values = [
+            value
+            for value in (
+                row.dimension_scores.get("sector_strength"),
+                row.dimension_scores.get("momentum"),
+            )
+            if value is not None
+        ]
+        intraday = score_intraday_opportunity(
+            row.entry_plan,
+            row.technical,
+            quote if not quote_is_stale else None,
+            relative_strength_score=(
+                sum(relative_values) / len(relative_values)
+                if relative_values
+                else None
+            ),
+            fund_flow_score=row.dimension_scores.get("fund_flow"),
+        )
+        opportunity = combine_opportunity_scores(
+            base_score,
+            intraday.score,
+        )
+        updates["opportunity"] = OpportunityScoreSnapshot(
+            base_value_score=opportunity.base_score,
+            intraday_opportunity_score=opportunity.intraday_score,
+            intraday_adjustment=opportunity.adjustment,
+            current_opportunity_score=opportunity.current_score,
+            intraday_coverage_pct=(
+                intraday.coverage_pct
+            ),
+        )
         if quote is not None:
             updates["quote"] = quote
         rows.append(

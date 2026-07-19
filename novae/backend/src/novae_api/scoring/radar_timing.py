@@ -21,6 +21,23 @@ class OpportunityScore:
     current_score: float
 
 
+@dataclass(frozen=True, slots=True)
+class IntradayOpportunityScore:
+    score: float | None
+    components: dict[str, float | None]
+    contributions: dict[str, float]
+    coverage_pct: float
+    weights: dict[str, int]
+
+
+INTRADAY_WEIGHTS: dict[str, int] = {
+    "price_location": 35,
+    "relative_strength": 25,
+    "volume_quality": 20,
+    "fund_flow": 20,
+}
+
+
 def combine_opportunity_scores(
     base_score: float,
     intraday_score: float | None,
@@ -36,6 +53,65 @@ def combine_opportunity_scores(
         intraday_score=intraday,
         adjustment=round(current - base, 2),
         current_score=current,
+    )
+
+
+def score_intraday_opportunity(
+    plan: EntryPlan,
+    technical: TechnicalSnapshot | None,
+    quote: Quote | None,
+    *,
+    relative_strength_score: float | None,
+    fund_flow_score: float | None,
+) -> IntradayOpportunityScore:
+    price_location = None
+    if (
+        technical is not None
+        and quote is not None
+        and quote.price is not None
+        and plan.entry_low is not None
+        and plan.entry_high is not None
+    ):
+        price_location = _price_location_score(
+            quote.price,
+            plan,
+            technical.atr14,
+        )
+    volume_quality = (
+        _volume_confirmation_score(quote.volume_ratio)
+        if quote is not None and quote.volume_ratio is not None
+        else None
+    )
+    components = {
+        "price_location": price_location,
+        "relative_strength": (
+            clamp(relative_strength_score)
+            if relative_strength_score is not None
+            else None
+        ),
+        "volume_quality": volume_quality,
+        "fund_flow": clamp(fund_flow_score) if fund_flow_score is not None else None,
+    }
+    contributions = {
+        name: round((value or 0) * INTRADAY_WEIGHTS[name] / 100, 4)
+        for name, value in components.items()
+    }
+    available_weight = sum(
+        INTRADAY_WEIGHTS[name]
+        for name, value in components.items()
+        if value is not None
+    )
+    score = (
+        round(sum(contributions.values()) / available_weight * 100, 2)
+        if available_weight >= 60
+        else None
+    )
+    return IntradayOpportunityScore(
+        score=score,
+        components=components,
+        contributions=contributions,
+        coverage_pct=float(available_weight),
+        weights=dict(INTRADAY_WEIGHTS),
     )
 
 
