@@ -77,6 +77,24 @@ def detect_signal_outcomes(bars: list[KlineBar]) -> list[SignalOutcome]:
     if len(ordered) < 26:
         return outcomes
     closes = [bar.close for bar in ordered]
+    for index in detect_signal_indices(ordered):
+        outcomes.append(
+            SignalOutcome(
+                return_1d=(closes[index + 1] / closes[index] - 1) * 100,
+                return_3d=(closes[index + 3] / closes[index] - 1) * 100,
+                return_5d=(closes[index + 5] / closes[index] - 1) * 100,
+            )
+        )
+    return outcomes
+
+
+def detect_signal_indices(bars: list[KlineBar]) -> list[int]:
+    """Return legacy signal positions using data available at each position."""
+    ordered = sorted(bars, key=lambda bar: bar.timestamp)
+    if len(ordered) < 26:
+        return []
+    closes = [bar.close for bar in ordered]
+    indices: list[int] = []
     for index in range(20, len(ordered) - 5):
         ma5 = sum(closes[index - 4 : index + 1]) / 5
         ma10 = sum(closes[index - 9 : index + 1]) / 10
@@ -93,14 +111,8 @@ def detect_signal_outcomes(bars: list[KlineBar]) -> list[SignalOutcome]:
         )
         if not is_signal:
             continue
-        outcomes.append(
-            SignalOutcome(
-                return_1d=(closes[index + 1] / closes[index] - 1) * 100,
-                return_3d=(closes[index + 3] / closes[index] - 1) * 100,
-                return_5d=(closes[index + 5] / closes[index] - 1) * 100,
-            )
-        )
-    return outcomes
+        indices.append(index)
+    return indices
 
 
 def history_dimension_score(history: HistoricalPerformance) -> float | None:
@@ -112,4 +124,3 @@ def history_dimension_score(history: HistoricalPerformance) -> float | None:
     if history.win_rate_3d is not None:
         score += (history.win_rate_3d - 50) * 0.1
     return round(clamp(score), 2)
-
