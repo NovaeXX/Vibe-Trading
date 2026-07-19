@@ -3,8 +3,11 @@ from datetime import datetime, timezone
 import pytest
 
 from novae_api.models.global_observation import (
+    AiIndustryCategory,
     DataAvailability,
     DataStamp,
+    IndustryIndexSummary,
+    IndustryMarketSummary,
     ObservationValue,
 )
 from novae_api.models.instruments import InstrumentId, MarketCode
@@ -74,6 +77,102 @@ def market_weight(result, market: MarketCode) -> float:
         for item in result.constituents
         if item.instrument.market is market
     )
+
+
+def industry_summary(
+    industry_id: str,
+    change_pct: float | None,
+    *,
+    category: str,
+    available: bool = True,
+) -> IndustryIndexSummary:
+    stamp = DataStamp(
+        source="novae_basket",
+        as_of=AS_OF if available else None,
+        availability=(
+            DataAvailability.LIVE if available else DataAvailability.UNAVAILABLE
+        ),
+    )
+    return IndustryIndexSummary(
+        id=industry_id,
+        name=industry_id,
+        value=(1000 * (1 + change_pct / 100) if change_pct is not None else None),
+        change_pct=change_pct,
+        unit="点",
+        stamp=stamp,
+        category=category,
+        method="novae_basket",
+        markets=[MarketCode.US, MarketCode.A],
+        coverage_pct=100 if available else 0,
+        market_summaries=[
+            IndustryMarketSummary(
+                id=f"{industry_id}:A",
+                name=industry_id,
+                value=(1000 * (1 + change_pct / 100) if change_pct is not None else None),
+                change_pct=change_pct,
+                unit="点",
+                stamp=stamp,
+                market=MarketCode.A,
+                method="novae_basket",
+                coverage_pct=100 if available else 0,
+            ),
+        ],
+    )
+
+
+def test_ai_chain_aggregate_uses_equal_category_and_intra_category_weights() -> None:
+    categories = [
+        AiIndustryCategory(
+            id="compute",
+            name="算力芯片",
+            industries=[
+                industry_summary("gpu", 4, category="算力芯片"),
+                industry_summary("cpu", 2, category="算力芯片"),
+            ],
+        ),
+        AiIndustryCategory(
+            id="storage",
+            name="存储系统",
+            industries=[industry_summary("hbm", -1, category="存储系统")],
+        ),
+    ]
+
+    result = IndustryIndexEngine().aggregate_ai_chain(categories)
+
+    assert result.change_pct == pytest.approx(1.0)
+    assert result.value == pytest.approx(1010.0)
+    assert result.coverage_pct == 100
+    assert result.market_summaries[0].market is MarketCode.A
+    assert result.market_summaries[0].change_pct == pytest.approx(1.0)
+
+
+def test_ai_chain_aggregate_returns_no_value_below_minimum_coverage() -> None:
+    categories = [
+        AiIndustryCategory(
+            id="compute",
+            name="算力芯片",
+            industries=[industry_summary("gpu", 4, category="算力芯片")],
+        ),
+        AiIndustryCategory(
+            id="storage",
+            name="存储系统",
+            industries=[
+                industry_summary(
+                    "hbm",
+                    None,
+                    category="存储系统",
+                    available=False,
+                ),
+            ],
+        ),
+    ]
+
+    result = IndustryIndexEngine().aggregate_ai_chain(categories)
+
+    assert result.value is None
+    assert result.change_pct is None
+    assert result.coverage_pct == 50
+    assert result.stamp.availability is DataAvailability.UNAVAILABLE
 
 
 def test_official_index_wins_over_novae_basket() -> None:

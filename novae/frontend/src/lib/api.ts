@@ -100,6 +100,7 @@ export interface GlobalObservationPayload {
   generated_at: string;
   macro_factors: ObservationValue[];
   global_industries: IndustryIndexSummary[];
+  ai_chain_index: IndustryIndexSummary | null;
   ai_categories: AiIndustryCategory[];
   warnings: DataWarning[];
 }

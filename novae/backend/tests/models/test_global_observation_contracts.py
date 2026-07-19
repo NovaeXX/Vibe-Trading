@@ -80,6 +80,7 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
         generated_at=datetime(2026, 7, 15, 2, 31, tzinfo=timezone.utc),
         macro_factors=[missing, market_index],
         global_industries=[],
+        ai_chain_index=cpo,
         ai_categories=[
             AiIndustryCategory(id="high-speed-interconnect", name="高速互联", industries=[cpo]),
         ],
@@ -89,6 +90,8 @@ def test_snapshot_keeps_missing_values_and_rejects_duplicate_markets() -> None:
     assert snapshot.macro_factors[0].value is None
     assert snapshot.model_dump(mode="json")["macro_factors"][1]["market"] == "A"
     assert snapshot.ai_categories[0].industries[0].markets == [MarketCode.US, MarketCode.A]
+    assert snapshot.ai_chain_index is not None
+    assert snapshot.ai_chain_index.id == "cpo"
     assert snapshot.model_dump(mode="json")["ai_categories"][0]["industries"][0]["market_summaries"][0]["market"] == "A"
 
     with pytest.raises(ValidationError, match="duplicate market"):

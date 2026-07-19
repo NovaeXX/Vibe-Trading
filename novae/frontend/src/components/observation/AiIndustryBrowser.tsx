@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 
 import type { AiIndustryCategory, IndustryIndexSummary } from "../../lib/api";
 import { formatNumber, formatPct, movementClass } from "../../lib/format";
@@ -47,108 +47,25 @@ interface AiIndustryBrowserProps {
   onSelect: (industry: IndustryIndexSummary) => void;
 }
 
-function categoryElementId(categoryId: string): string {
-  const encoded = Array.from(categoryId, (character) => (
-    character.codePointAt(0)?.toString(36) ?? "0"
-  )).join("-");
-  return `ai-category-${encoded || "empty"}`;
-}
-
 export function AiIndustryBrowser({
   categories,
   onSelect,
 }: AiIndustryBrowserProps) {
-  const visibleCategories = useMemo(
-    () => categories.filter((category) => category.industries.length > 0),
+  const industries = useMemo(
+    () => categories.flatMap((category) => category.industries),
     [categories],
   );
-  const [activeId, setActiveId] = useState(() => visibleCategories[0]?.id ?? "");
-  const sectionRefs = useRef(new Map<string, HTMLElement>());
-
-  useEffect(() => {
-    setActiveId((current) => (
-      visibleCategories.some((category) => category.id === current)
-        ? current
-        : visibleCategories[0]?.id ?? ""
-    ));
-  }, [visibleCategories]);
-
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return undefined;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visibleEntry = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
-        const categoryId = visibleEntry?.target.getAttribute("data-ai-category-id");
-        if (categoryId) setActiveId(categoryId);
-      },
-      {
-        rootMargin: "-12% 0px -64% 0px",
-        threshold: [0, 0.25, 0.5, 0.75],
-      },
-    );
-
-    visibleCategories.forEach((category) => {
-      const section = sectionRefs.current.get(category.id);
-      if (section) observer.observe(section);
-    });
-
-    return () => observer.disconnect();
-  }, [visibleCategories]);
-
-  if (visibleCategories.length === 0) return null;
-
-  const chooseCategory = (categoryId: string) => {
-    setActiveId(categoryId);
-    sectionRefs.current.get(categoryId)?.scrollIntoView({
-      block: "start",
-      behavior: "smooth",
-    });
-  };
+  if (industries.length === 0) return null;
 
   return (
     <div className="ai-industry-browser">
-      <nav className="ai-industry-rail" aria-label="AI 产业链分类">
-        {visibleCategories.map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            aria-controls={categoryElementId(category.id)}
-            aria-current={activeId === category.id ? "true" : undefined}
-            onClick={() => chooseCategory(category.id)}
-          >
-            {category.name}
-          </button>
-        ))}
-      </nav>
-
-      <div className="ai-industry-sections">
-        {visibleCategories.map((category) => (
-          <section
-            className="ai-category-section"
-            data-ai-category-id={category.id}
-            id={categoryElementId(category.id)}
-            key={category.id}
-            ref={(node) => {
-              if (node) sectionRefs.current.set(category.id, node);
-              else sectionRefs.current.delete(category.id);
-            }}
-          >
-            <header>
-              <h2>{category.name}</h2>
-            </header>
-            <div className="industry-index-grid">
-              {category.industries.map((industry) => (
-                <IndustryCard
-                  key={industry.id}
-                  industry={industry}
-                  onSelect={onSelect}
-                />
-              ))}
-            </div>
-          </section>
+      <div className="industry-index-grid">
+        {industries.map((industry) => (
+          <IndustryCard
+            key={`${industry.category}:${industry.id}`}
+            industry={industry}
+            onSelect={onSelect}
+          />
         ))}
       </div>
     </div>

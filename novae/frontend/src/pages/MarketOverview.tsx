@@ -292,6 +292,14 @@ export function MarketOverview({
       .filter((category) => category.industries.length > 0),
     [market, snapshot?.ai_categories],
   );
+  const visibleAiChainIndex = useMemo(
+    () => (
+      snapshot?.ai_chain_index
+        ? projectIndustryForMarket(snapshot.ai_chain_index, market)
+        : null
+    ),
+    [market, snapshot?.ai_chain_index],
+  );
   const displayedIndustryDetail = useMemo(() => {
     if (!industryDetail || market === "ALL") return industryDetail;
     return {
@@ -463,6 +471,11 @@ export function MarketOverview({
                     <p>按算力芯片、存储系统、高速互联、服务器与网络、半导体制造、核心元件、数据中心基础设施、算力服务八类组织。</p>
                   </InfoPopover>
                 </div>
+                {visibleAiChainIndex ? (
+                  <div className="ai-chain-summary-grid">
+                    <ObservationCard value={visibleAiChainIndex} />
+                  </div>
+                ) : null}
                 <AiIndustryBrowser
                   categories={visibleAiCategories}
                   onSelect={selectIndustry}

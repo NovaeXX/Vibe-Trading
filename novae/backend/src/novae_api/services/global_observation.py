@@ -307,6 +307,7 @@ class GlobalObservationService:
             )
 
         self._latest_details = details
+        ai_chain_index = self._index_engine.aggregate_ai_chain(ai_categories)
         return GlobalObservationSnapshot(
             generated_at=now,
             macro_factors=[
@@ -319,6 +320,7 @@ class GlobalObservationService:
                 if factor_id in market_index_values
             ],
             global_industries=global_summaries,
+            ai_chain_index=ai_chain_index,
             ai_categories=ai_categories,
             warnings=self._deduplicate_warnings(warnings),
         ), refresh_needed

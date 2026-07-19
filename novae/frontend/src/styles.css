@@ -4381,8 +4381,7 @@ button {
 }
 
 .observation-section-heading,
-.ai-chain-heading,
-.ai-category-section > header {
+.ai-chain-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4391,8 +4390,7 @@ button {
 }
 
 .observation-section-heading h2,
-.ai-chain-heading h2,
-.ai-category-section h2 {
+.ai-chain-heading h2 {
   margin: 0;
   color: var(--ink);
   font-size: 18px;
@@ -4400,8 +4398,7 @@ button {
 }
 
 .observation-section-heading h2::before,
-.ai-chain-heading h2::before,
-.ai-category-section > header h2::before {
+.ai-chain-heading h2::before {
   display: inline-block;
   width: 3px;
   height: 17px;
@@ -4832,17 +4829,15 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
-.ai-industry-browser,
-.ai-industry-sections {
+.ai-industry-browser {
   min-width: 0;
 }
 
-.ai-industry-rail {
-  display: none;
-}
-
-.ai-industry-sections {
+.ai-chain-summary-grid {
   display: grid;
+  max-width: 360px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px 0 4px;
 }
 
 .ai-chain-heading {
@@ -4852,10 +4847,8 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
-.ai-category-section {
-  min-width: 0;
-  padding: 18px 0 21px;
-  border-bottom: 1px solid var(--border);
+.ai-industry-browser {
+  margin-top: 10px;
 }
 
 .observation-loading {
@@ -5163,19 +5156,17 @@ button {
   }
 
   .observation-section,
-  .ai-category-section {
+  .ai-chain-panel {
     padding: 12px 0 14px;
   }
 
   .observation-section-heading h2,
-  .ai-chain-heading h2,
-  .ai-category-section h2 {
+  .ai-chain-heading h2 {
     font-size: 16px;
   }
 
   .observation-section-heading h2::before,
-  .ai-chain-heading h2::before,
-  .ai-category-section > header h2::before {
+  .ai-chain-heading h2::before {
     height: 15px;
     margin-right: 7px;
   }
@@ -5264,82 +5255,12 @@ button {
   }
 
   .ai-industry-browser {
-    display: grid;
-    grid-template-columns: 84px minmax(0, 1fr);
-    align-items: start;
-    gap: 8px;
     padding-top: 8px;
-  }
-
-  .ai-industry-rail {
-    position: sticky;
-    top: 8px;
-    display: flex;
-    max-height: calc(100dvh - 172px);
-    min-width: 0;
-    flex-direction: column;
-    align-self: start;
-    border-right: 1px solid var(--border);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-
-  .ai-industry-rail::-webkit-scrollbar {
-    display: none;
-  }
-
-  .ai-industry-rail button {
-    width: 100%;
-    min-height: 44px;
-    padding: 7px 7px 7px 8px;
-    border: 0;
-    border-left: 2px solid transparent;
-    color: var(--muted);
-    background: transparent;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.35;
-    text-align: left;
-  }
-
-  .ai-industry-rail button:hover {
-    color: var(--ink);
-    background: rgba(255, 255, 255, 0.025);
-  }
-
-  .ai-industry-rail button[aria-current="true"] {
-    border-left-color: var(--accent);
-    color: var(--accent);
-    background: var(--accent-soft);
-  }
-
-  .ai-industry-rail button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -3px;
-  }
-
-  .ai-industry-sections {
-    gap: 0;
-  }
-
-  .ai-category-section {
-    padding: 0 0 12px;
-    scroll-margin-top: 8px;
-  }
-
-  .ai-category-section + .ai-category-section {
-    padding-top: 12px;
-  }
-
-  .ai-category-section > header {
-    min-height: 26px;
   }
 
   .ai-industry-browser .industry-index-grid {
     gap: 7px;
-    margin-top: 7px;
+    margin-top: 0;
   }
 
   .ai-industry-browser .industry-index-card {

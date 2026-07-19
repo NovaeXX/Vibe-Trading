@@ -90,6 +90,7 @@ class GlobalObservationSnapshot(ContractModel):
     generated_at: datetime
     macro_factors: list[ObservationValue]
     global_industries: list[IndustryIndexSummary]
+    ai_chain_index: IndustryIndexSummary | None = None
     ai_categories: list[AiIndustryCategory]
     warnings: list[DataWarning] = Field(default_factory=list)
 

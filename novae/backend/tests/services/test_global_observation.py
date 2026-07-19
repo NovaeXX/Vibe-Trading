@@ -241,6 +241,8 @@ def test_snapshot_aggregates_macro_global_and_ai_sections_and_uses_cache() -> No
     assert first.global_industries[0].name == "AI算力"
     assert first.ai_categories[0].name == "算力芯片"
     assert first.ai_categories[0].industries[0].id == "ai-compute"
+    assert first.ai_chain_index is not None
+    assert first.ai_chain_index.value is not None
     assert {item.market for item in first.global_industries[0].market_summaries} == {
         MarketCode.US,
         MarketCode.A,

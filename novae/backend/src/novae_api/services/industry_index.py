@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 
 from novae_api.models.global_observation import (
+    AiIndustryCategory,
     DataAvailability,
     DataStamp,
     IndustryConstituent,
@@ -157,6 +158,150 @@ def _usable(quote: ObservationValue | None) -> bool:
 
 
 class IndustryIndexEngine:
+    def aggregate_ai_chain(
+        self,
+        categories: Sequence[AiIndustryCategory],
+    ) -> IndustryIndexSummary:
+        change_pct, coverage_pct, stamp = self._aggregate_categories(categories)
+        markets = [
+            market
+            for market in MarketCode
+            if any(
+                summary.market is market
+                for category in categories
+                for industry in category.industries
+                for summary in industry.market_summaries
+            )
+        ]
+        market_summaries: list[IndustryMarketSummary] = []
+        for market in markets:
+            market_change, market_coverage, market_stamp = self._aggregate_categories(
+                categories,
+                market=market,
+            )
+            market_summaries.append(
+                IndustryMarketSummary(
+                    id=f"ai-chain:{market.value}",
+                    name="AI 产业链综合",
+                    value=(
+                        BASE_INDEX_VALUE * (1 + market_change / 100)
+                        if market_change is not None
+                        else None
+                    ),
+                    change_pct=market_change,
+                    unit="点",
+                    stamp=market_stamp,
+                    market=market,
+                    method="novae_basket",
+                    coverage_pct=market_coverage,
+                ),
+            )
+        return IndustryIndexSummary(
+            id="ai-chain",
+            name="AI 产业链综合",
+            value=(
+                BASE_INDEX_VALUE * (1 + change_pct / 100)
+                if change_pct is not None
+                else None
+            ),
+            change_pct=change_pct,
+            unit="点",
+            stamp=stamp,
+            category="AI 产业链",
+            method="novae_basket",
+            markets=markets,
+            coverage_pct=coverage_pct,
+            missing_markets=[
+                summary.market
+                for summary in market_summaries
+                if summary.value is None
+            ],
+            market_summaries=market_summaries,
+        )
+
+    def _aggregate_categories(
+        self,
+        categories: Sequence[AiIndustryCategory],
+        *,
+        market: MarketCode | None = None,
+    ) -> tuple[float | None, float, DataStamp]:
+        category_rows: list[list[ObservationValue]] = []
+        for category in categories:
+            if market is None:
+                rows: list[ObservationValue] = list(category.industries)
+            else:
+                rows = [
+                    summary
+                    for industry in category.industries
+                    for summary in industry.market_summaries
+                    if summary.market is market
+                ]
+            if rows:
+                category_rows.append(rows)
+
+        weighted: list[tuple[ObservationValue, float]] = []
+        category_count = len(category_rows)
+        for rows in category_rows:
+            item_weight = 1 / category_count / len(rows)
+            weighted.extend((row, item_weight) for row in rows)
+        usable = [
+            (row, weight)
+            for row, weight in weighted
+            if _usable(row)
+        ]
+        covered_weight = sum(weight for _, weight in usable)
+        coverage_pct = min(100.0, covered_weight * 100)
+        enough_coverage = covered_weight + 1e-12 >= MINIMUM_COVERAGE
+        change_pct = (
+            sum((row.change_pct or 0) * weight for row, weight in usable)
+            / covered_weight
+            if enough_coverage and covered_weight > 0
+            else None
+        )
+        return (
+            round(change_pct, 4) if change_pct is not None else None,
+            round(coverage_pct, 1),
+            self._aggregate_stamp(
+                [row for row, _ in usable],
+                coverage_pct=coverage_pct,
+                enough_coverage=enough_coverage,
+            ),
+        )
+
+    @staticmethod
+    def _aggregate_stamp(
+        rows: Sequence[ObservationValue],
+        *,
+        coverage_pct: float,
+        enough_coverage: bool,
+    ) -> DataStamp:
+        if not enough_coverage:
+            availability = DataAvailability.UNAVAILABLE
+        elif coverage_pct < 100 - 1e-9:
+            availability = DataAvailability.STALE
+        else:
+            availability = max(
+                (row.stamp.availability for row in rows),
+                key=AVAILABILITY_PRIORITY.__getitem__,
+                default=DataAvailability.UNAVAILABLE,
+            )
+        timestamps = [row.stamp.as_of for row in rows if row.stamp.as_of is not None]
+        delays = [
+            row.stamp.delay_minutes
+            for row in rows
+            if row.stamp.delay_minutes is not None
+        ]
+        return DataStamp(
+            source="novae_ai_chain",
+            as_of=min(timestamps) if timestamps else None,
+            availability=availability,
+            delay_minutes=max(delays) if delays else None,
+            message=(
+                "八类产业等权，类内子指数等权；"
+                f"有效权重覆盖率 {coverage_pct:.1f}%"
+            ),
+        )
+
     def calculate(
         self,
         industry: IndustryDefinition,

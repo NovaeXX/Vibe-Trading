@@ -69,6 +69,44 @@ const snapshot: GlobalObservationPayload = {
       ],
     },
   ],
+  ai_chain_index: {
+    id: "ai-chain",
+    name: "AI 产业链综合",
+    value: 1022,
+    change_pct: 2.2,
+    unit: "点",
+    stamp: {
+      source: "novae_ai_chain",
+      as_of: "2026-07-15T02:00:00Z",
+      availability: "live",
+      delay_minutes: 0,
+      message: "八类产业等权，类内子指数等权",
+    },
+    category: "AI 产业链",
+    method: "novae_basket",
+    markets: ["US", "A"],
+    coverage_pct: 100,
+    missing_markets: [],
+    market_summaries: [
+      {
+        id: "ai-chain:A",
+        name: "AI 产业链综合",
+        value: 1030,
+        change_pct: 3,
+        unit: "点",
+        market: "A",
+        method: "novae_basket",
+        coverage_pct: 100,
+        stamp: {
+          source: "novae_ai_chain",
+          as_of: "2026-07-15T02:00:00Z",
+          availability: "live",
+          delay_minutes: 0,
+          message: null,
+        },
+      },
+    ],
+  },
   ai_categories: [
     {
       id: "interconnect",
@@ -206,7 +244,7 @@ describe("MarketOverview", () => {
 
     await user.click(await screen.findByRole("tab", { name: "AI 产业链" }));
 
-    expect(screen.getByRole("heading", { name: "高速互联" })).toBeInTheDocument();
+    expect(screen.getByText("AI 产业链综合")).toBeInTheDocument();
     expect(screen.getByText("CPO / 共封装光学")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "A股" })).toBeInTheDocument();
     expect(screen.queryByText("覆盖 100%")).not.toBeInTheDocument();
@@ -229,8 +267,9 @@ describe("MarketOverview", () => {
 
     await user.click(screen.getByRole("tab", { name: "AI 产业链" }));
     expect(
-      screen.getByRole("navigation", { name: "AI 产业链分类" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("navigation", { name: "AI 产业链分类" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "高速互联" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "A股" }));
     expect(screen.getByText("+4.20%")).toBeInTheDocument();
