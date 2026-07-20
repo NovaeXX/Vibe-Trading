@@ -422,6 +422,29 @@ export interface PortfolioPositionsResponse {
   quote_warning?: string | null;
 }
 
+export interface DecisionSnapshot {
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  quote: MarketQuote;
+  score: number | null;
+  confidence: number;
+  risk_gate: RiskGate;
+  risk_flags: string[];
+  technical?: TechnicalSnapshot | null;
+  entry_plan: EntryPlan;
+  generated_at: string;
+  data_as_of: string;
+  warnings: string[];
+}
+
+export interface DecisionSnapshotBatch {
+  snapshots: DecisionSnapshot[];
+  errors: Record<string, string>;
+}
+
+export type DecisionSnapshotLoader = (codes: string[]) => Promise<DecisionSnapshotBatch>;
+
 export type DiagnosisDimensionCode =
   | "technical"
   | "news"
@@ -918,6 +941,22 @@ export function deletePortfolioPosition(
     `/api/novae/v1/portfolios/positions/${encodeURIComponent(market)}/${encodeURIComponent(symbol)}`,
     "DELETE",
     "持仓删除失败",
+  );
+}
+
+export function getStockDecision(code: string): Promise<DecisionSnapshot> {
+  return readJson(
+    "/api/novae/v1/stocks/" + encodeURIComponent(code) + "/decision",
+    "股票决策快照读取失败",
+  );
+}
+
+export function getStockDecisions(codes: string[]): Promise<DecisionSnapshotBatch> {
+  return writeJson(
+    "/api/novae/v1/stocks/decisions",
+    "POST",
+    "自选股决策快照读取失败",
+    { codes },
   );
 }
 

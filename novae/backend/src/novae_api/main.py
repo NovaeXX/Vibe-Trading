@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from novae_api.api.routes.auth import is_request_authorized, router as auth_router
 from novae_api.api.routes.diagnosis import router as diagnosis_router
+from novae_api.api.routes.decisions import router as decisions_router
 from novae_api.api.routes.health import router as health_router
 from novae_api.api.routes.global_observation import router as global_observation_router
 from novae_api.api.routes.announcements import router as announcements_router
@@ -26,6 +27,7 @@ app = FastAPI(
 app.state.job_authorizer = is_request_authorized
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(diagnosis_router, prefix=settings.api_prefix)
+app.include_router(decisions_router, prefix=settings.api_prefix)
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(global_observation_router, prefix=settings.api_prefix)
 app.include_router(announcements_router, prefix=settings.api_prefix)
