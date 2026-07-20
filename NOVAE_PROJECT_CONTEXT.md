@@ -5,7 +5,7 @@
 ## 1. 一句话状态
 
 - NOVAE 已作为独立 A 股投研网页系统上线：<https://36.151.146.124/>。
-- 当前生产版本：`/opt/novae/releases/20260721-66304ae`，服务 `novae-api.service`，日报 timer 已启用。
+- 当前生产版本：`/opt/novae/releases/20260721-29ae620`，服务 `novae-api.service`，日报 timer 已启用。
 - 当前 Git 分支：`feature/mobile-decision-news-workspace`。
 - 移动端决策卡、自选持仓诊股、日报定时生成、产业去重和实时状态降级已完成代码与全量测试。
 - 旧 Berkshire/Vibe AI 投研系统暂停维护，活动产品代码只看 `novae/`。
@@ -244,8 +244,8 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 - 地址：<https://36.151.146.124/>
 - SSH：`ssh -i "E:\AI\项目\miyao7.pem" root@36.151.146.124`，密钥别名 `miyao7`。
 - API：`127.0.0.1:8770`；数据库：`/var/lib/novae/novae.db`。
-- 当前发布：`/opt/novae/releases/20260721-66304ae`。
-- 上一个完整回滚点：`/opt/novae/releases/20260720-30c0beb`；回滚时同时停用新增日报 timer。
+- 当前发布：`/opt/novae/releases/20260721-29ae620`。
+- 上一个完整回滚点：`/opt/novae/releases/20260721-66304ae`。
 - 发布方式：前端在本机构建；只打包 `backend/src`、`backend/pyproject.toml`、`frontend/dist`、`deploy`；上传为新 release，原子切换 `backend/frontend/deploy` symlink，只重启 `novae-api.service`。
 
 ## 11. Git 交接信息
