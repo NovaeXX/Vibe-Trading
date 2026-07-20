@@ -9,6 +9,7 @@ User=novae
 Group=novae
 WorkingDirectory=/opt/novae/backend
 Environment=HOME=/var/lib/novae
+Environment=PYTHONPATH=/opt/novae/backend/src
 EnvironmentFile=/etc/novae/novae.env
 ExecStart=/opt/novae/venv/bin/python -m novae_api.commands.daily_report
 TimeoutStartSec=15min
