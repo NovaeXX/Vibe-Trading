@@ -5,9 +5,9 @@
 ## 1. 一句话状态
 
 - NOVAE 已作为独立 A 股投研网页系统上线：<https://36.151.146.124/>。
-- 当前生产版本：`/opt/novae/releases/20260718-baafbc8`，服务 `novae-api.service`。
-- 当前 Git 分支：`feature/radar-stability-mobile-density`。
-- 雷达 V2、盘中时机、交易区间和移动端密度优化已完成代码、测试、视觉验收和生产发布。
+- 当前生产基线：`/opt/novae/releases/20260720-30c0beb`；本轮待发布提交为 `19451cb`。
+- 当前 Git 分支：`feature/mobile-decision-news-workspace`。
+- 移动端决策卡、自选持仓诊股、日报定时生成、产业去重和实时状态降级已完成代码与全量测试。
 - 旧 Berkshire/Vibe AI 投研系统暂停维护，活动产品代码只看 `novae/`。
 
 ## 2. 项目目标与范围
@@ -23,7 +23,7 @@
 3. **高倍潜力**：A 股 6-24 个月候选，深度财务 120，只展示前 100。
 4. **自选股**：浏览器本地优先；授权后可同步服务器。
 5. **每日日报**：从上个 A 股交易日收盘到当前，读取 NOVAE News，按新闻类别和影响对象分析看涨/看跌/中性/待判断，并保存历史版本。
-6. **个股详情**：日 K、评分拆解、风险与缺失、公告全文；日 K 支持 MA5/10/20/30/60/200。
+6. **个股详情**：日 K、评分拆解、五维诊股、风险与缺失、公告全文；日 K 支持 MA5/10/20/30/60。
 
 ### 暂不扩展
 
@@ -71,7 +71,7 @@ E:\AI\项目\berkshire
 
 ### 市场总览
 
-- 当前数据合同为 **19 个宏观/主要指数、22 个全球产业、8 个 AI 产业分类**。
+- 当前数据合同为 **19 个宏观/主要指数、22 个全球产业、8 个 AI 产业分类**；AI 页面实际展示 23 个去重后的细分指数。
 - 顶部一级 Tab：`全球市场 / AI 产业链`；二级 Tab：`全部 / A股 / 美股 / 韩股 / 日股`。
 - 用户手动选择市场后保存浏览器；未手动选择时根据主要市场交易时段自动判断，否则显示全部。
 - `全部`产业值使用跨市场龙头加权，标签为 `龙头综合`，同一发行人不去重，例如 `000660` 与 `SKHY` 都参与。
@@ -88,7 +88,7 @@ E:\AI\项目\berkshire
 - 确信度由数据完整度 60%、样本量 20%、证据一致性 20% 构成。
 - 风险闸门已接入 ST/退市、停牌、重大减持、监管、解禁、龙虎榜异常、极端波动、涨停不可追价及风险数据完整性。
 - 盘中榜单和可见股票行情每 30 秒刷新；页面同时展示稳定评分与盘中时机，避免把两种时间尺度混为一个数字。
-- 入场状态已实现：条件就绪、等待回踩、等待确认、不可追价、风险阻断、数据不足；普通进入/退出需要连续两个不同时间点确认，严重风险可立即退出，交易日、30 分钟失效和评分指纹变化会重置旧状态。
+- 列表操作建议收敛为：可入场、等待机会、暂不参与、风险回避；盘中行情缺失、过期或无时间戳统一降为等待确认，不再把技术性“数据不足”当作用户操作建议。可入场需要连续两个不同时间点确认，风险阻断立即生效。
 - 个股详情提供建议买入区间、目标区间、止损位和风险收益比；当前状态与静态触发规则分开展示，不构成收益承诺。
 
 ### 高倍潜力
@@ -100,25 +100,25 @@ E:\AI\项目\berkshire
 
 ### 自选股、详情与日报
 
-- 自选股以 `localStorage` 为第一存储，未授权也可完整使用；授权后支持跨设备服务器同步。
+- 自选股以 `localStorage` 为第一存储，未授权也可完整使用；加入持仓即加入自选，支持数量、成本、现价、市值和按需五维诊股；授权后支持跨设备服务器同步。
 - 设置页只有一个主要凭证入口；个人 API Key 只保存在当前浏览器，不写入服务器数据库。
 - 个股详情将 1 分钟 K 改为 260 个交易日的日 K，默认观察约 120 日，支持缩放和六条均线。
 - 公告支持列表和全文；风险数据包含龙虎榜、解禁、公告等证据。
-- 日报只保留能映射到股票、指数或大宗商品的新闻；最多选择 60 个重要事件进行 AI 分析并保存历史。
+- 日报只保留能映射到股票、指数或大宗商品的新闻；界面精简为政策宏观、产业公司、资本市场、大宗跨市 4 类。交易日 08:30 自动生成一次，页面进入只读取，其他时间仅手动生成。
 - AI 支持 Codex OAuth/SDK 路径和 OpenAI-compatible 个人模型 API。Codex 路径消耗 Codex 账号额度，不能直接使用 ChatGPT 网页/移动端的独立消息额度。
 
 ## 5. 当前开发状态与下一步
 
 ### 正在开发
 
-- 当前代码、测试、视觉 QA、生产发布和线上冒烟均已完成；没有未完成的业务代码。
+- 当前代码与自动化回归已完成；待执行生产发布、线上 timer/接口/页面冒烟与移动端实机复核。
 - 未跟踪的 `.tmp/`、`.pnpm-store/`、`novae/frontend/pnpm-lock.yaml`、`novae/frontend/pnpm-workspace.yaml` 是本地验收或误触 pnpm 生成物，不属于产品提交，不得误纳入发布。
 
 ### 下一步优先级
 
 1. **P0 交易时段巡检**：在盘前、盘中、午间、收盘后分别核对 `trade_date`、`as_of`、价格、涨跌幅、稳定评分、盘中时机和 30 秒刷新；发现问题先写回归测试再修复。
 2. **P0 数据真实性守门**：持续抽样与交易所/券商公开行情对照；上游失败时显示缓存时间或不可用，不得使用样例数据、随机值或无标签降级值。
-3. **P1 日报实盘验证**：核对 NOVAE News 的窗口、去重、实体映射和 60 条事件筛选；用当前授权方式生成一次新日报并检查中英文标题、影响对象与方向。
+3. **P1 日报实盘验证**：确认 `novae-daily-report.timer` 在交易日 08:30 触发一次，页面进入不生成；核对 4 类筛选、新闻窗口、实体映射和历史版本。
 4. **P1 跨设备自选**：若确实需要跨设备，再验证授权码登录、服务器同步和退出；匿名状态出现 `/watchlists` 401 是预期的本地回落，不是页面故障。
 5. **P2 性能**：当前 ECharts 日 K 为懒加载，但构建有约 586 KB 的独立 K 线 chunk 警告；只有实测影响加载时再拆包。
 6. **P2 Git 收口**：稳定运行一段时间后再决定是否合并到 `main`；不要未经确认删除当前功能分支。
@@ -179,6 +179,8 @@ E:\AI\项目\berkshire
 | `novae/backend/src/novae_api/scoring/risk_gate.py` | 风险闸门 |
 | `novae/backend/src/novae_api/scoring/multibagger.py` | 高倍潜力算法 |
 | `novae/backend/src/novae_api/services/daily_report.py` | 新闻日报生成和版本保存 |
+| `novae/backend/src/novae_api/services/scheduled_daily_report.py` | 交易日、08:30 窗口、当日去重和运行中守卫 |
+| `novae/backend/src/novae_api/commands/daily_report.py` | systemd 调用的服务器 Codex 日报命令 |
 | `novae/frontend/src/app/App.tsx` | 五个主页面入口 |
 | `novae/frontend/src/pages/MarketOverview.tsx` | 市场总览和跨市场筛选 |
 | `novae/frontend/src/pages/Radar.tsx` | 实时雷达 |
@@ -187,7 +189,7 @@ E:\AI\项目\berkshire
 | `novae/frontend/src/pages/DailyReport.tsx` | 每日日报与历史入口 |
 | `novae/frontend/src/components/stock/KlineChart.tsx` | 日 K 和均线 |
 | `novae/frontend/src/styles.css` | 统一桌面/移动端视觉规范 |
-| `novae/deploy/` | 生产 systemd、Nginx、证书和 token 同步模板 |
+| `novae/deploy/` | 生产 systemd、日报 timer、Nginx、证书和 token 同步模板 |
 
 ## 8. 已知问题与事实边界
 
@@ -196,7 +198,7 @@ E:\AI\项目\berkshire
 - 匿名访问会收到服务器自选接口 401，前端自动转为本地自选；只有用户明确要求跨设备同步时才需要授权。
 - NOVAE News 的原始英文标题可能保留英文；中文摘要和影响结论由分析层输出。不要未经证据翻译或改写原始事实。
 - K 线 chunk 体积有构建警告，但已懒加载，不阻塞市场总览首屏。
-- Codex 内置浏览器已重新验证：本地 `4174` 和 `5173` 均可稳定打开，截图分别约 `31ms` 和 `29ms`，没有桌面客户端崩溃或控制台错误。公网 HTTPS 直接导航曾有一次辅助通道超时并自动重置，但主程序未退出；生产冒烟使用公网 HTTPS、API 与静态资源哈希核对，视觉验收继续优先本地同构页面。
+- Codex 内置浏览器曾出现客户端闪退，后续视觉 QA 按根目录 `AGENTS.md`：先做不超过 10 秒健康检查，仅恢复一次；失败则用静态预览或外部浏览器，不反复长时间等待。
 - 生产公网是 IP HTTPS，证书由 `novae-ip-cert-renew.timer` 定时续期；不要因普通前端发布修改 Nginx 或证书。
 - 本文件记录的生产版本是最后一次已验证基线；新会话仍需先查询线上 symlink、服务状态和接口 `as_of`，不能把文档时间当实时行情时间。
 
@@ -235,20 +237,20 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 & "E:\AI\node.js\npm.cmd" --prefix novae/frontend run build
 ```
 
-最后一次完整验证结果：后端 `376 passed`；前端 `24` 个测试文件、`94 passed`；TypeScript 类型检查和生产构建成功。新代码合入前必须重新运行，不能沿用此数字代替当前验证。
+最后一次完整验证结果：后端 `428 passed`；前端 `29` 个测试文件、`113 passed`；TypeScript 类型检查和生产构建成功。构建仅保留 ECharts 大 chunk 警告。
 
 ### 生产环境
 
 - 地址：<https://36.151.146.124/>
 - SSH：`ssh -i "E:\AI\项目\miyao7.pem" root@36.151.146.124`，密钥别名 `miyao7`。
 - API：`127.0.0.1:8770`；数据库：`/var/lib/novae/novae.db`。
-- 当前发布：`/opt/novae/releases/20260718-baafbc8`。
-- 上一个回滚点：`/opt/novae/releases/20260716-ff05223`。
+- 当前发布：`/opt/novae/releases/20260720-30c0beb`。
+- 上一个回滚点：`/opt/novae/releases/20260720-8a8775c`。
 - 发布方式：前端在本机构建；只打包 `backend/src`、`backend/pyproject.toml`、`frontend/dist`、`deploy`；上传为新 release，原子切换 `backend/frontend/deploy` symlink，只重启 `novae-api.service`。
 
 ## 11. Git 交接信息
 
-- 当前分支：`feature/radar-stability-mobile-density`。
+- 当前分支：`feature/mobile-decision-news-workspace`。
 - 本轮核心提交：
   - `83b8828`：稳定研究评分与交易区间。
   - `b1e1dfd`：连续盘中时机评分。
@@ -257,6 +259,12 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
   - `4db7f90..32db28e`：雷达/高倍潜力移动卡片统一与几何校正。
   - `f7082bb..2502515`：AI 产业链移动分类导航和稳定性。
   - `e49ce70`：指数截断、详情状态语义和自选股短列表修复。
+  - `7549e84`：稳定雷达操作建议。
+  - `e6ad878`：确定性的个股决策快照。
+  - `f54117e`：移动端 24px 决策卡、自选持仓与操作建议。
+  - `2312ea9`：4 类新闻日报与交易日 08:30 定时生成。
+  - `b5cd795`：产业板块去重。
+  - `19451cb`：过期行情降为等待确认，详情文案明确化。
 - 不要只看计划文件的 checkbox；用 `git log`、测试和生产接口判断实际状态。
 
 ## 12. 新会话启动提示词
@@ -275,7 +283,7 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 - 全程中文，站在产品经理、体验设计师和高级工程师视角说明方案、影响和验证证据；需要产品决策时给出明确建议。
 - 数据真实性优先：禁止样例、随机值和无标签降级；缺失或缓存必须明确展示来源与时间。
 - 个人 API Key 只保存在用户浏览器；不得泄露授权码规则、Cookie、OAuth token 或生产环境秘密。
-- 涉及 UI/交互时调用 Product Design 插件，保持当前深绿荧光绿高密度风格并完成桌面、平板、移动端外部 Chrome 视觉回归；不要打开 Codex 内置浏览器访问本地 5173。
+- 涉及 UI/交互时调用 Product Design 插件，保持当前深绿荧光绿高密度风格并完成桌面、平板、移动端视觉回归；浏览器选择遵循根目录 `AGENTS.md` 的 10 秒健康检查规则。
 - 修改前先写或补回归测试，完成后运行后端全量测试、前端全量测试和生产构建；分阶段 commit，并按现有 NOVAE release/symlink 流程部署，只重启 novae-api.service。
 
 本次具体任务：<在这里填写新需求；若暂时没有，先执行 NOVAE_PROJECT_CONTEXT.md 的“下一步优先级”第 1 项交易时段数据巡检，并报告证据和发现。>
