@@ -114,7 +114,7 @@ const snapshot: GlobalObservationPayload = {
       industries: [
         {
           id: "cpo",
-          name: "CPO / 共封装光学",
+          name: "CPO / 光模块",
           value: 1031,
           change_pct: 3.1,
           unit: "点",
@@ -133,7 +133,7 @@ const snapshot: GlobalObservationPayload = {
           market_summaries: [
             {
               id: "cpo:A",
-              name: "CPO / 共封装光学",
+              name: "CPO / 光模块",
               value: 1042,
               change_pct: 4.2,
               unit: "点",
@@ -245,7 +245,7 @@ describe("MarketOverview", () => {
     await user.click(await screen.findByRole("tab", { name: "AI 产业链" }));
 
     expect(screen.getByText("AI 产业链综合")).toBeInTheDocument();
-    expect(screen.getByText("CPO / 共封装光学")).toBeInTheDocument();
+    expect(screen.getByText("CPO / 光模块")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "A股" })).toBeInTheDocument();
     expect(screen.queryByText("覆盖 100%")).not.toBeInTheDocument();
     expect(screen.queryByText("NOVAE 指数")).not.toBeInTheDocument();
@@ -275,7 +275,7 @@ describe("MarketOverview", () => {
     expect(screen.getByText("+4.20%")).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }),
+      screen.getByRole("button", { name: "查看 CPO / 光模块 成分股" }),
     );
     expect(industryLoader).toHaveBeenCalledWith(
       "cpo",
@@ -346,7 +346,7 @@ describe("MarketOverview", () => {
     );
 
     await user.click(await screen.findByRole("tab", { name: "AI 产业链" }));
-    await user.click(screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }));
+    await user.click(screen.getByRole("button", { name: "查看 CPO / 光模块 成分股" }));
 
     expect(await screen.findByText("覆盖 75%")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "查看有效覆盖率说明" }));
@@ -410,7 +410,7 @@ describe("MarketOverview", () => {
     );
 
     await user.click(await screen.findByRole("tab", { name: "AI 产业链" }));
-    await user.click(screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }));
+    await user.click(screen.getByRole("button", { name: "查看 CPO / 光模块 成分股" }));
 
     expect(await screen.findByText("中际旭创")).toBeInTheDocument();
     expect(screen.queryByText("覆盖 100%")).not.toBeInTheDocument();

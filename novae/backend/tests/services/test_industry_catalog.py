@@ -16,8 +16,14 @@ def test_catalog_exposes_eight_ai_categories_and_key_subindustries() -> None:
     assert [category.name for category in catalog.ai_categories] == list(EXPECTED_AI_CATEGORY_NAMES)
     assert len(catalog.ai_categories) == 8
     industries = {industry.id: industry for category in catalog.ai_categories for industry in category.industries}
-    assert industries["cpo"].name == "CPO / 共封装光学"
+    assert industries["cpo"].name == "CPO / 光模块"
     assert industries["hbm"].name == "HBM"
+    assert {
+        "ai-compute",
+        "optical-module",
+        "network-switch",
+        "cooling",
+    }.isdisjoint(industries)
 
 
 def test_catalog_derives_markets_only_from_real_constituents() -> None:

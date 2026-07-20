@@ -104,7 +104,7 @@
     },
     {
       "id": "cpo",
-      "name": "CPO / 共封装光学",
+      "name": "CPO / 光模块",
       "constituents": [
         {"market": "US", "symbol": "COHR", "name": "相干", "role": "core"},
         {"market": "US", "symbol": "LITE", "name": "鲁门特姆", "role": "core"},
@@ -582,12 +582,12 @@
     "consumer"
   ],
   "ai_categories": [
-    {"id": "compute-chips", "name": "算力芯片", "industry_ids": ["ai-compute", "gpu", "cpu"]},
+    {"id": "compute-chips", "name": "算力芯片", "industry_ids": ["gpu", "cpu"]},
     {"id": "storage-systems", "name": "存储系统", "industry_ids": ["dram", "nand", "hbm", "ssd"]},
-    {"id": "high-speed-interconnect", "name": "高速互联", "industry_ids": ["cpo", "optical-module", "fiber", "high-speed-switching"]},
-    {"id": "servers-network", "name": "服务器与网络", "industry_ids": ["ai-server", "network-switch", "pcb"]},
+    {"id": "high-speed-interconnect", "name": "高速互联", "industry_ids": ["cpo", "fiber", "high-speed-switching"]},
+    {"id": "servers-network", "name": "服务器与网络", "industry_ids": ["ai-server", "pcb"]},
     {"id": "semiconductor-manufacturing", "name": "半导体制造", "industry_ids": ["advanced-process", "foundry", "packaging"]},
-    {"id": "core-components", "name": "核心元件", "industry_ids": ["mlcc", "power-management", "cooling"]},
+    {"id": "core-components", "name": "核心元件", "industry_ids": ["mlcc", "power-management"]},
     {"id": "data-center-infrastructure", "name": "数据中心基础设施", "industry_ids": ["data-center", "power-equipment", "power-grid", "liquid-cooling"]},
     {"id": "compute-services", "name": "算力服务", "industry_ids": ["cloud-computing", "compute-rental", "ai-platform"]}
   ]

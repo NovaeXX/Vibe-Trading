@@ -38,7 +38,7 @@ const categories: AiIndustryCategory[] = [
   {
     id: "interconnect",
     name: "高速互联",
-    industries: [industry("cpo", "CPO / 共封装光学", "高速互联")],
+    industries: [industry("cpo", "CPO / 光模块", "高速互联")],
   },
   {
     id: "empty",
@@ -60,7 +60,7 @@ describe("AiIndustryBrowser", () => {
 
     const cards = screen.getAllByRole("button", { name: /查看 .* 成分股/ });
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
-      "查看 CPO / 共封装光学 成分股",
+      "查看 CPO / 光模块 成分股",
       "查看 HBM 成分股",
     ]);
     expect(screen.queryByRole("navigation", { name: "AI 产业链分类" })).not.toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("AiIndustryBrowser", () => {
     render(<AiIndustryBrowser categories={categories} onSelect={onSelect} />);
 
     await user.click(
-      screen.getByRole("button", { name: "查看 CPO / 共封装光学 成分股" }),
+      screen.getByRole("button", { name: "查看 CPO / 光模块 成分股" }),
     );
 
     expect(onSelect).toHaveBeenCalledWith(categories[0].industries[0]);
