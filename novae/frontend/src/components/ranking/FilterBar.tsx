@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
-import type { EntryState, GrowthStage, RiskGate } from "../../lib/api";
+import type { GrowthStage, RiskGate } from "../../lib/api";
+import type { EntryAction } from "../../lib/ranking";
 import type { RankingSort } from "./RankingTable";
 import { useMobileBreakpoint } from "./useMobileBreakpoint";
 
@@ -9,7 +10,7 @@ export type RatingFilter = "all" | "focus" | "track" | "observe";
 export type MarketCapFilter = "all" | "small" | "mid" | "large";
 export type GrowthStageFilter = GrowthStage | "all";
 export type RiskFilter = RiskGate | "all";
-export type EntryStateFilter = EntryState | "all";
+export type EntryStateFilter = EntryAction | "all";
 
 export interface RankingFilters {
   query: string;
@@ -114,17 +115,13 @@ export function FilterBar({
       </label>
       {showEntryState ? (
         <label>
-          <span>入场状态</span>
-          <select aria-label="入场状态" value={filters.entryState} onChange={(event) => update("entryState", event.target.value as EntryStateFilter)}>
-            <option value="all">全部状态</option>
-            <option value="ready">入场信号已确认</option>
-            <option value="near_entry">接近买入区</option>
-            <option value="wait_pullback">等待回踩</option>
-            <option value="not_participating">暂不参与</option>
-            <option value="wait_confirmation">等待确认</option>
-            <option value="do_not_chase">不可追价</option>
-            <option value="blocked">风险阻断</option>
-            <option value="insufficient_data">数据不足</option>
+          <span>操作建议</span>
+          <select aria-label="操作建议" value={filters.entryState} onChange={(event) => update("entryState", event.target.value as EntryStateFilter)}>
+            <option value="all">全部建议</option>
+            <option value="ready">可入场</option>
+            <option value="waiting">等待机会</option>
+            <option value="avoid">暂不参与</option>
+            <option value="blocked">风险回避</option>
           </select>
         </label>
       ) : null}

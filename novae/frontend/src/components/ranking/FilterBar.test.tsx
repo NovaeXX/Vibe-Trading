@@ -57,7 +57,16 @@ describe("FilterBar", () => {
     await user.click(screen.getByRole("button", { name: "打开筛选" }));
     expect(screen.getByRole("dialog", { name: "筛选条件" })).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("入场状态"), "ready");
+    const entryState = screen.getByLabelText("操作建议");
+    expect(Array.from(entryState.querySelectorAll("option"), (option) => option.textContent)).toEqual([
+      "全部建议",
+      "可入场",
+      "等待机会",
+      "暂不参与",
+      "风险回避",
+    ]);
+
+    await user.selectOptions(entryState, "ready");
     await user.click(screen.getByRole("button", { name: "完成筛选" }));
 
     expect(screen.queryByRole("dialog", { name: "筛选条件" })).not.toBeInTheDocument();

@@ -106,12 +106,12 @@ def test_limit_up_and_blocked_risk_are_immediate_states() -> None:
         ),
     ],
 )
-def test_urgent_price_state_precedes_non_safety_quote_completeness(
+def test_urgent_price_state_keeps_partial_intraday_score(
     live_quote: Quote, expected_state: EntryState
 ) -> None:
     result = evaluate_intraday_timing(plan(), technical(), live_quote, RiskGate.PASSED)
 
-    assert result.timing_score is None
+    assert result.timing_score is not None
     assert result.candidate_state is expected_state
 
 
@@ -164,15 +164,9 @@ def test_ready_requires_all_intraday_conditions() -> None:
     ("plan_changes", "technical_changes", "quote_changes"),
     [
         ({}, {}, {"price": None}),
-        ({"target_low": None}, {}, {}),
-        ({"target_high": None}, {}, {}),
+        ({"entry_low": None}, {}, {}),
+        ({"entry_high": None}, {}, {}),
         ({"risk_reward_ratio": None}, {}, {}),
-        ({}, {}, {"open": None}),
-        ({}, {}, {"high": None}),
-        ({}, {}, {"low": None}),
-        ({}, {}, {"amount": None}),
-        ({}, {}, {"turnover": None}),
-        ({}, {}, {"volume_ratio": None}),
     ],
 )
 def test_missing_required_data_returns_insufficient_data(
@@ -186,6 +180,28 @@ def test_missing_required_data_returns_insufficient_data(
 
     assert result.timing_score is None
     assert result.candidate_state is EntryState.INSUFFICIENT_DATA
+
+
+@pytest.mark.parametrize(
+    "quote_changes",
+    [
+        {"open": None},
+        {"high": None},
+        {"low": None},
+        {"amount": None},
+        {"turnover": None},
+        {"volume_ratio": None},
+    ],
+)
+def test_missing_optional_intraday_data_keeps_an_actionable_state(
+    quote_changes: dict[str, object],
+) -> None:
+    result = evaluate_intraday_timing(
+        plan(), technical(), quote(**quote_changes), RiskGate.PASSED
+    )
+
+    assert result.timing_score is not None
+    assert result.candidate_state is not EntryState.INSUFFICIENT_DATA
 
 
 def test_missing_quote_returns_insufficient_data() -> None:

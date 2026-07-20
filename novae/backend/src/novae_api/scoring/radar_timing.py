@@ -120,34 +120,15 @@ def _has_required_data(
     technical: TechnicalSnapshot | None,
     quote: Quote | None,
 ) -> bool:
-    if technical is None or quote is None:
+    if technical is None or quote is None or quote.price is None:
         return False
     if (
         plan.entry_low is None
         or plan.entry_high is None
-        or plan.target_low is None
-        or plan.target_high is None
         or plan.risk_reward_ratio is None
     ):
         return False
-    if (
-        plan.entry_low > plan.entry_high
-        or plan.target_low > plan.target_high
-        or quote.price is None
-        or quote.volume_ratio is None
-        or quote.amount is None
-        or quote.turnover is None
-        or quote.open is None
-        or quote.high is None
-        or quote.low is None
-        or (quote.pct is None and quote.limit_up is None)
-    ):
-        return False
-    return (
-        quote.high > quote.low
-        and quote.low <= quote.price <= quote.high
-        and quote.low <= quote.open <= quote.high
-    )
+    return plan.entry_low <= plan.entry_high and technical.atr14 > 0
 
 
 def _price_location_score(price: float, plan: EntryPlan, atr: float) -> float:
@@ -218,16 +199,27 @@ def evaluate_intraday_timing(
     assert plan.entry_high is not None
     assert plan.risk_reward_ratio is not None
     assert technical is not None
-    assert quote.volume_ratio is not None
-    assert quote.amount is not None
-    assert quote.turnover is not None
+
+    components: list[tuple[float, int]] = [
+        (_price_location_score(quote.price, plan, technical.atr14), 40),
+    ]
+    if quote.volume_ratio is not None:
+        components.append((_volume_confirmation_score(quote.volume_ratio), 25))
+    if (
+        quote.open is not None
+        and quote.high is not None
+        and quote.low is not None
+        and quote.high > quote.low
+        and quote.low <= quote.price <= quote.high
+        and quote.low <= quote.open <= quote.high
+    ):
+        components.append((_intraday_structure_score(quote), 20))
+    if quote.amount is not None and quote.turnover is not None:
+        components.append((_live_liquidity_score(quote.amount, quote.turnover), 15))
+
+    available_weight = sum(weight for _, weight in components)
     score = round(
-        clamp(
-            _price_location_score(quote.price, plan, technical.atr14) * 0.40
-            + _volume_confirmation_score(quote.volume_ratio) * 0.25
-            + _intraday_structure_score(quote) * 0.20
-            + _live_liquidity_score(quote.amount, quote.turnover) * 0.15
-        ),
+        clamp(sum(value * weight for value, weight in components) / available_weight),
         2,
     )
 
@@ -240,6 +232,7 @@ def evaluate_intraday_timing(
         return TimingEvaluation(score, EntryState.WAIT_PULLBACK, "价格高于观察区，等待回到计划区间。")
     if (
         plan.entry_low <= quote.price <= plan.entry_high
+        and available_weight >= 65
         and score >= 70
         and technical.trend_score >= 60
         and risk_gate is RiskGate.PASSED

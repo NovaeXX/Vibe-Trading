@@ -8,10 +8,10 @@ from novae_api.scoring.radar_timing import TimingEvaluation
 
 
 _RESET_AFTER = timedelta(minutes=30)
+_MISSING_GRACE = timedelta(seconds=90)
 _IMMEDIATE_STATES = {
     EntryState.BLOCKED,
     EntryState.DO_NOT_CHASE,
-    EntryState.INSUFFICIENT_DATA,
 }
 
 
@@ -22,6 +22,7 @@ class _SymbolState:
     stable_state: EntryState = EntryState.WAIT_CONFIRMATION
     last_timestamp: datetime | None = None
     last_seen_at: datetime | None = None
+    missing_since: datetime | None = None
     positive_streak: int = 0
     negative_streak: int = 0
 
@@ -71,23 +72,28 @@ class RadarTimingStabilizer:
 
             candidate = evaluation.candidate_state
             if candidate in _IMMEDIATE_STATES:
+                state.missing_since = None
                 self._record_timestamp(state, quote_timestamp, now)
                 state.stable_state = candidate
                 state.positive_streak = 0
                 state.negative_streak = 0
                 return candidate
 
-            if (
-                quote_timestamp is not None
-                and state.last_timestamp is not None
-                and quote_timestamp <= state.last_timestamp
-            ):
-                return state.stable_state
-
-            if quote_timestamp is None:
+            if candidate is EntryState.INSUFFICIENT_DATA or quote_timestamp is None:
+                if state.missing_since is None:
+                    state.missing_since = now
+                if now - state.missing_since < _MISSING_GRACE:
+                    return state.stable_state
                 state.stable_state = EntryState.INSUFFICIENT_DATA
                 state.positive_streak = 0
                 state.negative_streak = 0
+                return state.stable_state
+
+            state.missing_since = None
+            if (
+                state.last_timestamp is not None
+                and quote_timestamp <= state.last_timestamp
+            ):
                 return state.stable_state
 
             if not self._record_timestamp(state, quote_timestamp, now):

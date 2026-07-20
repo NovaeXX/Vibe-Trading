@@ -1,5 +1,5 @@
 import type { RankingFilters } from "../components/ranking/FilterBar";
-import type { DataMode, GrowthStage, MarketPhase, PotentialRow, RadarRow } from "./api";
+import type { DataMode, EntryState, GrowthStage, MarketPhase, PotentialRow, RadarRow } from "./api";
 
 export const riskLabels = {
   passed: "已通过",
@@ -15,16 +15,28 @@ export const growthStageLabels: Record<GrowthStage, string> = {
   insufficient_data: "数据待验证",
 };
 
+export type EntryAction = "ready" | "waiting" | "avoid" | "blocked";
+
 export const entryStateLabels = {
-  ready: "入场信号已确认",
-  near_entry: "接近买入区",
-  wait_pullback: "等待回踩",
+  ready: "可入场",
+  near_entry: "等待机会",
+  wait_pullback: "等待机会",
   not_participating: "暂不参与",
-  wait_confirmation: "等待确认",
-  do_not_chase: "不可追价",
-  blocked: "风险阻断",
-  insufficient_data: "数据不足",
+  wait_confirmation: "等待机会",
+  do_not_chase: "暂不参与",
+  blocked: "风险回避",
+  insufficient_data: "行情待更新",
 } as const;
+
+export function entryActionForState(state: EntryState): EntryAction | null {
+  if (state === "ready") return "ready";
+  if (state === "near_entry" || state === "wait_pullback" || state === "wait_confirmation") {
+    return "waiting";
+  }
+  if (state === "not_participating" || state === "do_not_chase") return "avoid";
+  if (state === "blocked") return "blocked";
+  return null;
+}
 
 export function modeForPhase(phase: MarketPhase | undefined): DataMode {
   if (phase === "intraday" || phase === "lunch_break") return "live";
@@ -64,7 +76,10 @@ export function matchesRankingFilters(
   if (filters.risk !== "all" && row.risk_gate !== filters.risk) return false;
   if (
     filters.entryState !== "all" &&
-    (!("entry_plan" in row) || row.entry_plan.state !== filters.entryState)
+    (
+      !("entry_plan" in row) ||
+      entryActionForState(row.entry_plan.state) !== filters.entryState
+    )
   ) {
     return false;
   }

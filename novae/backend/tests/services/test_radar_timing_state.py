@@ -82,12 +82,8 @@ def test_ready_recovery_clears_the_failure_count() -> None:
     assert update(store, T5, EntryState.WAIT_CONFIRMATION) is EntryState.READY
 
 
-def test_safety_and_insufficient_data_states_override_immediately() -> None:
-    for state in (
-        EntryState.BLOCKED,
-        EntryState.DO_NOT_CHASE,
-        EntryState.INSUFFICIENT_DATA,
-    ):
+def test_safety_states_override_immediately() -> None:
+    for state in (EntryState.BLOCKED, EntryState.DO_NOT_CHASE):
         store = ready_store()
 
         assert update(store, T3, state) is state
@@ -95,14 +91,21 @@ def test_safety_and_insufficient_data_states_override_immediately() -> None:
 
 def test_immediate_states_override_ready_for_duplicate_and_older_timestamps() -> None:
     for timestamp in (T2, T1):
-        for state in (
-            EntryState.BLOCKED,
-            EntryState.DO_NOT_CHASE,
-            EntryState.INSUFFICIENT_DATA,
-        ):
+        for state in (EntryState.BLOCKED, EntryState.DO_NOT_CHASE):
             store = ready_store()
 
             assert update(store, timestamp, state) is state
+
+
+def test_insufficient_data_keeps_last_state_for_ninety_seconds() -> None:
+    clock = Clock(T3)
+    store = ready_store(clock=clock)
+
+    assert update(store, T3, EntryState.INSUFFICIENT_DATA) is EntryState.READY
+    clock.now += timedelta(seconds=89)
+    assert update(store, T3, EntryState.INSUFFICIENT_DATA) is EntryState.READY
+    clock.now += timedelta(seconds=1)
+    assert update(store, T3, EntryState.INSUFFICIENT_DATA) is EntryState.INSUFFICIENT_DATA
 
 
 def test_duplicate_immediate_state_does_not_extend_timestamp_expiry() -> None:
@@ -163,11 +166,14 @@ def test_thirty_minutes_without_a_new_timestamp_resets_confirmation() -> None:
 
 
 def test_missing_quote_timestamp_cannot_complete_confirmation() -> None:
-    store = RadarTimingStabilizer(clock=Clock())
+    clock = Clock()
+    store = RadarTimingStabilizer(clock=clock)
 
+    assert update(store, None, EntryState.READY) is EntryState.WAIT_CONFIRMATION
+    clock.now += timedelta(seconds=90)
     assert update(store, None, EntryState.READY) is EntryState.INSUFFICIENT_DATA
     assert update(store, T1, EntryState.READY) is EntryState.WAIT_CONFIRMATION
-    assert update(store, None, EntryState.READY) is EntryState.INSUFFICIENT_DATA
+    assert update(store, None, EntryState.READY) is EntryState.WAIT_CONFIRMATION
 
 
 def test_symbols_keep_independent_confirmation_state() -> None:
