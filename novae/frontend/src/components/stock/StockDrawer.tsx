@@ -19,7 +19,7 @@ import {
   type StockAnnouncementsLoader,
 } from "../../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
-import { entryStateLabels } from "../../lib/ranking";
+import { entryDetailStateLabels } from "../../lib/ranking";
 import { WatchButton } from "../watchlist/WatchButton";
 import { InfoPopover } from "../observation/InfoPopover";
 import { DiagnosisPanel } from "./DiagnosisPanel";
@@ -388,7 +388,7 @@ export function StockDrawer({
                   <div className="entry-plan-summary">
                     <div>
                       <span>当前入场状态</span>
-                      <strong>{entryStateLabels[row.entry_plan.state]}</strong>
+                      <strong>{entryDetailStateLabels[row.entry_plan.state]}</strong>
                     </div>
                     <p>{row.entry_plan.rationale}</p>
                     <div className="entry-plan-trigger">

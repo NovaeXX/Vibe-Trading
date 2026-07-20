@@ -5,7 +5,7 @@ import {
   diagnoseStock,
   type StockDiagnosis,
 } from "../../lib/api";
-import { entryStateLabels } from "../../lib/ranking";
+import { entryDetailStateLabels } from "../../lib/ranking";
 import { InfoPopover } from "../observation/InfoPopover";
 
 interface DiagnosisPanelProps {
@@ -68,7 +68,7 @@ export function DiagnosisPanel({ code, diagnose = diagnoseStock }: DiagnosisPane
       <div className="diagnosis-conclusion">
         <div>
           <span>当前判断</span>
-          <strong data-entry={result.entry_plan.state}>{entryStateLabels[result.entry_plan.state]}</strong>
+          <strong data-entry={result.entry_plan.state}>{entryDetailStateLabels[result.entry_plan.state]}</strong>
         </div>
         <p>{result.conclusion}</p>
       </div>

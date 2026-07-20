@@ -305,7 +305,7 @@ def test_stale_cached_quote_immediately_clears_ready_state() -> None:
     assert ready.json()["data"]["rows"][0]["entry_plan"]["state"] == "ready"
     row = stale.json()["data"]["rows"][0]
     assert row["timing_score"] is None
-    assert row["entry_plan"]["state"] == "insufficient_data"
+    assert row["entry_plan"]["state"] == "wait_confirmation"
 
 
 def test_off_market_live_failure_clears_timing_but_preserves_daily_plan() -> None:

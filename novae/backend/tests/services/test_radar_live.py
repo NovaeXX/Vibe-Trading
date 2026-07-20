@@ -313,7 +313,7 @@ def test_missing_live_quote_degrades_timing_without_changing_stable_fields() -> 
 
     assert row.quote == original.quote
     assert row.timing_score is None
-    assert row.entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert row.entry_plan.state is EntryState.WAIT_CONFIRMATION
     assert row.entry_plan.entry_low == original.entry_plan.entry_low
     assert row.entry_plan.entry_high == original.entry_plan.entry_high
     assert row.entry_plan.stop_loss == original.entry_plan.stop_loss
@@ -351,7 +351,7 @@ def test_missing_live_quote_preserves_daily_plan_outside_intraday() -> None:
     assert "intraday_timing" not in result.data_quality.dimensions
 
 
-def test_missing_live_quote_is_insufficient_even_for_a_blocked_base_row() -> None:
+def test_missing_live_quote_preserves_blocked_base_row() -> None:
     ranking = _ranking()
     blocked = ranking.rows[0].model_copy(
         update={"risk_gate": RiskGate.BLOCKED}
@@ -366,7 +366,7 @@ def test_missing_live_quote_is_insufficient_even_for_a_blocked_base_row() -> Non
     result = apply_live_quotes(ranking, batch, RadarTimingStabilizer())
 
     assert result.rows[0].timing_score is None
-    assert result.rows[0].entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert result.rows[0].entry_plan.state is EntryState.BLOCKED
 
 
 def test_stale_fallback_only_degrades_the_marked_symbol() -> None:
@@ -422,7 +422,7 @@ def test_stale_fallback_only_degrades_the_marked_symbol() -> None:
     result = apply_live_quotes(ranking, fallback, stabilizer)
 
     assert result.rows[0].timing_score is None
-    assert result.rows[0].entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert result.rows[0].entry_plan.state is EntryState.WAIT_CONFIRMATION
     assert result.rows[1].timing_score is not None
     assert result.rows[1].entry_plan.state is EntryState.READY
     assert result.data_quality.dimensions["intraday_timing"].available_count == 1
@@ -453,7 +453,7 @@ def test_quote_without_timestamp_keeps_score_but_cannot_confirm_ready() -> None:
     result = apply_live_quotes(_ranking(), batch, RadarTimingStabilizer())
 
     assert result.rows[0].timing_score is not None
-    assert result.rows[0].entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert result.rows[0].entry_plan.state is EntryState.WAIT_CONFIRMATION
     assert result.data_quality.dimensions["intraday_timing"].available_count == 1
 
 
@@ -489,7 +489,7 @@ def test_stabilizer_failure_falls_back_without_blocking_the_overlay(caplog) -> N
         result = apply_live_quotes(_ranking(), batch, BrokenStabilizer())  # type: ignore[arg-type]
 
     assert result.rows[0].timing_score is not None
-    assert result.rows[0].entry_plan.state is EntryState.INSUFFICIENT_DATA
+    assert result.rows[0].entry_plan.state is EntryState.WAIT_CONFIRMATION
     assert any("盘中状态确认失败" in warning for warning in result.meta.warnings)
     assert "state store unavailable" not in " ".join(result.meta.warnings)
     assert "盘中状态确认失败" in caplog.text
@@ -532,7 +532,7 @@ def test_stabilizer_failure_preserves_immediate_candidate_states() -> None:
         (
             ranking.rows[0],
             complete_quote.model_copy(update={"amount": None}),
-            EntryState.INSUFFICIENT_DATA,
+            EntryState.WAIT_CONFIRMATION,
         ),
     )
     for row, quote, expected in scenarios:

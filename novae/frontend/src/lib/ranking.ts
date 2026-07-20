@@ -28,6 +28,17 @@ export const entryStateLabels = {
   insufficient_data: "行情待更新",
 } as const;
 
+export const entryDetailStateLabels: Record<EntryState, string> = {
+  ready: "入场信号已确认",
+  near_entry: "接近参考买入区",
+  wait_pullback: "等待回踩",
+  not_participating: "暂不参与",
+  wait_confirmation: "等待条件确认",
+  do_not_chase: "不可追价",
+  blocked: "风险阻断",
+  insufficient_data: "行情待更新",
+};
+
 export function entryActionForState(state: EntryState): EntryAction | null {
   if (state === "ready") return "ready";
   if (state === "near_entry" || state === "wait_pullback" || state === "wait_confirmation") {

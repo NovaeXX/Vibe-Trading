@@ -24,7 +24,6 @@ ENTRY_TRIGGER = "进入参考买入区，盘中时机分达到 70，且趋势、
 _IMMEDIATE_STATES = {
     EntryState.BLOCKED,
     EntryState.DO_NOT_CHASE,
-    EntryState.INSUFFICIENT_DATA,
 }
 _LIVE_TIMING_PHASES = {MarketPhase.INTRADAY, MarketPhase.LUNCH_BREAK}
 
@@ -165,11 +164,19 @@ def apply_live_quotes(
         if quote is None or quote_is_stale:
             evaluation = TimingEvaluation(
                 timing_score=None,
-                candidate_state=EntryState.INSUFFICIENT_DATA,
+                candidate_state=(
+                    EntryState.BLOCKED
+                    if row.risk_gate.value == "blocked"
+                    else EntryState.WAIT_CONFIRMATION
+                ),
                 rationale=(
-                    "实时行情回退为旧缓存，暂不确认入场状态。"
-                    if quote_is_stale
-                    else "未取得最新盘中报价，暂不确认入场状态。"
+                    "风险闸门已阻断，当前不参与。"
+                    if row.risk_gate.value == "blocked"
+                    else (
+                        "实时行情回退为旧缓存，等待有效报价确认。"
+                        if quote_is_stale
+                        else "未取得最新盘中报价，等待有效报价确认。"
+                    )
                 ),
             )
         else:
@@ -179,26 +186,36 @@ def apply_live_quotes(
                 quote,
                 row.risk_gate,
             )
-        try:
-            stable_state = stabilizer.update(
-                symbol,
-                batch.meta.trade_date,
-                quote.timestamp if quote is not None and not quote_is_stale else None,
-                _plan_fingerprint(row.entry_plan),
-                evaluation,
-            )
-        except Exception:
-            logger.warning("盘中状态确认失败: %s", symbol, exc_info=True)
+            if evaluation.candidate_state is EntryState.INSUFFICIENT_DATA:
+                evaluation = TimingEvaluation(
+                    timing_score=evaluation.timing_score,
+                    candidate_state=EntryState.WAIT_CONFIRMATION,
+                    rationale="盘中信号字段不完整，等待下一次有效报价确认。",
+                )
+        if quote is None or quote_is_stale:
+            stabilizer.invalidate(symbol)
+            stable_state = evaluation.candidate_state
+        else:
             try:
-                stabilizer.invalidate(symbol)
+                stable_state = stabilizer.update(
+                    symbol,
+                    batch.meta.trade_date,
+                    quote.timestamp,
+                    _plan_fingerprint(row.entry_plan),
+                    evaluation,
+                )
             except Exception:
-                logger.warning("盘中状态失效失败: %s", symbol, exc_info=True)
-            stable_state = (
-                evaluation.candidate_state
-                if evaluation.candidate_state in _IMMEDIATE_STATES
-                else EntryState.INSUFFICIENT_DATA
-            )
-            warnings.append(f"盘中状态确认失败: {symbol}")
+                logger.warning("盘中状态确认失败: %s", symbol, exc_info=True)
+                try:
+                    stabilizer.invalidate(symbol)
+                except Exception:
+                    logger.warning("盘中状态失效失败: %s", symbol, exc_info=True)
+                stable_state = (
+                    evaluation.candidate_state
+                    if evaluation.candidate_state in _IMMEDIATE_STATES
+                    else EntryState.WAIT_CONFIRMATION
+                )
+                warnings.append(f"盘中状态确认失败: {symbol}")
         if evaluation.timing_score is not None:
             timing_count += 1
         updates: dict[str, object] = {

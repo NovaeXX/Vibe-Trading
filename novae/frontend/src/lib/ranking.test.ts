@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { entryActionForState, entryStateLabels } from "./ranking";
+import { entryActionForState, entryDetailStateLabels, entryStateLabels } from "./ranking";
 
 describe("ranking entry actions", () => {
   it("maps detailed backend timing states to four user decisions", () => {
@@ -20,5 +20,7 @@ describe("ranking entry actions", () => {
     expect(entryStateLabels.do_not_chase).toBe("暂不参与");
     expect(entryStateLabels.blocked).toBe("风险回避");
     expect(entryStateLabels.insufficient_data).toBe("行情待更新");
+    expect(entryDetailStateLabels.ready).toBe("入场信号已确认");
+    expect(entryDetailStateLabels.do_not_chase).toBe("不可追价");
   });
 });
