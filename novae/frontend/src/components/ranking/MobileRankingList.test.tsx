@@ -125,6 +125,35 @@ describe("MobileRankingList", () => {
     expect(cssRule(".mobile-ranking-card-inner")).toContain("height: var(--mobile-ranking-card-height)");
   });
 
+  it("uses balanced card spacing and a 24px gap between the three decision groups", () => {
+    render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
+
+    const cardRule = cssRule(".mobile-ranking-card-inner");
+    expect(cardRule).toContain("grid-template-rows: 44px 42px 20px");
+    expect(cardRule).toContain("padding: 8px 12px");
+    const primaryRule = cssRule(".mobile-ranking-primary");
+    expect(primaryRule).toContain("column-gap: 24px");
+    expect(primaryRule).toContain("margin: 0");
+  });
+
+  it("uses a taller fixed geometry only for portfolio cards", () => {
+    const mobileLayout: MobileRankingLayout<Row> = {
+      primaryColumnIds: ["score", "price", "confidence"],
+      secondaryColumnId: "sector",
+      variant: "portfolio",
+    };
+    const { container } = render(
+      <Harness onVisibleCodes={() => undefined} onSelect={() => undefined} mobileLayout={mobileLayout} />,
+    );
+
+    const [firstCard, secondCard] = screen.getAllByTestId("mobile-ranking-row");
+    const list = container.querySelector<HTMLElement>(".mobile-ranking-list");
+    expect(firstCard.style.height).toBe("180px");
+    expect(secondCard.style.transform).toBe("translateY(180px)");
+    expect(list).toHaveAttribute("data-variant", "portfolio");
+    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("172px");
+  });
+
   it("keeps long names truncatable and the watch action at a 44px touch target", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

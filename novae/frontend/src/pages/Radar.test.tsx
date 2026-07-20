@@ -215,7 +215,7 @@ describe("RadarPage", () => {
     );
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /当前机会分/ })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /机会分/ })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /基础价值分/ })).toBeInTheDocument();
     expect(screen.getByText("63.00")).toBeInTheDocument();
     expect(screen.getByText("58.00")).toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("RadarPage", () => {
     );
 
     await screen.findByText("甲公司");
-    const opportunitySort = screen.getByRole("button", { name: /当前机会分/ });
+    const opportunitySort = screen.getByRole("button", { name: /机会分/ });
     const rowIndex = (name: string) => screen.getAllByRole("row")
       .findIndex((row) => row.textContent?.includes(name));
 
@@ -309,8 +309,8 @@ describe("RadarPage", () => {
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
+      "机会分",
       "价格 / 涨跌",
-      "当前机会分",
       "操作建议",
     ]);
     expect(within(firstCard).getByText("板块")).toBeInTheDocument();
@@ -340,7 +340,7 @@ describe("RadarPage", () => {
     );
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("入场状态"), "ready");
+    await user.selectOptions(screen.getByLabelText("操作建议"), "ready");
 
     expect(screen.queryByText("甲公司")).not.toBeInTheDocument();
     expect(screen.getByText("乙公司")).toBeInTheDocument();

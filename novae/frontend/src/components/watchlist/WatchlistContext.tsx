@@ -28,7 +28,7 @@ const PENDING_STORAGE_KEY = "novae:watchlist-pending:v2";
 const LEGACY_PENDING_STORAGE_KEY = "novae:watchlist-pending:v1";
 const RETRY_DELAYS_MS = [500, 1_000] as const;
 
-export type WatchlistSource = "radar" | "potential" | "industry";
+export type WatchlistSource = "radar" | "potential" | "industry" | "portfolio";
 export type WatchlistSyncState = "checking" | "local" | "syncing" | "synced" | "pending";
 
 export interface WatchableStock {
@@ -85,6 +85,7 @@ interface WatchlistContextValue {
   syncState: WatchlistSyncState;
   pendingCount: number;
   isWatched: (id: InstrumentId | string) => boolean;
+  add: (stock: WatchableStock, source: WatchlistSource) => void;
   toggle: (stock: WatchableStock, source: WatchlistSource) => void;
   remove: (id: InstrumentId | string) => void;
   sync: () => Promise<void>;
@@ -214,6 +215,7 @@ const emptyContext: WatchlistContextValue = {
   syncState: "local",
   pendingCount: 0,
   isWatched: () => false,
+  add: () => undefined,
   toggle: () => undefined,
   remove: () => undefined,
   sync: async () => undefined,
@@ -358,12 +360,9 @@ export function WatchlistProvider({
     enqueue({ action: "remove", market: current.market, symbol: current.symbol, name: current.name });
   }, [commitEntries, enqueue]);
 
-  const toggle = useCallback((stock: WatchableStock, source: WatchlistSource) => {
+  const add = useCallback((stock: WatchableStock, source: WatchlistSource) => {
     const instrument = instrumentIdFromStock(stock);
-    if (entriesRef.current.some((entry) => instrumentKey(entry) === instrumentKey(instrument))) {
-      remove(instrument);
-      return;
-    }
+    if (entriesRef.current.some((entry) => instrumentKey(entry) === instrumentKey(instrument))) return;
     const entry: WatchlistEntry = {
       market: instrument.market,
       symbol: instrument.symbol,
@@ -385,7 +384,16 @@ export function WatchlistProvider({
     };
     commitEntries([entry, ...entriesRef.current]);
     enqueue({ action: "add", market: entry.market, symbol: entry.symbol, name: entry.name });
-  }, [commitEntries, enqueue, remove]);
+  }, [commitEntries, enqueue]);
+
+  const toggle = useCallback((stock: WatchableStock, source: WatchlistSource) => {
+    const instrument = instrumentIdFromStock(stock);
+    if (entriesRef.current.some((entry) => instrumentKey(entry) === instrumentKey(instrument))) {
+      remove(instrument);
+      return;
+    }
+    add(stock, source);
+  }, [add, remove]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -407,10 +415,11 @@ export function WatchlistProvider({
     syncState,
     pendingCount: pending.length,
     isWatched: (id) => entries.some((entry) => instrumentKey(entry) === instrumentKey(asInstrumentId(id))),
+    add,
     toggle,
     remove,
     sync,
-  }), [entries, pending.length, remove, sync, syncState, toggle]);
+  }), [add, entries, pending.length, remove, sync, syncState, toggle]);
 
   return <WatchlistContext.Provider value={value}>{children}</WatchlistContext.Provider>;
 }

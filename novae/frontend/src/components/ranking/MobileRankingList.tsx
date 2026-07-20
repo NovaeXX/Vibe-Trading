@@ -6,6 +6,7 @@ import type { RankingColumn, RankingSort } from "./RankingTable";
 
 export interface MobileRankingLayout<Row> {
   primaryColumnIds: readonly [string, string, string];
+  variant?: "default" | "portfolio";
   secondaryColumnId?: string;
   alert?: {
     columnId: string;
@@ -69,12 +70,10 @@ const preferredMobileColumns = [
   "history",
 ];
 
-const MOBILE_RANKING_ROW_HEIGHT = 148;
-const MOBILE_RANKING_CARD_HEIGHT = 140;
-const mobileRankingGeometry = {
-  "--mobile-ranking-row-height": `${MOBILE_RANKING_ROW_HEIGHT}px`,
-  "--mobile-ranking-card-height": `${MOBILE_RANKING_CARD_HEIGHT}px`,
-} as CSSProperties;
+const MOBILE_RANKING_GEOMETRY = {
+  default: { rowHeight: 148, cardHeight: 140 },
+  portfolio: { rowHeight: 180, cardHeight: 172 },
+} as const;
 
 export function MobileRankingList<Row extends { code: string }>({
   rows,
@@ -91,6 +90,12 @@ export function MobileRankingList<Row extends { code: string }>({
 }: MobileRankingListProps<Row>) {
   const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
+const variant = mobileLayout?.variant ?? "default";
+  const { rowHeight, cardHeight } = MOBILE_RANKING_GEOMETRY[variant];
+  const mobileRankingGeometry = {
+    "--mobile-ranking-row-height": `${rowHeight}px`,
+    "--mobile-ranking-card-height": `${cardHeight}px`,
+  } as CSSProperties;
   const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
   const sortableColumns = columns.filter((column) => column.sortValue);
   const rankColumn = columns.find((column) => column.id === "rank");
@@ -118,7 +123,7 @@ export function MobileRankingList<Row extends { code: string }>({
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
     getScrollElement: () => viewportRef.current,
-    estimateSize: () => MOBILE_RANKING_ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 4,
     initialOffset: initialScrollOffset,
     initialRect: { width: 390, height: 640 },
@@ -129,9 +134,9 @@ export function MobileRankingList<Row extends { code: string }>({
     : sortedRows.slice(0, 20).map((_, index) => ({
         index,
         key: index,
-        start: index * MOBILE_RANKING_ROW_HEIGHT,
-        end: (index + 1) * MOBILE_RANKING_ROW_HEIGHT,
-        size: MOBILE_RANKING_ROW_HEIGHT,
+        start: index * rowHeight,
+        end: (index + 1) * rowHeight,
+        size: rowHeight,
         lane: 0,
       }));
   const visibleSignature = renderedRows
@@ -154,7 +159,7 @@ export function MobileRankingList<Row extends { code: string }>({
 
   return (
     <>
-      <section className="mobile-ranking-list" aria-label="移动榜单" style={mobileRankingGeometry}>
+      <section className="mobile-ranking-list" data-variant={variant} aria-label="移动榜单" style={mobileRankingGeometry}>
         {!hideSortControls ? (
           <div className="mobile-ranking-controls">
             <button className="mobile-sort-trigger" type="button" aria-label="打开排序" onClick={() => setSortOpen(true)}>
@@ -187,7 +192,7 @@ export function MobileRankingList<Row extends { code: string }>({
                   aria-label={`打开 ${row.code} 详情`}
                   onClick={() => onSelect(row)}
                   onKeyDown={(event) => activateRow(event, row)}
-                  style={{ height: MOBILE_RANKING_ROW_HEIGHT, transform: `translateY(${virtualRow.start}px)` }}
+                  style={{ height: rowHeight, transform: `translateY(${virtualRow.start}px)` }}
                 >
                   <div data-testid={`mobile-ranking-row-${row.code}`} className="mobile-ranking-card-inner">
                     <div className="mobile-ranking-card-heading">

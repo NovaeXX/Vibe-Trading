@@ -22,9 +22,13 @@ import {
   getPotentialRanking,
   getRadarRanking,
   getSparklines,
+  getStockDecisions,
   updatePortfolioPosition,
   type AuthStatus,
+  type DecisionSnapshot,
+  type DecisionSnapshotLoader,
   type DiagnosisLoader,
+  type EntryPlan,
   type KlineLoader,
   type LiveQuoteLoader,
   type MarketCode,
@@ -43,13 +47,14 @@ import {
   type SparklineLoader,
 } from "../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/format";
-import { modeForPhase, riskLabels, scoreBand } from "../lib/ranking";
+import { entryActionForState, entryStateLabels, modeForPhase, riskLabels, scoreBand } from "../lib/ranking";
 
 interface WatchlistPageProps {
   loadRadar?: RadarLoader;
   loadPotential?: PotentialLoader;
   loadQuotes?: LiveQuoteLoader;
   loadSparklines?: SparklineLoader;
+  loadDecisions?: DecisionSnapshotLoader;
   loadKline?: KlineLoader;
   loadPositions?: () => Promise<PortfolioPositionsResponse>;
   loadAuthStatus?: () => Promise<AuthStatus>;
@@ -80,22 +85,24 @@ interface WatchlistRow {
   source: "radar" | "potential" | "industry" | "portfolio" | null;
   quote: MarketQuote;
   detail: StockDetailRow | null;
+  entry_plan: EntryPlan | null;
   watched: boolean;
   position: PortfolioPosition | null;
 }
 
 const watchlistMobileLayout: MobileRankingLayout<WatchlistRow> = {
-  primaryColumnIds: ["price", "score", "source"],
+  primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "sector",
 };
 
 const portfolioMobileLayout: MobileRankingLayout<WatchlistRow> = {
-  primaryColumnIds: ["price", "market_value", "pnl"],
+  primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "position",
   alert: {
     columnId: "position_action",
     isVisible: (row) => Boolean(row.position),
   },
+  variant: "portfolio",
 };
 
 type WatchlistView = "all" | "positions" | "watched";
@@ -114,6 +121,35 @@ function marketCapBand(value: number | null | undefined) {
   if (value < 30_000_000_000) return "mid";
   return "large";
 }
+function watchablePosition(position: PortfolioPosition) {
+  const exchange = position.market === "A"
+    ? (position.symbol.startsWith("6") ? "SH" : "SZ")
+    : null;
+  return {
+    code: position.symbol,
+    symbol: position.symbol,
+    market: position.market,
+    exchange,
+    name: position.name,
+    score: null,
+    confidence: null,
+    risk_gate: null,
+    sector: null,
+    dimension_scores: { fund_flow: null },
+    quote: {
+      code: position.symbol,
+      exchange,
+      name: position.name,
+      price: position.latest_price ?? null,
+      pct: null,
+      volume: null,
+      amount: null,
+      turnover: null,
+      market_cap: null,
+      timestamp: position.quote_as_of ?? null,
+    },
+  };
+}
 
 function matchesFilters(row: WatchlistRow, filters: RankingFilters) {
   const query = filters.query.trim().toLowerCase();
@@ -122,6 +158,10 @@ function matchesFilters(row: WatchlistRow, filters: RankingFilters) {
   if (filters.rating !== "all" && (row.score === null || scoreBand(row.score) !== filters.rating)) return false;
   if (filters.risk !== "all" && row.risk_gate !== filters.risk) return false;
   if (filters.marketCap !== "all" && marketCapBand(row.quote.market_cap) !== filters.marketCap) return false;
+  if (
+    filters.entryState !== "all"
+    && entryActionForState(row.entry_plan?.state ?? "insufficient_data") !== filters.entryState
+  ) return false;
   return true;
 }
 
@@ -137,12 +177,16 @@ function chooseDetail(
   if (potential.has(code)) return { detail: potential.get(code)!, source: "potential" };
   return { detail: null, source: preferred ?? null };
 }
+function entryPlanForDetail(detail: StockDetailRow | null): EntryPlan | null {
+  return detail && "entry_plan" in detail ? detail.entry_plan : null;
+}
 
 export function WatchlistPage({
   loadRadar = getRadarRanking,
   loadPotential = getPotentialRanking,
   loadQuotes = getLiveQuotes,
   loadSparklines = getSparklines,
+  loadDecisions = getStockDecisions,
   loadKline,
   loadPositions = getPortfolioPositions,
   loadAuthStatus = getAuthStatus,
@@ -163,6 +207,7 @@ export function WatchlistPage({
   const [selected, setSelected] = useState<StockDetailRow | null>(null);
   const [view, setView] = useState<WatchlistView>("all");
   const [positions, setPositions] = useState<PortfolioPosition[]>([]);
+  const [decisions, setDecisions] = useState<Record<string, DecisionSnapshot>>({});
   const [portfolioWarning, setPortfolioWarning] = useState<string | null>(null);
   const [portfolioAccess, setPortfolioAccess] = useState<"unknown" | "connected" | "unauthorized">("unknown");
   const [portfolioDialogOpen, setPortfolioDialogOpen] = useState(false);
@@ -174,6 +219,7 @@ export function WatchlistPage({
     try {
       const response = await loadPositions();
       setPositions(response.items);
+      response.items.forEach((position) => watchlist.add(watchablePosition(position), "portfolio"));
       setPortfolioAccess("connected");
       setPortfolioWarning(response.quote_warning ?? null);
     } catch (caught) {
@@ -182,7 +228,7 @@ export function WatchlistPage({
       }
       setPortfolioWarning("连接后可同步持仓；本地自选不受影响。");
     }
-  }, [loadPositions]);
+  }, [loadPositions, watchlist.add]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -207,6 +253,26 @@ export function WatchlistPage({
     void refreshPositions();
   }, [refreshPositions]);
 
+  const decisionCodesKey = useMemo(() => [...new Set([
+    ...watchlist.entries.filter((entry) => entry.market === "A").map((entry) => entry.symbol),
+    ...positions.filter((position) => position.market === "A").map((position) => position.symbol),
+  ])].sort().join(","), [positions, watchlist.entries]);
+
+  useEffect(() => {
+    if (!decisionCodesKey) return;
+    let active = true;
+    void loadDecisions(decisionCodesKey.split(",")).then((response) => {
+      if (!active) return;
+      setDecisions((current) => ({
+        ...current,
+        ...Object.fromEntries(response.snapshots.map((snapshot) => [snapshot.code, snapshot])),
+      }));
+    }).catch(() => {
+      if (active) setError("部分自选股的技术策略暂未更新，已保留最近可用信息。");
+    });
+    return () => { active = false; };
+  }, [decisionCodesKey, loadDecisions]);
+
   const allRows = useMemo<WatchlistRow[]>(() => {
     const radarRows = new Map((radar?.rows ?? []).map((row) => [row.code, row]));
     const potentialRows = new Map((potential?.rows ?? []).map((row) => [row.code, row]));
@@ -215,11 +281,17 @@ export function WatchlistPage({
     );
     const watchedRows = watchlist.entries.map((entry, index): WatchlistRow => {
       const { detail, source } = entry.market === "A"
-        ? chooseDetail(entry.symbol, entry.snapshot?.source, radarRows, potentialRows)
+        ? chooseDetail(
+            entry.symbol,
+            entry.snapshot?.source === "portfolio" ? undefined : entry.snapshot?.source,
+            radarRows,
+            potentialRows,
+          )
         : { detail: null, source: entry.snapshot?.source ?? null };
       const snapshot = entry.snapshot;
+      const decision = entry.market === "A" ? decisions[entry.symbol] ?? null : null;
       const position = positionByKey.get(instrumentKey(entry)) ?? null;
-      const quote: MarketQuote = detail?.quote ?? {
+      const quote: MarketQuote = detail?.quote ?? decision?.quote ?? {
         code: entry.symbol,
         exchange: entry.exchange,
         name: position?.name ?? entry.name,
@@ -229,7 +301,7 @@ export function WatchlistPage({
         amount: null,
         turnover: null,
         market_cap: snapshot?.marketCap ?? null,
-        timestamp: null,
+        timestamp: position?.quote_as_of ?? null,
       };
       return {
         rank: index + 1,
@@ -237,15 +309,16 @@ export function WatchlistPage({
         market: entry.market,
         symbol: entry.symbol,
         exchange: entry.exchange,
-        name: detail?.name ?? entry.name,
-        score: detail?.score ?? snapshot?.score ?? null,
-        confidence: detail?.confidence ?? snapshot?.confidence ?? null,
-        risk_gate: detail?.risk_gate ?? snapshot?.riskGate ?? null,
+        name: detail?.name ?? decision?.name ?? entry.name,
+        score: detail?.score ?? decision?.score ?? snapshot?.score ?? null,
+        confidence: detail?.confidence ?? decision?.confidence ?? snapshot?.confidence ?? null,
+        risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? snapshot?.riskGate ?? null,
         sector: detail?.sector ?? snapshot?.sector ?? null,
         fund_flow: detail?.dimension_scores.fund_flow ?? snapshot?.fundFlow ?? null,
         source: source ?? (position ? "portfolio" : null),
         quote,
         detail,
+        entry_plan: entryPlanForDetail(detail) ?? decision?.entry_plan ?? null,
         watched: true,
         position,
       };
@@ -258,6 +331,7 @@ export function WatchlistPage({
           ? chooseDetail(position.symbol, undefined, radarRows, potentialRows)
           : { detail: null, source: null };
         const detail = detailChoice.detail;
+        const decision = position.market === "A" ? decisions[position.symbol] ?? null : null;
         const exchange = position.symbol.startsWith("6") ? "SH" as const : "SZ" as const;
         return {
           rank: watchedRows.length + index + 1,
@@ -265,14 +339,14 @@ export function WatchlistPage({
           market: position.market,
           symbol: position.symbol,
           exchange,
-          name: position.name,
-          score: detail?.score ?? null,
-          confidence: detail?.confidence ?? null,
-          risk_gate: detail?.risk_gate ?? null,
+          name: decision?.name ?? position.name,
+          score: detail?.score ?? decision?.score ?? null,
+          confidence: detail?.confidence ?? decision?.confidence ?? null,
+          risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? null,
           sector: detail?.sector ?? null,
           fund_flow: detail?.dimension_scores.fund_flow ?? null,
           source: detailChoice.source ?? "portfolio",
-          quote: detail?.quote ?? {
+          quote: detail?.quote ?? decision?.quote ?? {
             code: position.symbol,
             exchange,
             name: position.name,
@@ -284,12 +358,13 @@ export function WatchlistPage({
             timestamp: position.quote_as_of ?? null,
           },
           detail,
+          entry_plan: entryPlanForDetail(detail) ?? decision?.entry_plan ?? null,
           watched: false,
           position,
         };
       });
     return [...watchedRows, ...positionRows].map((row, index) => ({ ...row, rank: index + 1 }));
-  }, [positions, potential?.rows, radar?.rows, watchlist.entries]);
+  }, [decisions, positions, potential?.rows, radar?.rows, watchlist.entries]);
   const rows = useMemo(
     () => allRows
       .filter((row) => (
@@ -323,6 +398,7 @@ export function WatchlistPage({
         const remaining = current.filter((item) => item.id !== saved.id);
         return [...remaining, saved];
       });
+      watchlist.add(watchablePosition(saved), "portfolio");
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         setPortfolioAccess("unauthorized");
@@ -354,23 +430,36 @@ export function WatchlistPage({
     await removePosition(position.market, position.symbol);
     setPositions((current) => current.filter((item) => item.id !== position.id));
   };
-  const columns = useMemo<RankingColumn<WatchlistRow>[]>(() => [
-    { id: "rank", label: "序号", width: 58, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <strong>{row.rank}</strong> },
-    { id: "stock", label: "股票", width: 190, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span><button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.toggle({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source === "potential" ? "potential" : "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button></div></div> },
-    { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 248, sortValue: (row) => (row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote).pct, render: (row) => { const quote = row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
-    { id: "score", label: "评分", width: 86, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
-    { id: "confidence", label: "确信度", width: 90, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence?.toFixed(1) ?? "--" },
-    { id: "source", label: "来源", width: 88, render: (row) => row.source === "radar" ? "实时雷达" : row.source === "potential" ? "高倍潜力" : row.source === "industry" ? "产业链" : row.source === "portfolio" ? "持仓" : "本地自选" },
-    { id: "market_value", label: "持有市值", width: 112, align: "right", sortValue: (row) => row.position?.market_value, render: (row) => formatNumber(row.position?.market_value) },
-    { id: "pnl", label: "浮动盈亏", width: 108, align: "right", sortValue: (row) => row.position?.return_percent, render: (row) => row.position ? <div className="position-pnl"><strong className={movementClass(row.position.unrealized_pnl)}>{formatNumber(row.position.unrealized_pnl)}</strong><span className={movementClass(row.position.return_percent)}>{formatPct(row.position.return_percent)}</span></div> : "--" },
-    { id: "position", label: "成本 / 数量", width: 128, render: (row) => row.position ? <span className="position-cost">成本 {formatNumber(row.position.average_cost)} · {formatNumber(row.position.quantity, 0)} 股</span> : "--" },
-    { id: "sector", label: "板块", width: 120, sortValue: (row) => row.sector, render: (row) => row.sector ?? "待更新" },
-    { id: "fund", label: "资金分", width: 88, align: "right", sortValue: (row) => row.fund_flow, render: (row) => row.fund_flow?.toFixed(1) ?? "缺失" },
-    { id: "market_cap", label: "总市值", width: 104, align: "right", sortValue: (row) => row.quote.market_cap, render: (row) => formatMarketCap(row.quote.market_cap) },
-    { id: "risk", label: "风险", width: 96, sortValue: (row) => row.risk_gate, render: (row) => row.risk_gate ? <span className="status-label" data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</span> : "待更新" },
-    { id: "position_action", label: "持仓操作", width: 128, render: (row) => row.position ? <div className="position-row-actions"><button type="button" aria-label={`诊股 ${row.name}`} title="诊股" onClick={(event) => { event.stopPropagation(); setDiagnosisCode(row.symbol); }}><Activity aria-hidden="true" size={15} /><span>诊股</span></button><button type="button" aria-label={`编辑持仓 ${row.name}`} title="编辑持仓" onClick={(event) => { event.stopPropagation(); setEditingPosition(row.position); setPortfolioDialogOpen(true); }}><Pencil aria-hidden="true" size={15} /></button><button type="button" aria-label={`删除持仓 ${row.name}`} title="删除持仓" onClick={(event) => { event.stopPropagation(); void discardPosition(row.position!); }}><X aria-hidden="true" size={15} /></button></div> : null },
-    { id: "sparkline", label: "当日分时", width: 126, render: (row) => <Sparkline points={row.market === "A" ? live.sparklines[row.symbol] : undefined} label={row.name} /> },
-  ], [live.quotes, live.sparklines, watchlist]);
+  const columns = useMemo<RankingColumn<WatchlistRow>[]>(() => {
+    const identityColumns: RankingColumn<WatchlistRow>[] = [
+      { id: "rank", label: "序号", width: 58, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <strong>{row.rank}</strong> },
+      { id: "stock", label: "股票", width: 220, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span><button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.add({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source ?? "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button></div></div> },
+    ];
+    const decisionColumns: RankingColumn<WatchlistRow>[] = [
+      { id: "score", label: "机会分", width: 96, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
+      { id: "price", label: "价格 / 涨跌", width: 132, sortValue: (row) => (row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote).pct, render: (row) => { const quote = row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
+      { id: "action", label: "操作建议", width: 106, sortValue: (row) => entryActionForState(row.entry_plan?.state ?? "insufficient_data") ?? "", render: (row) => <span className="status-label" data-entry={row.entry_plan?.state ?? "insufficient_data"}>{entryStateLabels[row.entry_plan?.state ?? "insufficient_data"]}</span> },
+      { id: "confidence", label: "确信度", width: 90, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence?.toFixed(1) ?? "--" },
+      { id: "sector", label: "板块", width: 132, sortValue: (row) => row.sector, render: (row) => row.sector ?? "待更新" },
+      { id: "fund", label: "资金分", width: 88, align: "right", sortValue: (row) => row.fund_flow, render: (row) => row.fund_flow?.toFixed(1) ?? "缺失" },
+      { id: "market_cap", label: "总市值", width: 104, align: "right", sortValue: (row) => row.quote.market_cap, render: (row) => formatMarketCap(row.quote.market_cap) },
+      { id: "risk", label: "风险", width: 96, sortValue: (row) => row.risk_gate, render: (row) => row.risk_gate ? <span className="status-label" data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</span> : "待更新" },
+    ];
+    if (view !== "positions") {
+      return [...identityColumns, ...decisionColumns, { id: "sparkline", label: "当日分时", width: 126, render: (row) => <Sparkline points={row.market === "A" ? live.sparklines[row.symbol] : undefined} label={row.name} /> }];
+    }
+    return [
+      ...identityColumns,
+      ...decisionColumns,
+      { id: "market_value", label: "持有市值", width: 116, align: "right", sortValue: (row) => row.position?.market_value, render: (row) => formatNumber(row.position?.market_value) },
+      { id: "pnl", label: "浮动盈亏", width: 112, align: "right", sortValue: (row) => row.position?.return_percent, render: (row) => row.position ? <div className="position-pnl"><strong className={movementClass(row.position.unrealized_pnl)}>{formatNumber(row.position.unrealized_pnl)}</strong><span className={movementClass(row.position.return_percent)}>{formatPct(row.position.return_percent)}</span></div> : "--" },
+      { id: "position", label: "持仓", width: 154, render: (row) => row.position ? <span className="position-cost"><span>成本 {formatNumber(row.position.average_cost)}</span><span>{formatNumber(row.position.quantity, 0)} 股</span></span> : "--" },
+      { id: "position_action", label: "持仓操作", width: 128, render: (row) => row.position ? <div className="position-row-actions"><button type="button" aria-label={`诊股 ${row.name}`} title="诊股" onClick={(event) => { event.stopPropagation(); setDiagnosisCode(row.symbol); }}><Activity aria-hidden="true" size={15} /><span>诊股</span></button><button type="button" aria-label={`编辑持仓 ${row.name}`} title="编辑持仓" onClick={(event) => { event.stopPropagation(); setEditingPosition(row.position); setPortfolioDialogOpen(true); }}><Pencil aria-hidden="true" size={15} /></button><button type="button" aria-label={`删除持仓 ${row.name}`} title="删除持仓" onClick={(event) => { event.stopPropagation(); void discardPosition(row.position!); }}><X aria-hidden="true" size={15} /></button></div> : null },
+    ];
+  }, [live.quotes, live.sparklines, view, watchlist]);
+  const mobileSortOptions = columns
+    .filter((column) => ["score", "price", "action", "market_value", "pnl"].includes(column.id) && column.sortValue)
+    .map((column) => ({ id: column.id, label: column.label }));
   const meta = radar?.meta ?? potential?.meta ?? null;
 
   return (
@@ -400,8 +489,8 @@ export function WatchlistPage({
           <>
             {error ? <div className="watchlist-notice" role="status"><TriangleAlert aria-hidden="true" size={16} />{error}</div> : null}
             {loading && !radar && !potential ? <div className="watchlist-loading" role="status"><Cat aria-hidden="true" size={22} />正在补齐最新评分...</div> : null}
-            <FilterBar filters={preferences.filters} sectors={sectors} onChange={preferences.setFilters} />
-            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); else if (row.position) { setEditingPosition(row.position); setPortfolioDialogOpen(true); } }} selectedCode={selected ? `A:${selected.code}` : null} emptyMessage={view === "positions" ? "还没有持仓记录" : view === "watched" ? "没有仅关注的股票" : "当前筛选条件下没有股票"} onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} mobileLayout={view === "positions" ? portfolioMobileLayout : watchlistMobileLayout} />
+<FilterBar filters={preferences.filters} sectors={sectors} showEntryState mobileSort={{ options: mobileSortOptions, value: preferences.sort, onChange: preferences.setSort }} onChange={preferences.setFilters} />
+            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); }} selectedCode={selected ? `A:${selected.code}` : null} emptyMessage={view === "positions" ? "还没有持仓记录" : view === "watched" ? "没有仅关注的股票" : "当前筛选条件下没有股票"} onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} hideMobileSortControls mobileLayout={view === "positions" ? portfolioMobileLayout : watchlistMobileLayout} />
           </>
         )}
       </main>

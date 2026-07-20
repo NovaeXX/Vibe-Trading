@@ -27,13 +27,17 @@ import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/
 import { growthStageLabels, matchesRankingFilters, modeForPhase, riskLabels } from "../lib/ranking";
 
 const multibaggerMobileLayout: MobileRankingLayout<PotentialRow> = {
-  primaryColumnIds: ["price", "score", "stage"],
+  primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "growth",
-  alert: {
-    columnId: "risk",
-    isVisible: (row) => row.risk_gate === "blocked",
-  },
 };
+
+function potentialAction(row: PotentialRow) {
+  if (row.risk_gate === "blocked") return "风险回避";
+  if (row.growth_stage === "insufficient_data") return "行情待更新";
+  if (row.score >= 60 && ["accelerating", "expanding"].includes(row.growth_stage)) return "重点研究";
+  if (row.score >= 50) return "等待验证";
+  return "暂不参与";
+}
 
 interface MultibaggerPageProps {
   loadRanking?: PotentialLoader;
@@ -92,9 +96,10 @@ export function MultibaggerPage({
         ),
       },
       { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 240, sortValue: (row) => row.quote.pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
-      { id: "score", label: "潜力评分", width: 102, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
+      { id: "score", label: "机会分", width: 102, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
       { id: "confidence", label: "确信度", width: 92, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence.toFixed(1) },
       { id: "stage", label: "成长阶段", width: 112, sortValue: (row) => row.growth_stage, render: (row) => <span className="growth-stage" data-stage={row.growth_stage}>{growthStageLabels[row.growth_stage]}</span> },
+      { id: "action", label: "操作建议", width: 106, sortValue: (row) => potentialAction(row), render: (row) => <span className="status-label" data-research-action={potentialAction(row)}>{potentialAction(row)}</span> },
       { id: "growth", label: "成长质量", width: 100, align: "right", sortValue: (row) => row.dimension_scores.growth_quality, render: (row) => row.dimension_scores.growth_quality?.toFixed(1) ?? "缺失" },
       { id: "industry", label: "行业空间", width: 100, align: "right", sortValue: (row) => row.dimension_scores.industry_space, className: "column-secondary", render: (row) => row.dimension_scores.industry_space?.toFixed(1) ?? "缺失" },
       { id: "trend", label: "趋势确认", width: 100, align: "right", sortValue: (row) => row.dimension_scores.trend_confirmation, className: "column-secondary", render: (row) => row.dimension_scores.trend_confirmation?.toFixed(1) ?? "缺失" },

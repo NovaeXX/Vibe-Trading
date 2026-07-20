@@ -5,7 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WatchlistProvider, type WatchlistSyncApi } from "../components/watchlist/WatchlistContext";
-import { ApiError, type LiveQuoteBatch, type PortfolioPositionsResponse, type SparklineBatch } from "../lib/api";
+import {
+  ApiError,
+  type DecisionSnapshotBatch,
+  type LiveQuoteBatch,
+  type PortfolioPositionsResponse,
+  type SparklineBatch,
+} from "../lib/api";
 import { WatchlistPage } from "./Watchlist";
 
 const meta = {
@@ -35,6 +41,34 @@ const stockQuote = {
   amount: null,
   turnover: null,
   timestamp: null,
+};
+const decisions: DecisionSnapshotBatch = {
+  snapshots: [{
+    code: "600001",
+    exchange: "SH",
+    name: "甲公司",
+    quote: stockQuote,
+    score: 74,
+    confidence: 82,
+    risk_gate: "passed",
+    risk_flags: [],
+    technical: null,
+    entry_plan: {
+      state: "ready",
+      entry_low: 11.5,
+      entry_high: 12,
+      target_low: 13.5,
+      target_high: 14,
+      stop_loss: 10.8,
+      risk_reward_ratio: 2,
+      trigger: "放量站稳入场区间",
+      rationale: "趋势和风险收益比满足条件",
+    },
+    generated_at: "2026-07-10T15:00:00+08:00",
+    data_as_of: "2026-07-10T15:00:00+08:00",
+    warnings: [],
+  }],
+  errors: {},
 };
 const styles = readFileSync("src/styles.css", "utf8");
 const originalMatchMedia = window.matchMedia;
@@ -115,13 +149,14 @@ describe("WatchlistPage", () => {
     );
   });
 
-  it("uses price, score, source, and sector as the mobile watchlist decision hierarchy", async () => {
+  it("uses score, price, action, and sector as the mobile watchlist decision hierarchy", async () => {
     useMobileViewport();
     render(
       <WatchlistProvider api={offlineApi}>
         <WatchlistPage
           loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
           loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadDecisions={vi.fn().mockResolvedValue(decisions)}
           loadQuotes={vi.fn().mockResolvedValue(quotes)}
           loadSparklines={vi.fn().mockResolvedValue(sparklines)}
           onOpenRadar={vi.fn()}
@@ -131,11 +166,11 @@ describe("WatchlistPage", () => {
 
     const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
+      "机会分",
       "价格 / 涨跌",
-      "评分",
-      "来源",
+      "操作建议",
     ]);
-    expect(within(firstCard).getByText("实时雷达")).toBeInTheDocument();
+    expect(within(firstCard).getByText("可入场")).toBeInTheDocument();
     expect(within(firstCard).getByText("板块")).toBeInTheDocument();
     expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
   });
@@ -162,7 +197,20 @@ describe("WatchlistPage", () => {
       }],
       quote_warning: null,
     };
-    const addPosition = vi.fn().mockResolvedValue(portfolio.items[0]);
+    const savedPosition = {
+      ...portfolio.items[0],
+      id: "position-2",
+      symbol: "600000",
+      code: "600000",
+      name: "浦发银行",
+      quantity: 100,
+      average_cost: 12.5,
+    };
+    const addPosition = vi.fn().mockResolvedValue(savedPosition);
+    const loadDecisions = vi.fn().mockImplementation(async (codes: string[]) => ({
+      ...decisions,
+      snapshots: decisions.snapshots.filter((snapshot) => codes.includes(snapshot.code)),
+    }));
     render(
       <WatchlistProvider api={offlineApi}>
         <WatchlistPage
@@ -172,6 +220,7 @@ describe("WatchlistPage", () => {
           loadSparklines={vi.fn().mockResolvedValue(sparklines)}
           loadPositions={vi.fn().mockResolvedValue(portfolio)}
           addPosition={addPosition}
+          loadDecisions={loadDecisions}
           onOpenRadar={vi.fn()}
         />
       </WatchlistProvider>,
@@ -194,6 +243,10 @@ describe("WatchlistPage", () => {
       quantity: 100,
       average_cost: 12.5,
     })));
+    await waitFor(() => expect(loadDecisions).toHaveBeenCalledWith(expect.arrayContaining(["600000"])));
+    await waitFor(() => expect(screen.getByText("浦发银行")).toBeInTheDocument());
+    const stored = JSON.parse(window.localStorage.getItem("novae:watchlist:v2") ?? "[]");
+    expect(stored).toEqual(expect.arrayContaining([expect.objectContaining({ symbol: "600000" })]));
   });
 
   it("opens connection settings before position entry when the session is unavailable", async () => {

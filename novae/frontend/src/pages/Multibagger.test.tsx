@@ -192,11 +192,12 @@ describe("MultibaggerPage", () => {
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
+      "机会分",
       "价格 / 涨跌",
-      "潜力评分",
-      "成长阶段",
+      "操作建议",
     ]);
     expect(within(firstCard).getByText("成长质量")).toBeInTheDocument();
+    expect(within(firstCard).getByText("重点研究")).toBeInTheDocument();
     expect(within(firstCard).getByText("80.0")).toBeInTheDocument();
     expect(within(firstCard).queryByText("确信度")).not.toBeInTheDocument();
     expect(within(firstCard).queryByText("需谨慎")).not.toBeInTheDocument();
@@ -206,7 +207,7 @@ describe("MultibaggerPage", () => {
     expect(within(firstCard).getByRole("button", { name: "关注 成长公司" })).toBeInTheDocument();
   });
 
-  it("shows a mobile risk alert only when the potential candidate is blocked", async () => {
+  it("collapses a blocked risk into the mobile action recommendation", async () => {
     useMobileViewport();
     const blockedResponse: PotentialReadResponse = {
       ...response,
@@ -227,7 +228,8 @@ describe("MultibaggerPage", () => {
     );
 
     const [blockedCard, cautionCard] = await screen.findAllByTestId("mobile-ranking-row");
-    expect(blockedCard.querySelector(".mobile-ranking-alert")).toHaveTextContent("已阻断");
+    expect(within(blockedCard).getByText("风险回避")).toBeInTheDocument();
+    expect(blockedCard.querySelector(".mobile-ranking-alert")).not.toBeInTheDocument();
     expect(cautionCard.querySelector(".mobile-ranking-alert")).not.toBeInTheDocument();
   });
 

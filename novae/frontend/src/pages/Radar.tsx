@@ -33,7 +33,7 @@ import {
 import type { RadarBoardFilter } from "./MarketOverview";
 
 const radarMobileLayout: MobileRankingLayout<RadarRow> = {
-  primaryColumnIds: ["price", "score", "entry"],
+  primaryColumnIds: ["score", "price", "entry"],
   secondaryColumnId: "sector",
 };
 
@@ -134,7 +134,7 @@ export function RadarPage({
       },
       {
         id: "score",
-        label: "当前机会分",
+        label: "机会分",
         width: 102,
         align: "right",
         sortValue: currentRankingScore,
