@@ -15,6 +15,7 @@ import {
   TrendingUp,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import type {
   DailyNewsReportContent,
@@ -29,13 +30,19 @@ interface NewsReportProps {
   compact?: boolean;
 }
 
-const CATEGORY_ORDER: NewsCategory[] = [
-  "policy_macro",
-  "industry_tech",
-  "company",
-  "capital_regulatory",
-  "commodity",
-  "index",
+type NewsGroup = "policy_macro" | "industry_company" | "capital_market" | "commodity_cross";
+type NewsGroupFilter = "all" | NewsGroup;
+
+const NEWS_GROUPS: Array<{
+  id: NewsGroup;
+  label: string;
+  icon: LucideIcon;
+  categories: NewsCategory[];
+}> = [
+  { id: "policy_macro", label: "政策宏观", icon: Landmark, categories: ["policy_macro"] },
+  { id: "industry_company", label: "产业公司", icon: Cpu, categories: ["industry_tech", "company"] },
+  { id: "capital_market", label: "资本市场", icon: Scale, categories: ["capital_regulatory"] },
+  { id: "commodity_cross", label: "大宗跨市", icon: ChartNoAxesCombined, categories: ["commodity", "index"] },
 ];
 
 const CATEGORY_CONFIG: Record<NewsCategory, { label: string; icon: LucideIcon }> = {
@@ -137,6 +144,11 @@ function EventCard({ event }: { event: NewsEventAnalysis }) {
 }
 
 export function NewsReport({ content, compact = false }: NewsReportProps) {
+  const [activeGroup, setActiveGroup] = useState<NewsGroupFilter>("all");
+  const visibleGroups = activeGroup === "all"
+    ? NEWS_GROUPS
+    : NEWS_GROUPS.filter((group) => group.id === activeGroup);
+
   return (
     <article className="news-report" data-compact={compact || undefined}>
       <header className="news-report-title">
@@ -152,26 +164,35 @@ export function NewsReport({ content, compact = false }: NewsReportProps) {
         </div>
       ) : null}
 
+      {content.events.length > 0 ? (
+        <nav className="news-group-tabs" role="tablist" aria-label="新闻分类">
+          <button type="button" role="tab" aria-selected={activeGroup === "all"} onClick={() => setActiveGroup("all")}>全部</button>
+          {NEWS_GROUPS.map((group) => (
+            <button key={group.id} type="button" role="tab" aria-selected={activeGroup === group.id} onClick={() => setActiveGroup(group.id)}>{group.label}</button>
+          ))}
+        </nav>
+      ) : null}
+
       {content.events.length === 0 ? (
         <div className="news-report-empty"><Newspaper aria-hidden="true" size={24} /><span>当前新闻窗口没有可映射到投资对象的事件。</span></div>
-      ) : CATEGORY_ORDER.map((category) => {
-        const events = content.events.filter((event) => event.category === category);
-        if (events.length === 0) return null;
-        const config = CATEGORY_CONFIG[category];
-        const Icon = config.icon;
+      ) : visibleGroups.map((group) => {
+        const events = content.events.filter((event) => group.categories.includes(event.category));
+        if (events.length === 0 && activeGroup === "all") return null;
+        const Icon = group.icon;
         return (
-          <section key={category} className="news-category-section">
+          <section key={group.id} className="news-category-section">
             <header>
-              <div><Icon aria-hidden="true" size={18} /><h2>{config.label}</h2></div>
+              <div><Icon aria-hidden="true" size={18} /><h2>{group.label}</h2></div>
               <span>{events.length} 条</span>
             </header>
-            <div className="news-event-grid">
-              {events.map((event) => <EventCard key={event.event_id} event={event} />)}
-            </div>
+            {events.length > 0 ? (
+              <div className="news-event-grid">
+                {events.map((event) => <EventCard key={event.event_id} event={event} />)}
+              </div>
+            ) : <div className="news-group-empty">当前分类暂无有效新闻事件。</div>}
           </section>
         );
       })}
-
       {content.warnings.length > 0 ? (
         <section className="news-report-warnings" aria-label="数据说明">
           <header><ShieldAlert aria-hidden="true" size={17} /><h2>数据说明</h2></header>

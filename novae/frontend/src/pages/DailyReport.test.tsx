@@ -52,7 +52,6 @@ describe("DailyReportPage", () => {
     render(
       <DailyReportPage
         loadLatest={vi.fn().mockResolvedValue(latest(report))}
-        ensureReport={vi.fn().mockResolvedValue(latest(report))}
         generateReport={vi.fn()}
         loadStatus={vi.fn()}
       />,
@@ -67,41 +66,29 @@ describe("DailyReportPage", () => {
     expect(screen.queryByText("市场阶段")).not.toBeInTheDocument();
   });
 
-  it("automatically ensures the latest report and reloads when complete", async () => {
-    const loadLatest = vi
-      .fn()
-      .mockResolvedValueOnce(latest(null))
-      .mockResolvedValueOnce(latest(report));
-    const ensureReport = vi.fn().mockResolvedValue({
-      report: null,
-      refresh_job: runningJob,
-      message: "正在根据最新新闻生成日报",
-    });
-    const loadStatus = vi.fn().mockResolvedValue(succeededJob);
+  it("loads the latest report without generating on page entry", async () => {
+    const loadLatest = vi.fn().mockResolvedValue(latest(null));
+    const generateReport = vi.fn();
 
     render(
       <DailyReportPage
         loadLatest={loadLatest}
-        ensureReport={ensureReport}
-        generateReport={vi.fn()}
-        loadStatus={loadStatus}
+        generateReport={generateReport}
+        loadStatus={vi.fn()}
         pollIntervalMs={10}
       />,
     );
 
-    await waitFor(() => expect(ensureReport).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(loadStatus).toHaveBeenCalled());
-    expect(await screen.findByRole("heading", { name: "NOVAE A股新闻日报" })).toBeInTheDocument();
-    expect(loadLatest).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(loadLatest).toHaveBeenCalledTimes(1));
+    expect(generateReport).not.toHaveBeenCalled();
+    expect(screen.getByText("还没有新闻日报")).toBeInTheDocument();
   });
-
   it("allows a manual refresh without hiding the old report", async () => {
     const user = userEvent.setup();
     const generateReport = vi.fn().mockResolvedValue(runningJob);
     render(
       <DailyReportPage
         loadLatest={vi.fn().mockResolvedValue(latest(report))}
-        ensureReport={vi.fn().mockResolvedValue(latest(report))}
         generateReport={generateReport}
         loadStatus={vi.fn().mockResolvedValue(succeededJob)}
       />,
@@ -127,7 +114,6 @@ describe("DailyReportPage", () => {
           refresh_job: failed,
           message: null,
         })}
-        ensureReport={vi.fn().mockResolvedValue({ report, refresh_job: failed, message: null })}
         generateReport={vi.fn()}
         loadStatus={vi.fn()}
       />,

@@ -1,0 +1,11 @@
+[Unit]
+Description=Generate the NOVAE daily report at 08:30 on A-share weekdays
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Shanghai
+AccuracySec=30s
+Persistent=true
+Unit=novae-daily-report.service
+
+[Install]
+WantedBy=timers.target

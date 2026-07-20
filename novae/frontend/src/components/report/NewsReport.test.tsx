@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { structuredReport } from "../../test/fixtures/report";
@@ -10,8 +11,8 @@ describe("NewsReport", () => {
     render(<NewsReport content={structuredReport} />);
 
     expect(screen.getByRole("heading", { name: "NOVAE A股新闻日报" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "公司与个股" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "大宗商品" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "产业公司" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "大宗跨市" })).toBeInTheDocument();
     const stockTarget = screen.getByText("中际旭创（300308）").closest(".news-target");
     expect(stockTarget).toHaveTextContent("看涨");
     expect(stockTarget).toHaveTextContent("股票");
@@ -20,6 +21,24 @@ describe("NewsReport", () => {
     expect(screen.queryByLabelText("新闻影响摘要")).not.toBeInTheDocument();
     expect(screen.getByText("NOVAE 新闻情报")).toBeInTheDocument();
     expect(screen.queryByText("市场概览")).not.toBeInTheDocument();
+  });
+
+  it("filters news through four compact business categories without refetching", async () => {
+    const user = userEvent.setup();
+    render(<NewsReport content={structuredReport} />);
+
+    expect(screen.getByRole("tab", { name: "政策宏观" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "产业公司" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "资本市场" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "大宗跨市" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "产业公司" }));
+    expect(screen.getByText("中际旭创上调高速光模块出货预期")).toBeInTheDocument();
+    expect(screen.queryByText("布伦特原油在减产消息后走高")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "大宗跨市" }));
+    expect(screen.getByText("布伦特原油在减产消息后走高")).toBeInTheDocument();
+    expect(screen.queryByText("中际旭创上调高速光模块出货预期")).not.toBeInTheDocument();
   });
 
   it("clearly labels a facts-only fallback", () => {

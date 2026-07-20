@@ -13,8 +13,6 @@ import { ReportBody } from "../components/report/ReportBody";
 import { ReportHistoryDialog } from "../components/report/ReportHistoryDialog";
 import { ReportStatus } from "../components/report/ReportStatus";
 import {
-  ApiError,
-  ensureDailyReport,
   generateDailyReport,
   getDailyReportStatus,
   getLatestDailyReport,
@@ -27,7 +25,6 @@ import {
 
 interface DailyReportPageProps {
   loadLatest?: () => Promise<DailyReportReadResponse>;
-  ensureReport?: () => Promise<DailyReportReadResponse>;
   generateReport?: () => Promise<JobState>;
   loadStatus?: () => Promise<JobState>;
   onOpenSettings?: () => void;
@@ -69,7 +66,6 @@ function analysisLabel(status: AnalysisStatus | null): string {
 
 export function DailyReportPage({
   loadLatest = getLatestDailyReport,
-  ensureReport = ensureDailyReport,
   generateReport = generateDailyReport,
   loadStatus = getDailyReportStatus,
   onOpenSettings,
@@ -104,28 +100,14 @@ export function DailyReportPage({
     let active = true;
     setLoading(true);
     setError(null);
-    void (async () => {
-      try {
-        const latest = await loadLatest();
-        if (!active) return;
-        applyResponse(latest);
-      } catch (caught) {
-        if (!active) return;
-        setError(caught instanceof Error ? caught.message : "每日日报读取失败");
-      }
-      try {
-        const ensured = await ensureReport();
-        if (active) applyResponse(ensured);
-      } catch (caught) {
-        if (active && !(caught instanceof ApiError && caught.status === 401)) {
-          setError(caught instanceof Error ? caught.message : "每日日报自动更新失败");
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
+    void loadLatest()
+      .then((latest) => { if (active) applyResponse(latest); })
+      .catch((caught) => {
+        if (active) setError(caught instanceof Error ? caught.message : "每日日报读取失败");
+      })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [applyResponse, ensureReport, loadLatest]);
+  }, [applyResponse, loadLatest]);
 
   useEffect(() => {
     if (job?.status !== "queued" && job?.status !== "running") return;
@@ -208,7 +190,7 @@ export function DailyReportPage({
           {loading && !report ? (
             <div className="report-loading" role="status">
               <div className="report-cat-track" aria-hidden="true"><Cat size={26} /></div>
-              <span>正在汇总新闻并核验证据...</span>
+              <span>正在读取最新新闻日报...</span>
             </div>
           ) : content ? (
             <NewsReport content={content} />
@@ -217,7 +199,7 @@ export function DailyReportPage({
           ) : (
             <div className="report-empty-state">
               <FileText aria-hidden="true" size={30} />
-              <div><h2>还没有新闻日报</h2><p>完成连接后，进入页面会自动获取当前新闻窗口并生成分析。</p></div>
+              <div><h2>还没有新闻日报</h2><p>交易日 08:30 自动生成一次，也可点击“生成最新日报”手动更新。</p></div>
             </div>
           )}
         </div>

@@ -6549,3 +6549,163 @@ button {
     animation: none;
   }
 }
+/* 日报分类在阅读区内吸顶，切换只过滤当前报告，不触发重新生成。 */
+.news-group-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  max-width: 1180px;
+  min-height: 48px;
+  align-items: end;
+  gap: 18px;
+  margin: 0 auto;
+  padding: 8px 0 0;
+  border-bottom: 1px solid var(--border);
+  background: #071f20;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.news-group-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.news-group-tabs button {
+  min-width: max-content;
+  min-height: 40px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.news-group-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.news-group-empty {
+  min-height: 96px;
+  padding: 24px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .daily-report-heading {
+    min-height: 58px;
+    padding: 8px 10px;
+  }
+
+  .daily-report-heading p {
+    font-size: 11px;
+  }
+
+  .daily-report-heading h1 {
+    margin-top: 2px;
+    font-size: 20px;
+  }
+
+  .daily-report-heading .primary-command {
+    min-height: 40px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .report-fact-strip {
+    grid-template-columns: minmax(0, 1.6fr) minmax(96px, 0.8fr);
+  }
+
+  .report-fact-strip > div:nth-child(2),
+  .report-fact-strip > div:nth-child(3) {
+    display: none;
+  }
+
+  .report-fact-strip > div {
+    min-height: 54px;
+    gap: 2px;
+    padding: 7px 10px;
+  }
+
+  .report-fact-strip span {
+    font-size: 11px;
+  }
+
+  .report-fact-strip strong {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .news-report,
+  .news-report[data-compact="true"] {
+    padding: 12px 10px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .news-report-title {
+    padding-bottom: 12px;
+  }
+
+  .news-report-title > div {
+    display: none;
+  }
+
+  .news-report-title h1,
+  .news-report[data-compact="true"] .news-report-title h1 {
+    margin-top: 0;
+    font-size: 20px;
+  }
+
+  .news-report-title p {
+    margin-top: 5px;
+    font-size: 12px;
+  }
+
+  .news-group-tabs {
+    min-height: 44px;
+    gap: 16px;
+    padding-top: 4px;
+  }
+
+  .news-group-tabs button {
+    min-height: 39px;
+    font-size: 12px;
+  }
+
+  .news-category-section {
+    margin-top: 18px;
+  }
+
+  .news-category-section > header {
+    min-height: 36px;
+    padding-bottom: 7px;
+  }
+
+  .news-category-section h2,
+  .news-report-warnings h2 {
+    font-size: 17px;
+  }
+
+  .news-event-grid {
+    margin-top: 8px;
+  }
+
+  .news-event-card {
+    padding: 13px 12px 12px;
+  }
+
+  .news-event-card h3 {
+    margin-top: 9px;
+    font-size: 16px;
+  }
+
+  .news-event-summary {
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+}
