@@ -136,6 +136,20 @@ describe("MobileRankingList", () => {
     expect(primaryRule).toContain("margin: 0");
   });
 
+  it("aligns the stock, opportunity, and secondary rows to one content column", () => {
+    render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
+
+    const headingRule = cssRule(".mobile-ranking-card-heading");
+    expect(headingRule).toContain("grid-template-columns: 26px minmax(0, 1fr)");
+    expect(headingRule).toContain("gap: 8px");
+    expect(cssRule(".mobile-ranking-primary")).toContain("margin-left: 34px");
+    expect(cssRule(".mobile-ranking-meta")).toContain("margin-left: 34px");
+
+    const rankRule = cssRule(".mobile-rank .rank-cell");
+    expect(rankRule).toContain("grid-template-rows: 20px 14px");
+    expect(rankRule).toContain("justify-items: start");
+  });
+
   it("uses a taller fixed geometry only for portfolio cards", () => {
     const mobileLayout: MobileRankingLayout<Row> = {
       primaryColumnIds: ["score", "price", "confidence"],
@@ -171,6 +185,10 @@ describe("MobileRankingList", () => {
     expect(watchRule).toContain("min-width: 44px");
     expect(watchRule).toContain("height: 44px");
     expect(watchRule).toContain("max-width: 44px");
+
+    const activeWatchRule = cssRule('.mobile-ranking-card .watch-button[data-active="true"]');
+    expect(activeWatchRule).toContain("border-color: transparent");
+    expect(activeWatchRule).toContain("background: transparent");
 
     await user.click(screen.getByRole("button", { name: `关注 ${longCompanyName}` }));
     expect(onSelect).not.toHaveBeenCalled();
