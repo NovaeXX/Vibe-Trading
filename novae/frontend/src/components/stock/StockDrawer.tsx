@@ -69,8 +69,17 @@ const riskLabels = {
   blocked: "已阻断",
 } as const;
 
+export interface PendingStockDetail {
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  error?: string | null;
+  onRetry?: () => void;
+}
+
 interface StockDrawerProps {
   row: StockDetailRow | null;
+  pending?: PendingStockDetail | null;
   liveQuote?: MarketQuote;
   onClose: () => void;
   loadKline?: KlineLoader;
@@ -239,6 +248,7 @@ function AnnouncementArticle({
 
 export function StockDrawer({
   row,
+  pending = null,
   liveQuote,
   onClose,
   loadKline = getStockKline,
@@ -350,7 +360,49 @@ export function StockDrawer({
     }
   };
 
-  if (!row) return null;
+  if (!row) {
+    if (!pending) return null;
+    return (
+      <div className="stock-drawer-layer">
+        <button
+          className="drawer-backdrop"
+          type="button"
+          aria-label="关闭股票详情"
+          onClick={onClose}
+        />
+        <aside className="stock-drawer" role="dialog" aria-modal="true" aria-labelledby="stock-drawer-pending-title">
+          <header className="stock-drawer-header">
+            <div>
+              <span>{pending.exchange} · {pending.code}</span>
+              <h2 id="stock-drawer-pending-title">{pending.name}</h2>
+            </div>
+            <button className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" onClick={onClose}>
+              <X aria-hidden="true" size={18} />
+            </button>
+          </header>
+          <div className="stock-drawer-body">
+            {pending.error ? (
+              <div className="drawer-error" role="alert">
+                <TriangleAlert aria-hidden="true" size={18} />
+                <span>{pending.error}</span>
+                {pending.onRetry ? (
+                  <button type="button" onClick={pending.onRetry}>
+                    <RefreshCw aria-hidden="true" size={15} />
+                    重新加载
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="drawer-loading" role="status">
+                <LoaderCircle aria-hidden="true" size={18} />
+                正在加载最新详情...
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+    );
+  }
   const quote = liveQuote ?? row.quote;
   const isPotential = isPotentialRow(row);
   const isRadar = isRadarRow(row);

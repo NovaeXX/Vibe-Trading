@@ -3,7 +3,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
-  MarkPointComponent,
+  MarkLineComponent,
 } from "echarts/components";
 import { init, use, type EChartsType } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -25,7 +25,7 @@ use([
   DataZoomComponent,
   GridComponent,
   LegendComponent,
-  MarkPointComponent,
+  MarkLineComponent,
   CanvasRenderer,
 ]);
 
@@ -177,10 +177,27 @@ export function KlineChart({ bars, signals = [] }: KlineChartProps) {
               borderColor: "#ff607d",
               borderColor0: "#35d3a1",
             },
-            markPoint: {
+            markLine: {
               silent: true,
               animation: false,
-              data: signalAnnotations,
+              symbol: ["none", "circle"],
+              symbolSize: [0, 5],
+              data: signalAnnotations.map((annotation) => ([
+                {
+                  name: annotation.name,
+                  coord: annotation.labelCoord,
+                  symbol: "none",
+                  lineStyle: annotation.lineStyle,
+                  label: annotation.label,
+                },
+                {
+                  coord: annotation.targetCoord,
+                  symbol: "circle",
+                  symbolSize: 5,
+                  itemStyle: { color: annotation.color },
+                  label: { show: false },
+                },
+              ])),
             },
           },
           ...movingAverageSeries,

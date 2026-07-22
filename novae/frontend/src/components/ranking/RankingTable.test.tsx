@@ -73,6 +73,17 @@ describe("RankingTable", () => {
     });
   });
 
+  it("fills the desktop viewport when the minimum column widths are narrower", () => {
+    render(<Harness />);
+
+    const header = screen.getAllByRole("row")[0];
+    const firstRow = screen.getAllByTestId("ranking-row")[0];
+
+    expect(header).toHaveStyle({ width: "100%", minWidth: "280px" });
+    expect(firstRow).toHaveStyle({ width: "100%", minWidth: "280px" });
+    expect(header.style.gridTemplateColumns).toContain("minmax(160px, 1fr)");
+    expect(header.style.gridTemplateColumns).toContain("minmax(120px, 1fr)");
+  });
   it("uses a card list instead of a horizontal table when matchMedia enters the mobile breakpoint", () => {
     const original = window.matchMedia;
     const listeners = new Set<(event: MediaQueryListEvent) => void>();

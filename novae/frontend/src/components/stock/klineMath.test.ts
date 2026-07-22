@@ -50,8 +50,10 @@ describe("klineMath", () => {
     expect(buildKlineSignalAnnotations(bars, signals)).toEqual([
       expect.objectContaining({
         name: "多头确认",
-        coord: [1, 11],
-        symbolOffset: [0, 18],
+        targetCoord: [1, 11],
+        labelCoord: expect.any(Array),
+        lineStyle: expect.objectContaining({ type: "dashed" }),
+        label: expect.objectContaining({ borderWidth: 0 }),
       }),
     ]);
   });
@@ -69,9 +71,9 @@ describe("klineMath", () => {
     });
 
     expect(annotations).toHaveLength(3);
-    expect(annotations.at(-1)?.coord[0]).toBe(19);
-    expect(annotations[1].coord[0] - annotations[0].coord[0]).toBeGreaterThanOrEqual(4);
-    expect(annotations[2].coord[0] - annotations[1].coord[0]).toBeGreaterThanOrEqual(4);
+    expect(annotations.at(-1)?.targetCoord[0]).toBe(19);
+    expect(annotations[1].targetCoord[0] - annotations[0].targetCoord[0]).toBeGreaterThanOrEqual(4);
+    expect(annotations[2].targetCoord[0] - annotations[1].targetCoord[0]).toBeGreaterThanOrEqual(4);
   });
 
   it("shifts recent edge labels inward so their text remains visible", () => {
@@ -83,7 +85,7 @@ describe("klineMath", () => {
       position: "above",
     };
 
-    expect(buildKlineSignalAnnotations(bars, [signal])[0].symbolOffset).toEqual([-24, -18]);
+    expect(buildKlineSignalAnnotations(bars, [signal])[0].label.align).toBe("right");
   });
 
   it("separates zoom and pan gestures across desktop and mobile", () => {
@@ -101,6 +103,8 @@ describe("klineMath", () => {
 
     expect(source).not.toContain("TooltipComponent");
     expect(source).toMatch(/tooltip:\s*\{\s*show:\s*false/);
+    expect(source).toContain("MarkLineComponent");
+    expect(source).not.toContain("MarkPointComponent");
   });
 
   it("returns gaps until a complete window exists and then rolls forward", () => {

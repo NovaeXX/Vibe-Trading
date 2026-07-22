@@ -62,7 +62,7 @@ function DesktopRankingTable<Row extends { code: string }>({
 }: Omit<RankingTableProps<Row>, "emptyMessage">) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
-  const gridTemplateColumns = columns.map((column) => `${column.width}px`).join(" ");
+  const gridTemplateColumns = columns.map((column) => column.stickyLeft !== undefined ? `${column.width}px` : `minmax(${column.width}px, 1fr)`).join(" ");
   const tableWidth = columns.reduce((total, column) => total + column.width, 0);
   const virtualizer = useVirtualizer({
     count: sortedRows.length,
@@ -109,7 +109,7 @@ function DesktopRankingTable<Row extends { code: string }>({
         aria-rowcount={sortedRows.length + 1}
         onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
       >
-        <div className="ranking-header" role="row" style={{ gridTemplateColumns, width: tableWidth }}>
+        <div className="ranking-header" role="row" style={{ gridTemplateColumns, width: "100%", minWidth: tableWidth }}>
           {columns.map((column) => (
             <div
               className={`ranking-cell ranking-header-cell align-${column.align ?? "left"}${column.stickyLeft !== undefined ? " is-sticky" : ""} ${column.className ?? ""}`}
@@ -121,7 +121,7 @@ function DesktopRankingTable<Row extends { code: string }>({
             </div>
           ))}
         </div>
-        <div className="ranking-virtual-body" style={{ height: virtualizer.getTotalSize(), width: tableWidth }}>
+        <div className="ranking-virtual-body" style={{ height: virtualizer.getTotalSize(), width: "100%", minWidth: tableWidth }}>
           {renderedRows.map((virtualRow) => {
             const row = sortedRows[virtualRow.index];
             return (
@@ -135,7 +135,7 @@ function DesktopRankingTable<Row extends { code: string }>({
                 aria-rowindex={virtualRow.index + 2}
                 onClick={() => onSelect(row)}
                 onKeyDown={(event) => activateRow(event, row)}
-                style={{ gridTemplateColumns, width: tableWidth, height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
+                style={{ gridTemplateColumns, width: "100%", minWidth: tableWidth, height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
               >
                 {columns.map((column) => (
                   <div

@@ -56,9 +56,19 @@ describe("WorkspaceNavigation", () => {
     expect(screen.getByRole("button", { name: "市场总览" })).toHaveAttribute("aria-current", "page");
 
     act(() => media?.setMatches(true));
-    expect(screen.getByRole("navigation", { name: "移动端主导航" }).querySelectorAll("button")).toHaveLength(5);
+    const mobileNavigation = screen.getByRole("navigation", { name: "移动端主导航" });
+    const targets = [...mobileNavigation.querySelectorAll("button")];
+    expect(targets).toHaveLength(5);
+    expect(targets.map((target) => target.getAttribute("aria-label"))).toEqual([
+      "短线",
+      "长线",
+      "行情",
+      "自选",
+      "资讯",
+    ]);
+    expect(screen.getByRole("button", { name: "行情" })).toHaveAttribute("data-prominent", "true");
 
-    await user.click(screen.getByRole("button", { name: "实时雷达" }));
-    expect(screen.getByRole("button", { name: "实时雷达" })).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("button", { name: "短线" }));
+    expect(screen.getByRole("button", { name: "短线" })).toHaveAttribute("aria-current", "page");
   });
 });

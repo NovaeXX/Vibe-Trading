@@ -150,6 +150,26 @@ describe("WatchlistPage", () => {
     expect(screen.getByText("还没有自选股")).toBeInTheDocument();
   });
 
+  it("opens a pending A-share detail immediately instead of ignoring the row click", async () => {
+    const user = userEvent.setup();
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "pending" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "pending" })}
+          loadDecisions={vi.fn(() => new Promise<DecisionSnapshotBatch>(() => undefined))}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    await user.click(await screen.findByText(stockQuote.name));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("正在加载最新详情...")).toBeInTheDocument();
+  });
   it("opens a decision-only watched stock and shows its full-market fund score", async () => {
     const user = userEvent.setup();
     render(

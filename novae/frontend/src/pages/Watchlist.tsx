@@ -204,7 +204,8 @@ export function WatchlistPage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [visibleCodes, setVisibleCodes] = useState<string[]>([]);
-  const [selected, setSelected] = useState<StockDetailRow | null>(null);
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [selectedDetailError, setSelectedDetailError] = useState<string | null>(null);
   const [view, setView] = useState<WatchlistView>("all");
   const [positions, setPositions] = useState<PortfolioPosition[]>([]);
   const [decisions, setDecisions] = useState<Record<string, DecisionSnapshot>>({});
@@ -380,6 +381,33 @@ export function WatchlistPage({
       .filter((row) => matchesFilters(row, preferences.filters)),
     [allRows, preferences.filters, view],
   );
+  const selectedRow = selectedCode
+    ? allRows.find((row) => row.code === selectedCode) ?? null
+    : null;
+  const selectedDetail = selectedRow?.detail ?? null;
+  const openDetail = useCallback((row: WatchlistRow) => {
+    if (row.market !== "A") {
+      setError("当前版本仅支持查看 A 股详情。");
+      return;
+    }
+    setSelectedCode(row.code);
+    setSelectedDetailError(null);
+    if (row.detail) return;
+    void loadDecisions([row.symbol])
+      .then((response) => {
+        const snapshot = response.snapshots.find((item) => item.code === row.symbol);
+        if (!snapshot) {
+          throw new Error(response.errors[row.symbol] ?? "最新详情暂时不可用。");
+        }
+        setDecisions((current) => ({ ...current, [snapshot.code]: snapshot }));
+      })
+      .catch((caught) => {
+        setSelectedDetailError(
+          caught instanceof Error ? caught.message : "最新详情暂时不可用，请稍后重试。",
+        );
+      });
+  }, [loadDecisions]);
+
   const handleVisibleCodes = useCallback((codes: string[]) => {
     const next = codes
       .map((code) => rows.find((row) => row.code === code))
@@ -497,11 +525,27 @@ export function WatchlistPage({
             {error ? <div className="watchlist-notice" role="status"><TriangleAlert aria-hidden="true" size={16} />{error}</div> : null}
             {loading && !radar && !potential ? <div className="watchlist-loading" role="status"><Cat aria-hidden="true" size={22} />正在补齐最新评分...</div> : null}
 <FilterBar filters={preferences.filters} sectors={sectors} showEntryState mobileSort={{ options: mobileSortOptions, value: preferences.sort, onChange: preferences.setSort }} onChange={preferences.setFilters} />
-            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={(row) => { if (row.detail) setSelected(row.detail); }} selectedCode={selected ? `A:${selected.code}` : null} emptyMessage={view === "positions" ? "还没有持仓记录" : view === "watched" ? "没有仅关注的股票" : "当前筛选条件下没有股票"} onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} hideMobileSortControls mobileLayout={view === "positions" ? portfolioMobileLayout : watchlistMobileLayout} />
+            <RankingTable rows={rows} columns={columns} sort={preferences.sort} onSortChange={preferences.setSort} onSelect={openDetail} selectedCode={selectedCode} emptyMessage={view === "positions" ? "还没有持仓记录" : view === "watched" ? "没有仅关注的股票" : "当前筛选条件下没有股票"} onVisibleCodes={handleVisibleCodes} initialScrollOffset={preferences.scrollOffset} onScrollOffsetChange={preferences.setScrollOffset} hideMobileSortControls mobileLayout={view === "positions" ? portfolioMobileLayout : watchlistMobileLayout} />
           </>
         )}
       </main>
-      <StockDrawer row={selected} liveQuote={selected ? live.quotes[selected.code] : undefined} onClose={() => setSelected(null)} loadKline={loadKline} diagnose={diagnose} />
+      <StockDrawer
+        row={selectedDetail}
+        pending={selectedRow && !selectedDetail ? {
+          code: selectedRow.symbol,
+          exchange: selectedRow.exchange,
+          name: selectedRow.name,
+          error: selectedDetailError,
+          onRetry: () => openDetail(selectedRow),
+        } : null}
+        liveQuote={selectedRow?.market === "A" ? live.quotes[selectedRow.symbol] : undefined}
+        onClose={() => {
+          setSelectedCode(null);
+          setSelectedDetailError(null);
+        }}
+        loadKline={loadKline}
+        diagnose={diagnose}
+      />
       <PortfolioDialog open={portfolioDialogOpen} position={editingPosition} onClose={() => setPortfolioDialogOpen(false)} onSubmit={savePosition} />
       {diagnosisCode ? (
         <div className="position-diagnosis-layer" onMouseDown={(event) => event.target === event.currentTarget && setDiagnosisCode(null)}>

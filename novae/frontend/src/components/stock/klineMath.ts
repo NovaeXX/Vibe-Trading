@@ -51,13 +51,29 @@ const signalColors: Record<KlineSignalKind, string> = {
 
 export interface KlineSignalAnnotation {
   name: string;
-  coord: [number, number];
-  value: string;
-  symbol: "roundRect";
-  symbolSize: [number, number];
-  symbolOffset: [number, number];
-  itemStyle: { color: string; borderColor: string; borderWidth: number };
-  label: { show: true; color: string; fontSize: number; fontWeight: number };
+  targetCoord: [number, number];
+  labelCoord: [number, number];
+  color: string;
+  lineStyle: {
+    color: string;
+    type: "dashed";
+    width: number;
+    opacity: number;
+  };
+  label: {
+    show: true;
+    formatter: string;
+    position: "start";
+    color: string;
+    fontSize: number;
+    fontWeight: number;
+    lineHeight: number;
+    backgroundColor: string;
+    padding: [number, number];
+    borderRadius: number;
+    borderWidth: 0;
+    align: "left" | "center" | "right";
+  };
 }
 
 export interface KlineSignalLayoutOptions {
@@ -75,49 +91,71 @@ export function buildKlineSignalAnnotations(
   const indexByTimestamp = new Map(
     bars.map((bar, index) => [Date.parse(bar.timestamp), index]),
   );
+  const firstVisibleIndex = Math.max(0, bars.length - 120);
+  const visibleBars = bars.slice(firstVisibleIndex);
+  const visibleHigh = visibleBars.length
+    ? Math.max(...visibleBars.map((bar) => bar.high))
+    : 0;
+  const visibleLow = visibleBars.length
+    ? Math.min(...visibleBars.map((bar) => bar.low))
+    : 0;
+  const visibleRange = Math.max(visibleHigh - visibleLow, 0.01);
   const candidates = signals.flatMap((signal) => {
     const index = indexByTimestamp.get(Date.parse(signal.timestamp));
     if (index === undefined || !Number.isFinite(signal.price)) return [];
     const label = signalLabels[signal.kind];
     const color = signalColors[signal.kind];
-    const firstVisibleIndex = Math.max(0, bars.length - 120);
-    const horizontalOffset = bars.length < 30
-      ? 0
-      : index >= bars.length - 10
-        ? -24
-        : index <= firstVisibleIndex + 10
-          ? 24
-          : 0;
+    const connectorGap = Math.max(visibleRange * 0.075, Math.abs(signal.price) * 0.012, 0.04);
+    const align = index >= bars.length - 10
+      ? "right" as const
+      : index <= firstVisibleIndex + 10
+        ? "left" as const
+        : "center" as const;
     return [{
       name: label,
-      coord: [index, signal.price] as [number, number],
-      value: label,
-      symbol: "roundRect" as const,
-      symbolSize: [64, 20] as [number, number],
-      symbolOffset: [
-        horizontalOffset,
-        signal.position === "above" ? -18 : 18,
+      targetCoord: [index, signal.price] as [number, number],
+      labelCoord: [
+        index,
+        signal.position === "above"
+          ? signal.price + connectorGap
+          : signal.price - connectorGap,
       ] as [number, number],
-      itemStyle: {
-        color: "#082726",
-        borderColor: color,
-        borderWidth: 1,
+      color,
+      lineStyle: {
+        color,
+        type: "dashed" as const,
+        width: 1.2,
+        opacity: 0.86,
       },
       label: {
         show: true as const,
+        formatter: label,
+        position: "start" as const,
         color,
-        fontSize: 9,
+        fontSize: 10,
         fontWeight: 700,
+        lineHeight: 14,
+        backgroundColor: "rgba(4, 23, 25, 0.86)",
+        padding: [3, 5] as [number, number],
+        borderRadius: 3,
+        borderWidth: 0 as const,
+        align,
       },
     }];
   });
   const selected: KlineSignalAnnotation[] = [];
   for (let index = candidates.length - 1; index >= 0; index -= 1) {
     const candidate = candidates[index];
-    if (selected.every((item) => Math.abs(item.coord[0] - candidate.coord[0]) >= minBarGap)) {
+    if (
+      selected.every(
+        (item) => Math.abs(item.targetCoord[0] - candidate.targetCoord[0]) >= minBarGap,
+      )
+    ) {
       selected.push(candidate);
     }
     if (selected.length >= maxCount) break;
   }
-  return selected.sort((left, right) => left.coord[0] - right.coord[0]);
+  return selected.sort(
+    (left, right) => left.targetCoord[0] - right.targetCoord[0],
+  );
 }

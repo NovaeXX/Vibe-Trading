@@ -16,12 +16,20 @@ type NavigationItem = {
   icon: LucideIcon;
 };
 
-const navigation: NavigationItem[] = [
+const desktopNavigation: NavigationItem[] = [
   { id: "overview", label: "市场总览", icon: LayoutDashboard },
   { id: "radar", label: "实时雷达", icon: Radar },
   { id: "potential", label: "高倍潜力", icon: Telescope },
   { id: "watchlist", label: "自选股", icon: Star },
   { id: "daily", label: "每日日报", icon: Newspaper },
+];
+
+const mobileNavigation: NavigationItem[] = [
+  { id: "radar", label: "短线", icon: Radar },
+  { id: "potential", label: "长线", icon: Telescope },
+  { id: "overview", label: "行情", icon: LayoutDashboard },
+  { id: "watchlist", label: "自选", icon: Star },
+  { id: "daily", label: "资讯", icon: Newspaper },
 ];
 
 function useMobileNavigation() {
@@ -59,13 +67,14 @@ export function WorkspaceNavigation({
       className="workspace-navigation primary-navigation"
       aria-label={isMobile ? "移动端主导航" : "工作区主导航"}
     >
-      {navigation.map((item) => {
+      {(isMobile ? mobileNavigation : desktopNavigation).map((item) => {
         const Icon = item.icon;
         const active = item.id === activeWorkspace;
         return (
           <button
             className="navigation-item"
             data-active={active}
+            data-prominent={isMobile && item.id === "overview"}
             key={item.id}
             type="button"
             aria-label={item.label}
