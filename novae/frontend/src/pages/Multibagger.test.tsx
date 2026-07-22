@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +10,13 @@ import type {
   SparklineBatch,
 } from "../lib/api";
 import { MultibaggerPage } from "./Multibagger";
+
+const styles = readFileSync("src/styles.css", "utf8");
+
+function lastCssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+  return [...styles.matchAll(new RegExp(escapedSelector + "\\s*\\{([^}]*)\\}", "gs"))].at(-1)?.[1] ?? "";
+}
 
 const response: PotentialReadResponse = {
   data: {
@@ -191,6 +200,10 @@ describe("MultibaggerPage", () => {
     expect(filter.compareDocumentPosition(sort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
+    expect(container.querySelector(".ranking-page")).toHaveClass("potential-ranking-page");
+    expect(lastCssRule(".potential-ranking-page")).toContain("flex: 1 1 0");
+    expect(lastCssRule(".potential-ranking-page")).toContain("height: 0");
+    expect(lastCssRule(".potential-ranking-page .method-note")).toContain("display: none");
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
       "机会分",
       "价格 / 涨跌",

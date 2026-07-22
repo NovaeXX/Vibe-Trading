@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -5,6 +7,13 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { WorkspaceId } from "../../hooks/useWorkspaceHistory";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
+
+const styles = readFileSync("src/styles.css", "utf8");
+
+function lastCssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+  return [...styles.matchAll(new RegExp(escapedSelector + "\\s*\\{([^}]*)\\}", "gs"))].at(-1)?.[1] ?? "";
+}
 
 type MediaController = {
   setMatches: (matches: boolean) => void;
@@ -70,5 +79,26 @@ describe("WorkspaceNavigation", () => {
 
     await user.click(screen.getByRole("button", { name: "短线" }));
     expect(screen.getByRole("button", { name: "短线" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps the mobile dock inset, transparent outside, and evenly spaced inside", () => {
+    const shellRule = lastCssRule(".sidebar");
+    expect(shellRule).toContain("width: auto");
+    expect(shellRule).toContain("border: 0");
+    expect(shellRule).toContain("background: transparent");
+
+    const dockRule = lastCssRule(".workspace-navigation");
+    expect(dockRule).toContain("border-radius: 18px");
+    expect(dockRule).toContain("backdrop-filter: blur(18px)");
+
+    const itemRule = lastCssRule(".workspace-navigation .navigation-item");
+    expect(itemRule).toContain("gap: 8px");
+    expect(itemRule).toContain("margin: 2px 4px");
+
+    const prominentRule = lastCssRule('.workspace-navigation .navigation-item[data-prominent="true"]');
+    expect(prominentRule).toContain("top: -7px");
+    expect(prominentRule).toContain("width: min(64px, calc(100% - 8px))");
+    expect(prominentRule).toContain("aspect-ratio: 1");
+    expect(prominentRule).toContain("transform: translateY(-24px)");
   });
 });

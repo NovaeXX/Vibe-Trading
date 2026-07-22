@@ -113,7 +113,7 @@ export function MultibaggerPage({
   return (
     <>
       <MarketStatusBar meta={feed.data?.meta ?? null} dataMode={modeForPhase(feed.data?.meta.market_phase)} refreshing={feed.refreshing || live.refreshing} onRefresh={() => void feed.refresh()} onOpenSettings={onOpenSettings} />
-      <main className="workspace-content ranking-page">
+      <main className="workspace-content ranking-page potential-ranking-page">
         <header className="ranking-heading">
           <div><p>中长期 · 未来 6-24 个月</p><h1>高倍潜力</h1></div>
           <dl className="ranking-stats"><div><dt>可选股票</dt><dd>{feed.data?.eligible_count ?? "--"}</dd></div><div><dt>深度财务</dt><dd>{feed.data?.deep_candidate_count ?? "--"}</dd></div><div><dt>当前展示</dt><dd>{rows.length}</dd></div></dl>
