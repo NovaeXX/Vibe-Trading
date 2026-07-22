@@ -1,6 +1,7 @@
 from novae_api.scoring.confidence import (
     SignalOutcome,
     confidence_score,
+    history_dimension_score,
     summarize_history,
 )
 from novae_api.scoring.radar import RadarSignals
@@ -18,16 +19,32 @@ def aligned_signals(value: float) -> RadarSignals:
     )
 
 
-def test_win_rates_are_null_when_signal_samples_are_below_30() -> None:
+def test_win_rates_are_null_when_signal_samples_are_below_10() -> None:
+    outcomes = [SignalOutcome(return_1d=1, return_3d=2, return_5d=3) for _ in range(9)]
+
+    summary = summarize_history(outcomes)
+
+    assert summary.sample_count == 9
+    assert summary.win_rate_1d is None
+    assert summary.win_rate_3d is None
+    assert summary.win_rate_5d is None
+    assert summary.reliability == "insufficient"
+    assert summary.minimum_required == 30
+    assert summary.note == "样本不足"
+
+
+def test_win_rates_are_provisional_between_10_and_29_samples() -> None:
     outcomes = [SignalOutcome(return_1d=1, return_3d=2, return_5d=3) for _ in range(29)]
 
     summary = summarize_history(outcomes)
 
     assert summary.sample_count == 29
-    assert summary.win_rate_1d is None
-    assert summary.win_rate_3d is None
-    assert summary.win_rate_5d is None
-    assert summary.note == "样本不足"
+    assert summary.win_rate_1d == 100
+    assert summary.win_rate_3d == 100
+    assert summary.win_rate_5d == 100
+    assert summary.reliability == "provisional"
+    assert summary.note == "试算样本"
+    assert history_dimension_score(summary) is None
 
 
 def test_win_rates_are_available_at_30_samples() -> None:
@@ -38,6 +55,7 @@ def test_win_rates_are_available_at_30_samples() -> None:
     assert summary.win_rate_1d == 100
     assert summary.win_rate_3d == 0
     assert summary.win_rate_5d == 100
+    assert summary.reliability == "reliable"
     assert summary.note == "可用"
 
 

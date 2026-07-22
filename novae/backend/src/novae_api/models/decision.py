@@ -4,7 +4,11 @@ from pydantic import Field, field_validator
 
 from novae_api.models.common import ContractModel, RiskGate, require_timezone
 from novae_api.models.market import Quote
-from novae_api.models.radar import EntryPlan, TechnicalSnapshot
+from novae_api.models.radar import (
+    EntryPlan,
+    HistoricalPerformance,
+    TechnicalSnapshot,
+)
 
 
 class DecisionSnapshot(ContractModel):
@@ -14,6 +18,13 @@ class DecisionSnapshot(ContractModel):
     sector: str | None = Field(default=None, max_length=80)
     quote: Quote
     score: float | None = Field(default=None, ge=0, le=100)
+    dimension_scores: dict[str, float | None] = Field(default_factory=dict)
+    historical: HistoricalPerformance = Field(
+        default_factory=lambda: HistoricalPerformance(
+            sample_count=0,
+            note="样本不足",
+        )
+    )
     confidence: float = Field(ge=0, le=100)
     risk_gate: RiskGate
     risk_flags: list[str] = Field(default_factory=list)

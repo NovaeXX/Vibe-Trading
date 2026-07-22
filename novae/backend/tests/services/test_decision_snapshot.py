@@ -78,6 +78,20 @@ class StaticSector:
         return "银行"
 
 
+class StaticFundFlow:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+
+    def fetch(self, symbols):
+        if self.fail:
+            raise RuntimeError("fund flow unavailable")
+        return ProviderResult(
+            source="full-market-flow",
+            as_of=NOW,
+            data={symbols[0].qualified: 82.5},
+        )
+
+
 def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() -> None:
     quotes = StaticQuotes()
     history = StaticHistory()
@@ -86,6 +100,7 @@ def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() 
         quotes=quotes,
         history=history,
         sector_provider=sector,
+        fund_flow=StaticFundFlow(),
         calendar=StaticCalendar(),
         now=lambda: NOW,
     )
@@ -100,6 +115,8 @@ def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() 
     assert first.technical is not None
     assert first.technical.rsi14 is not None
     assert first.score is not None
+    assert first.dimension_scores["fund_flow"] == 82.5
+    assert first.historical.minimum_required == 30
     assert first.confidence >= 60
     assert first.entry_plan is not None
     assert first.quote.price == 15.3
@@ -108,6 +125,20 @@ def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() 
     assert history.calls == 1
     assert sector.calls == 1
 
+
+def test_decision_snapshot_keeps_working_when_fund_flow_is_unavailable() -> None:
+    service = DecisionSnapshotService(
+        quotes=StaticQuotes(),
+        history=StaticHistory(),
+        fund_flow=StaticFundFlow(fail=True),
+        calendar=StaticCalendar(),
+        now=lambda: NOW,
+    )
+
+    result = service.snapshot("600000")
+
+    assert result.dimension_scores["fund_flow"] is None
+    assert "资金流评分暂不可用" in result.warnings
 
 def test_batch_keeps_successful_stocks_when_one_symbol_is_invalid() -> None:
     service = DecisionSnapshotService(

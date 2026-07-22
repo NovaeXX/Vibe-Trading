@@ -1,7 +1,7 @@
 from enum import Enum
 from datetime import datetime
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from novae_api.models.common import (
     ContractModel,
@@ -113,8 +113,16 @@ class EntryPlan(ContractModel):
     rationale: str = Field(min_length=1)
 
 
+class HistoricalReliability(str, Enum):
+    INSUFFICIENT = "insufficient"
+    PROVISIONAL = "provisional"
+    RELIABLE = "reliable"
+
+
 class HistoricalPerformance(ContractModel):
     sample_count: int = Field(ge=0)
+    reliability: HistoricalReliability | None = None
+    minimum_required: int = Field(default=30, ge=1)
     win_rate_1d: float | None = Field(default=None, ge=0, le=100)
     win_rate_3d: float | None = Field(default=None, ge=0, le=100)
     win_rate_5d: float | None = Field(default=None, ge=0, le=100)
@@ -122,6 +130,17 @@ class HistoricalPerformance(ContractModel):
     avg_return_3d: float | None = None
     avg_return_5d: float | None = None
     note: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def derive_reliability(self) -> "HistoricalPerformance":
+        if self.reliability is None:
+            if self.sample_count >= self.minimum_required:
+                self.reliability = HistoricalReliability.RELIABLE
+            elif self.sample_count >= min(10, self.minimum_required):
+                self.reliability = HistoricalReliability.PROVISIONAL
+            else:
+                self.reliability = HistoricalReliability.INSUFFICIENT
+        return self
 
 
 class RadarRow(ContractModel):

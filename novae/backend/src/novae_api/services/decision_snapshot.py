@@ -5,7 +5,7 @@ from threading import RLock
 
 from novae_api.models.common import MarketPhase
 from novae_api.models.decision import DecisionSnapshot, DecisionSnapshotBatch
-from novae_api.models.radar import EntryState
+from novae_api.models.radar import EntryState, HistoricalPerformance
 from novae_api.providers.astock.symbols import (
     AStockSymbol,
     Exchange,
@@ -13,6 +13,11 @@ from novae_api.providers.astock.symbols import (
     normalize_symbol,
 )
 from novae_api.providers.base import ProviderError
+from novae_api.scoring.confidence import (
+    detect_signal_outcomes,
+    history_dimension_score,
+    summarize_history,
+)
 from novae_api.scoring.radar import clamp, score_liquidity, score_momentum
 from novae_api.scoring.risk_gate import RiskInputs, assess_risk
 from novae_api.scoring.technical_strategy import (
@@ -34,6 +39,7 @@ class DecisionSnapshotService:
         quotes,
         history,
         sector_provider=None,
+        fund_flow=None,
         indicators: TechnicalIndicatorService | None = None,
         calendar: ChinaTradingCalendar | None = None,
         ttl_seconds: int = 30,
@@ -42,6 +48,7 @@ class DecisionSnapshotService:
         self._quotes = quotes
         self._history = history
         self._sector_provider = sector_provider
+        self._fund_flow = fund_flow
         self._indicators = indicators or TechnicalIndicatorService()
         self._calendar = calendar or ChinaTradingCalendar()
         self._ttl = timedelta(seconds=ttl_seconds)
@@ -113,8 +120,21 @@ class DecisionSnapshotService:
             except (ProviderError, RuntimeError, ValueError, KeyError, TypeError):
                 warnings.append("板块归属暂不可用")
 
+        fund_flow_score = None
+        if self._fund_flow is not None:
+            try:
+                fund_result = self._fund_flow.fetch([symbol])
+                fund_flow_score = fund_result.data.get(symbol.qualified)
+                timestamps.append(fund_result.as_of)
+                warnings.extend(fund_result.warnings)
+                if fund_flow_score is None:
+                    warnings.append("资金流评分暂不可用")
+            except (ProviderError, RuntimeError, ValueError, KeyError, TypeError):
+                warnings.append("资金流评分暂不可用")
+
         bars = []
         technical = None
+        historical = HistoricalPerformance(sample_count=0, note="样本不足")
         try:
             history_result = self._history.fetch_daily(symbol, limit=260)
             bars = history_result.data
@@ -135,6 +155,7 @@ class DecisionSnapshotService:
                 bars,
                 completed_through=completed_through,
             )
+            historical = summarize_history(detect_signal_outcomes(bars))
         except (ProviderError, RuntimeError, ValueError, IndexError, KeyError):
             warnings.append("日 K 技术指标暂不可用")
 
@@ -164,18 +185,31 @@ class DecisionSnapshotService:
                 }
             )
 
-        weighted_scores: list[tuple[float, int]] = []
-        if technical is not None and quote.price is not None:
-            weighted_scores.append(
-                (score_technical_strategy(technical, close=quote.price).score, 60)
-            )
+        technical_score = (
+            score_technical_strategy(technical, close=quote.price).score
+            if technical is not None and quote.price is not None
+            else None
+        )
         momentum = score_momentum(quote)
-        if momentum is not None:
-            weighted_scores.append((momentum, 25))
         liquidity = score_liquidity(quote.amount, quote.turnover)
-        if liquidity is not None:
-            weighted_scores.append((liquidity, 15))
-
+        historical_score = history_dimension_score(historical)
+        dimension_scores = {
+            "trend_structure": technical_score,
+            "momentum": momentum,
+            "fund_flow": fund_flow_score,
+            "liquidity": liquidity,
+            "historical_performance": historical_score,
+        }
+        weighted_scores = [
+            (value, weight)
+            for value, weight in (
+                (technical_score, 50),
+                (momentum, 20),
+                (fund_flow_score, 20),
+                (liquidity, 10),
+            )
+            if value is not None
+        ]
         available_weight = sum(weight for _, weight in weighted_scores)
         score = (
             round(
@@ -195,6 +229,8 @@ class DecisionSnapshotService:
             sector=sector,
             quote=quote,
             score=score,
+            dimension_scores=dimension_scores,
+            historical=historical,
             confidence=float(available_weight),
             risk_gate=risk.gate,
             risk_flags=risk.flags,

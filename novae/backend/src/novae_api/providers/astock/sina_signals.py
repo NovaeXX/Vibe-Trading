@@ -96,8 +96,10 @@ class SinaSignalSnapshotProvider:
 
     def fetch(
         self,
-        symbols: list[AStockSymbol],
+        symbols: list[AStockSymbol] | None = None,
     ) -> ProviderResult[dict[str, SignalSnapshot]]:
+        if symbols is None:
+            return self._market_flow()
         unique = {symbol.qualified: symbol for symbol in dict.fromkeys(symbols)}
         if not unique:
             return ProviderResult(source=self.name, as_of=self._now(), data={})

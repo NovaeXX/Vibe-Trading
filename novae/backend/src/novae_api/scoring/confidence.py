@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from novae_api.models.market import KlineBar
-from novae_api.models.radar import HistoricalPerformance
+from novae_api.models.radar import HistoricalPerformance, HistoricalReliability
 from novae_api.scoring.radar import RADAR_WEIGHTS, RadarSignals, clamp
 
 
@@ -29,18 +29,28 @@ def summarize_history(
     three_day = [value.return_3d for value in outcomes if value.return_3d is not None]
     five_day = [value.return_5d for value in outcomes if value.return_5d is not None]
     sample_count = min(len(one_day), len(three_day), len(five_day))
-    enough = sample_count >= minimum_samples
+    displayable = sample_count >= min(10, minimum_samples)
+    if sample_count >= minimum_samples:
+        reliability = HistoricalReliability.RELIABLE
+        note = "可用"
+    elif displayable:
+        reliability = HistoricalReliability.PROVISIONAL
+        note = "试算样本"
+    else:
+        reliability = HistoricalReliability.INSUFFICIENT
+        note = "样本不足"
     return HistoricalPerformance(
         sample_count=sample_count,
-        win_rate_1d=round(_win_rate(one_day), 1) if enough else None,
-        win_rate_3d=round(_win_rate(three_day), 1) if enough else None,
-        win_rate_5d=round(_win_rate(five_day), 1) if enough else None,
-        avg_return_1d=round(_mean(one_day), 3) if enough else None,
-        avg_return_3d=round(_mean(three_day), 3) if enough else None,
-        avg_return_5d=round(_mean(five_day), 3) if enough else None,
-        note="可用" if enough else "样本不足",
+        reliability=reliability,
+        minimum_required=minimum_samples,
+        win_rate_1d=round(_win_rate(one_day), 1) if displayable else None,
+        win_rate_3d=round(_win_rate(three_day), 1) if displayable else None,
+        win_rate_5d=round(_win_rate(five_day), 1) if displayable else None,
+        avg_return_1d=round(_mean(one_day), 3) if displayable else None,
+        avg_return_3d=round(_mean(three_day), 3) if displayable else None,
+        avg_return_5d=round(_mean(five_day), 3) if displayable else None,
+        note=note,
     )
-
 
 def _evidence_consistency(signals: RadarSignals) -> float:
     values = [value for value in signals.as_dict().values() if value is not None]
@@ -116,6 +126,8 @@ def detect_signal_indices(bars: list[KlineBar]) -> list[int]:
 
 
 def history_dimension_score(history: HistoricalPerformance) -> float | None:
+    if history.reliability != HistoricalReliability.RELIABLE:
+        return None
     if history.win_rate_5d is None or history.avg_return_5d is None:
         return None
     score = 50 + (history.win_rate_5d - 50) * 0.6 + history.avg_return_5d * 5

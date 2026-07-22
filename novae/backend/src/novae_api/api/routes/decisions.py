@@ -4,17 +4,23 @@ from pydantic import Field
 from novae_api.models.common import ContractModel
 from novae_api.models.decision import DecisionSnapshot, DecisionSnapshotBatch
 from novae_api.providers.astock.eastmoney import EastmoneySectorProvider
+from novae_api.providers.astock.eastmoney_signals import (
+    EastmoneySignalSnapshotProvider,
+)
 from novae_api.providers.astock.history import (
     AStockHistoryRouter,
     BaiduKlineProvider,
     MootdxKlineProvider,
 )
+from novae_api.providers.astock.sina_signals import SinaSignalSnapshotProvider
 from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.services.decision_snapshot import (
     DecisionSnapshotService,
     DecisionSnapshotUnavailable,
 )
 
+
+from novae_api.services.fund_flow_score import FundFlowScoreService
 
 router = APIRouter(tags=["decisions"])
 
@@ -27,6 +33,13 @@ def create_decision_snapshot_service() -> DecisionSnapshotService:
     return DecisionSnapshotService(
         quotes=TencentQuoteProvider(),
         sector_provider=EastmoneySectorProvider(),
+        fund_flow=FundFlowScoreService(
+            [
+                EastmoneySignalSnapshotProvider(page_size=5_000),
+                SinaSignalSnapshotProvider(),
+            ],
+            ttl_seconds=60,
+        ),
         history=AStockHistoryRouter(
             [MootdxKlineProvider(), BaiduKlineProvider()],
             ttl_seconds=600,
