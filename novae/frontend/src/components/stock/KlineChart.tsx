@@ -13,6 +13,7 @@ import type { KlineBar, KlineSignal } from "../../lib/api";
 import {
   buildKlineSignalAnnotations,
   calculateMovingAverage,
+  calculatePinchZoomRange,
   KLINE_INSIDE_ZOOM_OPTIONS,
   MOVING_AVERAGE_COLORS,
   MOVING_AVERAGE_PERIODS,
@@ -34,6 +35,23 @@ interface KlineChartProps {
   signals?: KlineSignal[];
 }
 
+interface PinchEventLike {
+  pinchScale?: number;
+  pinchX?: number;
+  __ecRoamConsumed?: boolean;
+}
+
+function readInsideZoomRange(chart: EChartsType): { start: number; end: number } {
+  const option = chart.getOption() as unknown as {
+    dataZoom?: Array<{ start?: number; end?: number }>;
+  };
+  const zoom = option.dataZoom?.[0];
+  return {
+    start: typeof zoom?.start === "number" ? zoom.start : 0,
+    end: typeof zoom?.end === "number" ? zoom.end : 100,
+  };
+}
+
 function formatDay(value: string): string {
   const date = new Date(value);
   return new Intl.DateTimeFormat("zh-CN", {
@@ -47,12 +65,62 @@ function formatDay(value: string): string {
 export function KlineChart({ bars, signals = [] }: KlineChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
+  const barsLengthRef = useRef(bars.length);
+  barsLengthRef.current = bars.length;
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const chart = init(container, undefined, { renderer: "canvas" });
     chartRef.current = chart;
+    const zr = chart.getZr();
+    let accumulatedPinchScale = 1;
+    let lastPinchAt = 0;
+    const handlePinch = (rawEvent: unknown) => {
+      const event = rawEvent as PinchEventLike;
+      event.__ecRoamConsumed = true;
+      const scale = event.pinchScale;
+      if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) {
+        return;
+      }
+
+      const now = performance.now();
+      if (now - lastPinchAt > 240) accumulatedPinchScale = 1;
+      lastPinchAt = now;
+      accumulatedPinchScale *= scale;
+
+      const plotWidth = Math.max(chart.getWidth() - 68, 1);
+      const anchorRatio = Math.min(
+        1,
+        Math.max(0, ((event.pinchX ?? chart.getWidth() / 2) - 52) / plotWidth),
+      );
+      const currentRange = readInsideZoomRange(chart);
+      const minSpan = Math.min(
+        100,
+        Math.max(1, 500 / Math.max(barsLengthRef.current, 1)),
+      );
+      const nextRange = calculatePinchZoomRange(
+        currentRange,
+        accumulatedPinchScale,
+        anchorRatio,
+        minSpan,
+      );
+      if (
+        nextRange.start === currentRange.start
+        && nextRange.end === currentRange.end
+      ) {
+        return;
+      }
+
+      accumulatedPinchScale = 1;
+      chart.dispatchAction({
+        type: "dataZoom",
+        dataZoomIndex: 0,
+        start: nextRange.start,
+        end: nextRange.end,
+      });
+    };
+    zr.on("pinch", handlePinch);
     const resize = () => chart.resize();
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
@@ -61,6 +129,7 @@ export function KlineChart({ bars, signals = [] }: KlineChartProps) {
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", resize);
+      zr.off("pinch", handlePinch);
       chart.dispose();
       chartRef.current = null;
     };

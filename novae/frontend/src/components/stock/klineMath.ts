@@ -10,6 +10,55 @@ export const KLINE_INSIDE_ZOOM_OPTIONS = {
   preventDefaultMouseMove: true,
 } as const;
 
+export interface KlineZoomRange {
+  start: number;
+  end: number;
+}
+
+export const PINCH_SCALE_DEAD_ZONE = 0.015;
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+export function calculatePinchZoomRange(
+  range: KlineZoomRange,
+  scale: number,
+  anchorRatio: number,
+  minSpan = 2,
+): KlineZoomRange {
+  if (
+    !Number.isFinite(scale)
+    || scale <= 0
+    || Math.abs(Math.log(scale)) < PINCH_SCALE_DEAD_ZONE
+  ) {
+    return range;
+  }
+
+  const start = clamp(range.start, 0, 100);
+  const end = clamp(range.end, start, 100);
+  const span = end - start;
+  const nextSpan = clamp(span / scale, clamp(minSpan, 0, 100), 100);
+  const anchor = clamp(anchorRatio, 0, 1);
+  const anchorValue = start + span * anchor;
+  let nextStart = anchorValue - nextSpan * anchor;
+  let nextEnd = nextStart + nextSpan;
+
+  if (nextStart < 0) {
+    nextEnd -= nextStart;
+    nextStart = 0;
+  }
+  if (nextEnd > 100) {
+    nextStart -= nextEnd - 100;
+    nextEnd = 100;
+  }
+
+  return {
+    start: Number(clamp(nextStart, 0, 100).toFixed(4)),
+    end: Number(clamp(nextEnd, 0, 100).toFixed(4)),
+  };
+}
+
 export const MOVING_AVERAGE_COLORS = [
   "#F4F7F5",
   "#FFCB52",

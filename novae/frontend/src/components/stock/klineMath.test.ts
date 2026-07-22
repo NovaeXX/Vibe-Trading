@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { KlineBar, KlineSignal } from "../../lib/api";
 import {
   buildKlineSignalAnnotations,
+  calculatePinchZoomRange,
   calculateMovingAverage,
   KLINE_INSIDE_ZOOM_OPTIONS,
   MOVING_AVERAGE_COLORS,
@@ -96,6 +97,28 @@ describe("klineMath", () => {
       zoomLock: false,
       preventDefaultMouseMove: true,
     });
+  });
+
+  it("keeps the visible range fixed while two pinch points remain still", () => {
+    expect(calculatePinchZoomRange(
+      { start: 40, end: 100 },
+      1,
+      0.5,
+    )).toEqual({ start: 40, end: 100 });
+
+    expect(calculatePinchZoomRange(
+      { start: 40, end: 100 },
+      1.01,
+      0.5,
+    )).toEqual({ start: 40, end: 100 });
+  });
+
+  it("zooms around the pinch center only after a meaningful distance change", () => {
+    expect(calculatePinchZoomRange(
+      { start: 40, end: 100 },
+      1.2,
+      0.5,
+    )).toEqual({ start: 45, end: 95 });
   });
 
   it("keeps the daily chart free of hover and tap overlays", () => {
