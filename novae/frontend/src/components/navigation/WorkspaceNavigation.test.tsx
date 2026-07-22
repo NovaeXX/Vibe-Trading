@@ -82,6 +82,9 @@ describe("WorkspaceNavigation", () => {
   });
 
   it("keeps the mobile dock inset, transparent outside, and evenly spaced inside", () => {
+    const appShellRule = lastCssRule(".app-shell");
+    expect(appShellRule).toContain("padding-bottom: 0");
+
     const shellRule = lastCssRule(".sidebar");
     expect(shellRule).toContain("width: auto");
     expect(shellRule).toContain("border: 0");
@@ -89,7 +92,8 @@ describe("WorkspaceNavigation", () => {
 
     const dockRule = lastCssRule(".workspace-navigation");
     expect(dockRule).toContain("border-radius: 18px");
-    expect(dockRule).toContain("backdrop-filter: blur(18px)");
+    expect(dockRule).toContain("background: rgba(4, 23, 25, 0.64)");
+    expect(dockRule).toContain("backdrop-filter: blur(20px)");
 
     const itemRule = lastCssRule(".workspace-navigation .navigation-item");
     expect(itemRule).toContain("gap: 8px");
@@ -99,6 +103,11 @@ describe("WorkspaceNavigation", () => {
     expect(prominentRule).toContain("top: -7px");
     expect(prominentRule).toContain("width: min(64px, calc(100% - 8px))");
     expect(prominentRule).toContain("aspect-ratio: 1");
-    expect(prominentRule).toContain("transform: translateY(-24px)");
+    expect(prominentRule).toContain("transform: translateY(-16px)");
+    expect(prominentRule).toContain("background: rgba(15, 45, 41, 0.6)");
+    expect(prominentRule).toContain("backdrop-filter: blur(20px)");
+
+    const rankingPageRule = lastCssRule(".ranking-page");
+    expect(rankingPageRule).toContain("padding-bottom: calc(96px + env(safe-area-inset-bottom))");
   });
 });
