@@ -3,7 +3,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from novae_api.models.market import KlineBar, KlineInterval
+from novae_api.models.market import (
+    KlineBar,
+    KlineInterval,
+    KlineSignal,
+    KlineSignalKind,
+    KlineSignalPosition,
+)
 from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.providers.base import ProviderResult
 from novae_api.services.kline_service import KlineService
@@ -111,3 +117,41 @@ def test_sparklines_fetch_visible_symbols_with_one_provider_call() -> None:
     assert len(provider.calls) == 1
     assert [series.code for series in result.series] == ["600519", "000001"]
     assert all(series.points[-1].timestamp.hour == 10 for series in result.series)
+
+
+class StaticDailyProvider:
+    def fetch_daily(self, symbol, *, limit: int):
+        rows = [
+            bar(1 + index, 15, 0, 10 + index * 0.01)
+            for index in range(20)
+        ]
+        return ProviderResult(source="daily", as_of=rows[-1].timestamp, data=rows)
+
+
+def test_daily_kline_includes_static_signals_but_minute_contract_stays_empty() -> None:
+    signal = KlineSignal(
+        timestamp=ALL_BARS[-1].timestamp,
+        kind=KlineSignalKind.BULL_CONFIRMED,
+        price=10.4,
+        position=KlineSignalPosition.BELOW,
+    )
+    service = KlineService(
+        minute_provider=RecordingMinuteProvider(),
+        daily_provider=StaticDailyProvider(),
+        signal_detector=lambda rows: [signal],
+        now=lambda: datetime(2026, 7, 13, 16, 0, tzinfo=SHANGHAI),
+    )
+
+    daily = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.DAY_1,
+        limit=20,
+    )
+    minute = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.MINUTE_1,
+        limit=20,
+    )
+
+    assert daily.signals == [signal]
+    assert minute.signals == []

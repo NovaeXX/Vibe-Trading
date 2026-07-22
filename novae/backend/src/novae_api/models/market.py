@@ -20,6 +20,16 @@ class DataMode(str, Enum):
 class KlineInterval(str, Enum):
     MINUTE_1 = "1m"
     DAY_1 = "1d"
+class KlineSignalKind(str, Enum):
+    TREND_STABILIZING = "trend_stabilizing"
+    BULL_CONFIRMED = "bull_confirmed"
+    PULLBACK_WARNING = "pullback_warning"
+    TREND_WEAKENING = "trend_weakening"
+
+
+class KlineSignalPosition(str, Enum):
+    ABOVE = "above"
+    BELOW = "below"
 
 
 class SectionState(str, Enum):
@@ -78,6 +88,15 @@ class KlineBar(ContractModel):
         return self
 
 
+
+class KlineSignal(ContractModel):
+    timestamp: datetime
+    kind: KlineSignalKind
+    price: float = Field(gt=0)
+    position: KlineSignalPosition
+
+    _validate_timestamp = field_validator("timestamp")(require_timezone)
+
 class LiveQuoteBatch(ContractModel):
     meta: DataMeta
     requested_count: int = Field(ge=0)
@@ -112,6 +131,7 @@ class KlineSeries(ContractModel):
     exchange: str = Field(pattern=r"^(SH|SZ)$")
     interval: KlineInterval
     bars: list[KlineBar]
+    signals: list[KlineSignal] = Field(default_factory=list)
 
 
 class BoardSnapshot(ContractModel):

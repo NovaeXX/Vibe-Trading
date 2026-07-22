@@ -15,6 +15,7 @@ from novae_api.models.market import (
 )
 from novae_api.providers.astock.symbols import AStockSymbol
 from novae_api.providers.base import ProviderError, ProviderResult, SourceUnavailable
+from novae_api.services.kline_signals import detect_kline_signals
 from novae_api.services.trading_calendar import ChinaTradingCalendar
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
@@ -53,6 +54,7 @@ class KlineService:
         daily_provider: DailyProvider,
         ttl_seconds: int = 20,
         calendar: ChinaTradingCalendar | None = None,
+        signal_detector=None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         if not 0 <= ttl_seconds <= 300:
@@ -61,6 +63,7 @@ class KlineService:
         self._daily_provider = daily_provider
         self._ttl = timedelta(seconds=ttl_seconds)
         self._calendar = calendar or ChinaTradingCalendar()
+        self._signal_detector = signal_detector or detect_kline_signals
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._minute_cache: dict[str, _MinuteCacheEntry] = {}
         self._lock = RLock()
@@ -93,6 +96,7 @@ class KlineService:
                 exchange=symbol.exchange.value,
                 interval=interval,
                 bars=bars,
+                signals=self._signal_detector(bars),
             )
 
         fetched, state = self._minute_rows([symbol], fetch_limit=max(260, limit))
