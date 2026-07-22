@@ -218,7 +218,7 @@ class EastmoneySectorProvider:
     name = "eastmoney-sector"
 
     def __init__(self, *, client: EastmoneyClient | None = None) -> None:
-        self._client = client or EastmoneyClient()
+        self._client = client or EastmoneyClient(circuit_breaker=CircuitBreaker())
         self._owns_client = client is None
         self._cache: dict[str, str | None] = {}
         self._lock = threading.RLock()
