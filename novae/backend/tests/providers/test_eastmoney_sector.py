@@ -1,3 +1,6 @@
+from unittest.mock import Mock
+
+from novae_api.providers.astock import eastmoney
 from novae_api.providers.astock.eastmoney import (
     EASTMONEY_SECTOR_URL,
     EastmoneySectorProvider,
@@ -39,3 +42,15 @@ def test_sector_provider_returns_none_when_membership_is_missing() -> None:
     provider = EastmoneySectorProvider(client=StaticClient({"data": {"diff": {}}}))
 
     assert provider.fetch_primary_sector(normalize_symbol("002463")) is None
+
+
+def test_sector_provider_bypasses_environment_proxy(monkeypatch) -> None:
+    http_client = Mock()
+    client_factory = Mock(return_value=http_client)
+    monkeypatch.setattr(eastmoney.httpx, "Client", client_factory)
+
+    provider = EastmoneySectorProvider()
+
+    assert client_factory.call_args.kwargs["trust_env"] is False
+    provider.close()
+    http_client.close.assert_called_once_with()

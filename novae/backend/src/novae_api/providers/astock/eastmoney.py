@@ -119,6 +119,7 @@ class EastmoneyClient:
         circuit_breaker: CircuitBreaker = _SHARED_CIRCUIT,
         timeout: float = 15.0,
         max_retries: int = 2,
+        trust_env: bool = True,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if max_retries < 0:
@@ -126,6 +127,7 @@ class EastmoneyClient:
         self._client = client or httpx.Client(
             headers={"User-Agent": USER_AGENT},
             timeout=timeout,
+            trust_env=trust_env,
         )
         self._owns_client = client is None
         self._throttle = throttle
@@ -218,7 +220,10 @@ class EastmoneySectorProvider:
     name = "eastmoney-sector"
 
     def __init__(self, *, client: EastmoneyClient | None = None) -> None:
-        self._client = client or EastmoneyClient(circuit_breaker=CircuitBreaker())
+        self._client = client or EastmoneyClient(
+            circuit_breaker=CircuitBreaker(),
+            trust_env=False,
+        )
         self._owns_client = client is None
         self._cache: dict[str, str | None] = {}
         self._lock = threading.RLock()
