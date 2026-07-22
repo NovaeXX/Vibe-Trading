@@ -11,6 +11,7 @@ class DecisionSnapshot(ContractModel):
     code: str = Field(pattern=r"^\d{6}$")
     exchange: str = Field(pattern=r"^(SH|SZ)$")
     name: str = Field(min_length=1, max_length=80)
+    sector: str | None = Field(default=None, max_length=80)
     quote: Quote
     score: float | None = Field(default=None, ge=0, le=100)
     confidence: float = Field(ge=0, le=100)

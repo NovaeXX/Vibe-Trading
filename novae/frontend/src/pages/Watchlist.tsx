@@ -313,7 +313,7 @@ export function WatchlistPage({
         score: detail?.score ?? decision?.score ?? snapshot?.score ?? null,
         confidence: detail?.confidence ?? decision?.confidence ?? snapshot?.confidence ?? null,
         risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? snapshot?.riskGate ?? null,
-        sector: detail?.sector ?? snapshot?.sector ?? null,
+        sector: detail?.sector ?? decision?.sector ?? snapshot?.sector ?? null,
         fund_flow: detail?.dimension_scores.fund_flow ?? snapshot?.fundFlow ?? null,
         source: source ?? (position ? "portfolio" : null),
         quote,
@@ -343,7 +343,7 @@ export function WatchlistPage({
           score: detail?.score ?? decision?.score ?? null,
           confidence: detail?.confidence ?? decision?.confidence ?? null,
           risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? null,
-          sector: detail?.sector ?? null,
+          sector: detail?.sector ?? decision?.sector ?? null,
           fund_flow: detail?.dimension_scores.fund_flow ?? null,
           source: detailChoice.source ?? "portfolio",
           quote: detail?.quote ?? decision?.quote ?? {
@@ -453,8 +453,8 @@ export function WatchlistPage({
       ...decisionColumns,
       { id: "market_value", label: "持有市值", width: 116, align: "right", sortValue: (row) => row.position?.market_value, render: (row) => formatNumber(row.position?.market_value) },
       { id: "pnl", label: "浮动盈亏", width: 112, align: "right", sortValue: (row) => row.position?.return_percent, render: (row) => row.position ? <div className="position-pnl"><strong className={movementClass(row.position.unrealized_pnl)}>{formatNumber(row.position.unrealized_pnl)}</strong><span className={movementClass(row.position.return_percent)}>{formatPct(row.position.return_percent)}</span></div> : "--" },
-      { id: "position", label: "持仓", width: 154, render: (row) => row.position ? <span className="position-cost"><span>成本 {formatNumber(row.position.average_cost)}</span><span>{formatNumber(row.position.quantity, 0)} 股</span></span> : "--" },
-      { id: "position_action", label: "持仓操作", width: 128, render: (row) => row.position ? <div className="position-row-actions"><button type="button" aria-label={`诊股 ${row.name}`} title="诊股" onClick={(event) => { event.stopPropagation(); setDiagnosisCode(row.symbol); }}><Activity aria-hidden="true" size={15} /><span>诊股</span></button><button type="button" aria-label={`编辑持仓 ${row.name}`} title="编辑持仓" onClick={(event) => { event.stopPropagation(); setEditingPosition(row.position); setPortfolioDialogOpen(true); }}><Pencil aria-hidden="true" size={15} /></button><button type="button" aria-label={`删除持仓 ${row.name}`} title="删除持仓" onClick={(event) => { event.stopPropagation(); void discardPosition(row.position!); }}><X aria-hidden="true" size={15} /></button></div> : null },
+      { id: "position", label: "成本 / 数量", width: 178, render: (row) => row.position ? <span className="position-cost"><span><small>成本</small><strong>{formatNumber(row.position.average_cost)}</strong></span><span><small>数量</small><strong>{formatNumber(row.position.quantity, 0)}股</strong></span></span> : "--" },
+      { id: "position_action", label: "持仓操作", width: 152, render: (row) => row.position ? <div className="position-row-actions"><button className="position-diagnosis-trigger" type="button" aria-label={`诊股 ${row.name}`} title="诊股" onClick={(event) => { event.stopPropagation(); setDiagnosisCode(row.symbol); }}><Activity aria-hidden="true" size={15} /><span>诊股</span></button><button type="button" aria-label={`编辑持仓 ${row.name}`} title="编辑持仓" onClick={(event) => { event.stopPropagation(); setEditingPosition(row.position); setPortfolioDialogOpen(true); }}><Pencil aria-hidden="true" size={15} /></button><button type="button" aria-label={`删除持仓 ${row.name}`} title="删除持仓" onClick={(event) => { event.stopPropagation(); void discardPosition(row.position!); }}><X aria-hidden="true" size={15} /></button></div> : null },
     ];
   }, [live.quotes, live.sparklines, view, watchlist]);
   const mobileSortOptions = columns

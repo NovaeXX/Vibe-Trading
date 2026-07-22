@@ -148,6 +148,10 @@ describe("MobileRankingList", () => {
     const rankRule = cssRule(".mobile-rank .rank-cell");
     expect(rankRule).toContain("grid-template-rows: 20px 14px");
     expect(rankRule).toContain("justify-items: start");
+
+    const identityRule = cssRule(".mobile-stock .stock-name-line.has-inline-code");
+    expect(identityRule).toContain("align-items: flex-start");
+    expect(cssRule(".mobile-stock .stock-name-line > strong")).toContain("line-height: 20px");
   });
 
   it("uses a taller fixed geometry only for portfolio cards", () => {
@@ -162,10 +166,10 @@ describe("MobileRankingList", () => {
 
     const [firstCard, secondCard] = screen.getAllByTestId("mobile-ranking-row");
     const list = container.querySelector<HTMLElement>(".mobile-ranking-list");
-    expect(firstCard.style.height).toBe("180px");
-    expect(secondCard.style.transform).toBe("translateY(180px)");
+    expect(firstCard.style.height).toBe("208px");
+    expect(secondCard.style.transform).toBe("translateY(208px)");
     expect(list).toHaveAttribute("data-variant", "portfolio");
-    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("172px");
+    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("200px");
   });
 
   it("keeps long names truncatable and the watch action at a 44px touch target", async () => {

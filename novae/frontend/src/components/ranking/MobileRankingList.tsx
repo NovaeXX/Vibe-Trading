@@ -72,7 +72,7 @@ const preferredMobileColumns = [
 
 const MOBILE_RANKING_GEOMETRY = {
   default: { rowHeight: 148, cardHeight: 140 },
-  portfolio: { rowHeight: 180, cardHeight: 172 },
+  portfolio: { rowHeight: 208, cardHeight: 200 },
 } as const;
 
 export function MobileRankingList<Row extends { code: string }>({

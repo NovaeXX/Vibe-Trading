@@ -1796,6 +1796,21 @@ button {
   cursor: pointer;
   font-size: 12px;
   font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.watchlist-add-position svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.watchlist-heading-actions .ranking-stats,
+.watchlist-heading-actions .ranking-stats > div,
+.watchlist-heading-actions .ranking-stats dt,
+.watchlist-heading-actions .ranking-stats dd {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .watchlist-view-tabs {
@@ -1831,16 +1846,35 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.position-pnl span,
-.position-cost {
+.position-pnl span {
   font-size: 10px;
 }
 
 .position-cost {
-  display: flex;
+  display: grid;
   min-width: 0;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.position-cost > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.position-cost small {
+  color: var(--subtle);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.position-cost strong {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 .position-row-actions {
@@ -1863,6 +1897,15 @@ button {
   background: var(--surface-raised);
   cursor: pointer;
   font-size: 10px;
+}
+
+.position-row-actions .position-diagnosis-trigger {
+  min-width: 76px;
+  padding: 0 12px;
+  border-color: var(--accent);
+  color: #071516;
+  background: var(--accent);
+  font-weight: 800;
 }
 
 .portfolio-dialog-layer,
@@ -4189,7 +4232,7 @@ button {
 }
 
 .mobile-ranking-list[data-variant="portfolio"] .mobile-ranking-card-inner {
-  grid-template-rows: 44px 42px minmax(52px, auto);
+  grid-template-rows: 44px 42px 82px;
 }
 
 .mobile-ranking-card:hover .mobile-ranking-card-inner,
@@ -4250,7 +4293,7 @@ button {
 .mobile-stock .stock-name-line.has-inline-code {
   display: flex;
   min-width: 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
 }
 
@@ -4340,6 +4383,51 @@ button {
 .mobile-ranking-alert {
   margin-left: auto;
   flex: 0 0 auto;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .mobile-ranking-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 40px 34px;
+  align-items: start;
+  gap: 8px;
+  overflow: visible;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .mobile-ranking-meta > span[data-mobile-field="position"] {
+  display: block;
+  width: 100%;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .mobile-ranking-meta > span[data-mobile-field="position"] > small {
+  display: none;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .mobile-ranking-meta-value {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .position-cost {
+  width: min(100%, 252px);
+  grid-template-columns: repeat(2, minmax(92px, 1fr));
+  column-gap: 24px;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .position-cost small {
+  font-size: 12px;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .position-cost strong {
+  font-size: 14px;
+}
+
+.mobile-ranking-list[data-variant="portfolio"] .mobile-ranking-alert {
+  display: flex;
+  grid-row: 2;
+  margin-left: 0;
+  justify-content: flex-start;
 }
 
 .drawer-chart-error {
@@ -4684,15 +4772,20 @@ button {
   .mobile-stock .stock-name-line.has-inline-code {
     display: flex;
     min-width: 0;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px;
   }
 
   .mobile-stock .stock-name-line > strong {
     min-width: 0;
     overflow: hidden;
+    line-height: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .mobile-stock .stock-code-inline {
+    line-height: 20px;
   }
 
   .mobile-ranking-primary dt {
@@ -4795,6 +4888,16 @@ button {
 
   .position-row-actions button span {
     display: none;
+  }
+
+  .position-row-actions .position-diagnosis-trigger {
+    width: auto;
+    min-width: 84px;
+    padding: 0 12px;
+  }
+
+  .position-row-actions .position-diagnosis-trigger span {
+    display: inline;
   }
 
   .drawer-tabs {

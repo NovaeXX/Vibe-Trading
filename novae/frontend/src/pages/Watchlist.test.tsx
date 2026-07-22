@@ -47,6 +47,7 @@ const decisions: DecisionSnapshotBatch = {
     code: "600001",
     exchange: "SH",
     name: "甲公司",
+    sector: "半导体",
     quote: stockQuote,
     score: 74,
     confidence: 82,
@@ -249,6 +250,74 @@ describe("WatchlistPage", () => {
     expect(stored).toEqual(expect.arrayContaining([expect.objectContaining({ symbol: "600000" })]));
   });
 
+  it("shows a mobile holding as decision, cost, quantity, then portfolio actions", async () => {
+    useMobileViewport();
+    const user = userEvent.setup();
+    const portfolio: PortfolioPositionsResponse = {
+      items: [{
+        id: "position-mobile",
+        market: "A",
+        symbol: "000001",
+        code: "000001",
+        name: "平安银行",
+        quantity: 1900,
+        average_cost: 131.12,
+        latest_price: 132.5,
+        market_value: 251750,
+        unrealized_pnl: 2622,
+        return_percent: 1.06,
+        quote_available: true,
+        quote_as_of: "2026-07-10T15:00:00+08:00",
+        created_at: "2026-07-10T15:00:00+08:00",
+        updated_at: "2026-07-10T15:00:00+08:00",
+      }],
+      quote_warning: null,
+    };
+    const positionDecisions: DecisionSnapshotBatch = {
+      snapshots: [{
+        ...decisions.snapshots[0],
+        code: "000001",
+        exchange: "SZ",
+        name: "平安银行",
+        sector: "银行",
+        quote: { ...stockQuote, code: "000001", exchange: "SZ", name: "平安银行", price: 132.5 },
+      }],
+      errors: {},
+    };
+    const loadDecisions = vi.fn().mockResolvedValue(positionDecisions);
+
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadPositions={vi.fn().mockResolvedValue(portfolio)}
+          loadDecisions={loadDecisions}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    const allViewCard = (await screen.findByText("平安银行")).closest("[data-testid='mobile-ranking-row']");
+    expect(within(allViewCard as HTMLElement).getByText("银行")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("tab", { name: "持仓" }));
+    const card = screen.getByText("平安银行").closest("[data-testid='mobile-ranking-row']");
+    expect(card).not.toBeNull();
+    const holding = within(card as HTMLElement);
+    expect(holding.getByText("74.00")).toBeInTheDocument();
+    expect(holding.getByText("可入场")).toBeInTheDocument();
+    expect(holding.getByText("成本")).toBeInTheDocument();
+    expect(holding.getByText("131.12")).toBeInTheDocument();
+    expect(holding.getByText("数量")).toBeInTheDocument();
+    expect(holding.getByText("1,900股")).toBeInTheDocument();
+    expect(holding.getByRole("button", { name: "诊股 平安银行" })).toHaveClass("position-diagnosis-trigger");
+    expect(holding.getByRole("button", { name: "编辑持仓 平安银行" })).toBeInTheDocument();
+    expect(holding.getByRole("button", { name: "删除持仓 平安银行" })).toBeInTheDocument();
+    expect(loadDecisions).toHaveBeenCalledWith(expect.arrayContaining(["000001"]));
+  });
   it("opens connection settings before position entry when the session is unavailable", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();

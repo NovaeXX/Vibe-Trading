@@ -3,6 +3,7 @@ from pydantic import Field
 
 from novae_api.models.common import ContractModel
 from novae_api.models.decision import DecisionSnapshot, DecisionSnapshotBatch
+from novae_api.providers.astock.eastmoney import EastmoneySectorProvider
 from novae_api.providers.astock.history import (
     AStockHistoryRouter,
     BaiduKlineProvider,
@@ -25,6 +26,7 @@ class DecisionBatchRequest(ContractModel):
 def create_decision_snapshot_service() -> DecisionSnapshotService:
     return DecisionSnapshotService(
         quotes=TencentQuoteProvider(),
+        sector_provider=EastmoneySectorProvider(),
         history=AStockHistoryRouter(
             [MootdxKlineProvider(), BaiduKlineProvider()],
             ttl_seconds=600,

@@ -426,6 +426,7 @@ export interface DecisionSnapshot {
   code: string;
   exchange: "SH" | "SZ";
   name: string;
+  sector?: string | null;
   quote: MarketQuote;
   score: number | null;
   confidence: number;

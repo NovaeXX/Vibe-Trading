@@ -25,6 +25,7 @@ from novae_api.providers.base import (
 
 EASTMONEY_QUOTE_URL = "https://push2.eastmoney.com/api/qt/stock/get"
 EASTMONEY_BOARD_URL = "https://push2.eastmoney.com/api/qt/clist/get"
+EASTMONEY_SECTOR_URL = "https://push2.eastmoney.com/api/qt/slist/get"
 EASTMONEY_LIMIT_POOL_BASE_URL = "https://push2ex.eastmoney.com"
 LIMIT_POOL_TOKEN = "7eea3edcaed734bea9cbfc24409ed989"
 USER_AGENT = (
@@ -211,6 +212,51 @@ def _timestamp(value) -> datetime | None:
         return datetime.fromtimestamp(number, tz=timezone.utc)
     except (OverflowError, OSError, ValueError):
         return None
+
+
+class EastmoneySectorProvider:
+    name = "eastmoney-sector"
+
+    def __init__(self, *, client: EastmoneyClient | None = None) -> None:
+        self._client = client or EastmoneyClient()
+        self._owns_client = client is None
+        self._cache: dict[str, str | None] = {}
+        self._lock = threading.RLock()
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def fetch_primary_sector(self, symbol: AStockSymbol) -> str | None:
+        with self._lock:
+            if symbol.qualified in self._cache:
+                return self._cache[symbol.qualified]
+
+        payload = self._client.get_json(
+            EASTMONEY_SECTOR_URL,
+            params={
+                "secid": symbol.eastmoney_secid,
+                "spt": "3",
+                "pi": "0",
+                "pz": "20",
+                "po": "1",
+                "fields": "f12,f14,f3,f128",
+            },
+        )
+        data = payload.get("data")
+        diff = data.get("diff") if isinstance(data, dict) else None
+        rows = diff.values() if isinstance(diff, dict) else diff if isinstance(diff, list) else []
+        sector = next(
+            (
+                str(row.get("f14") or "").strip()
+                for row in rows
+                if isinstance(row, dict) and str(row.get("f14") or "").strip()
+            ),
+            None,
+        )
+        with self._lock:
+            self._cache[symbol.qualified] = sector
+        return sector
 
 
 class EastmoneyQuoteProvider:

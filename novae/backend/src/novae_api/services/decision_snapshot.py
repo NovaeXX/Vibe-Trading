@@ -33,6 +33,7 @@ class DecisionSnapshotService:
         *,
         quotes,
         history,
+        sector_provider=None,
         indicators: TechnicalIndicatorService | None = None,
         calendar: ChinaTradingCalendar | None = None,
         ttl_seconds: int = 30,
@@ -40,6 +41,7 @@ class DecisionSnapshotService:
     ) -> None:
         self._quotes = quotes
         self._history = history
+        self._sector_provider = sector_provider
         self._indicators = indicators or TechnicalIndicatorService()
         self._calendar = calendar or ChinaTradingCalendar()
         self._ttl = timedelta(seconds=ttl_seconds)
@@ -101,6 +103,15 @@ class DecisionSnapshotService:
             warnings.extend(quote_result.warnings)
         except (ProviderError, LookupError, RuntimeError, ValueError) as error:
             raise DecisionSnapshotUnavailable("最新行情暂不可用") from error
+
+        sector = None
+        if self._sector_provider is not None:
+            try:
+                sector = self._sector_provider.fetch_primary_sector(symbol)
+                if sector is None:
+                    warnings.append("板块归属暂不可用")
+            except (ProviderError, RuntimeError, ValueError, KeyError, TypeError):
+                warnings.append("板块归属暂不可用")
 
         bars = []
         technical = None
@@ -181,6 +192,7 @@ class DecisionSnapshotService:
             code=symbol.code,
             exchange=symbol.exchange.value,
             name=quote.name,
+            sector=sector,
             quote=quote,
             score=score,
             confidence=float(available_weight),

@@ -69,12 +69,23 @@ class StaticCalendar:
         return self.Moment()
 
 
+class StaticSector:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def fetch_primary_sector(self, symbol):
+        self.calls += 1
+        return "银行"
+
+
 def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() -> None:
     quotes = StaticQuotes()
     history = StaticHistory()
+    sector = StaticSector()
     service = DecisionSnapshotService(
         quotes=quotes,
         history=history,
+        sector_provider=sector,
         calendar=StaticCalendar(),
         now=lambda: NOW,
     )
@@ -85,6 +96,7 @@ def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() 
     assert first.code == "600000"
     assert first.exchange == "SH"
     assert first.name == "浦发银行"
+    assert first.sector == "银行"
     assert first.technical is not None
     assert first.technical.rsi14 is not None
     assert first.score is not None
@@ -94,6 +106,7 @@ def test_decision_snapshot_calculates_cached_technical_strategy_for_any_stock() 
     assert cached == first
     assert quotes.calls == 1
     assert history.calls == 1
+    assert sector.calls == 1
 
 
 def test_batch_keeps_successful_stocks_when_one_symbol_is_invalid() -> None:
