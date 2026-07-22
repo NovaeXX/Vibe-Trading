@@ -204,7 +204,7 @@ afterEach(() => {
 });
 
 describe("RadarPage", () => {
-  it("separates the stable base value from the realtime opportunity score", async () => {
+  it("keeps one decision score in the desktop table and moves secondary evidence to detail", async () => {
     render(
       <RadarPage
         loadRanking={vi.fn().mockResolvedValue(response)}
@@ -216,11 +216,13 @@ describe("RadarPage", () => {
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /机会分/ })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /基础价值分/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /基础价值分/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /确信度/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /胜率/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /资金分/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /风险闸门/ })).not.toBeInTheDocument();
     expect(screen.getByText("63.00")).toBeInTheDocument();
-    expect(screen.getByText("58.00")).toBeInTheDocument();
   });
-
   it("sorts by the current opportunity score in both directions", async () => {
     const user = userEvent.setup();
     render(
@@ -244,7 +246,7 @@ describe("RadarPage", () => {
     await waitFor(() => expect(rowIndex("乙公司")).toBeLessThan(rowIndex("甲公司")));
   });
 
-  it("filters by risk without inventing missing historical win rates", async () => {
+  it("filters by risk without showing secondary evidence in the table", async () => {
     const user = userEvent.setup();
     const quoteLoader = vi.fn().mockResolvedValue(emptyQuotes);
     const sparklineLoader = vi.fn().mockResolvedValue(emptySparklines);
@@ -259,7 +261,7 @@ describe("RadarPage", () => {
 
     expect(await screen.findByText("甲公司")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关注 甲公司" })).toBeInTheDocument();
-    expect(screen.getByText("样本不足")).toBeInTheDocument();
+    expect(screen.queryByText("样本不足")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(quoteLoader).not.toHaveBeenCalled();
       expect(sparklineLoader).toHaveBeenCalledTimes(1);

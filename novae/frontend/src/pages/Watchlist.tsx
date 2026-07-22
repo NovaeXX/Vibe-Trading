@@ -290,6 +290,7 @@ export function WatchlistPage({
         : { detail: null, source: entry.snapshot?.source ?? null };
       const snapshot = entry.snapshot;
       const decision = entry.market === "A" ? decisions[entry.symbol] ?? null : null;
+      const resolvedDetail = detail ?? decision;
       const position = positionByKey.get(instrumentKey(entry)) ?? null;
       const quote: MarketQuote = detail?.quote ?? decision?.quote ?? {
         code: entry.symbol,
@@ -314,10 +315,13 @@ export function WatchlistPage({
         confidence: detail?.confidence ?? decision?.confidence ?? snapshot?.confidence ?? null,
         risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? snapshot?.riskGate ?? null,
         sector: detail?.sector ?? decision?.sector ?? snapshot?.sector ?? null,
-        fund_flow: detail?.dimension_scores.fund_flow ?? snapshot?.fundFlow ?? null,
+        fund_flow: detail?.dimension_scores?.fund_flow
+          ?? decision?.dimension_scores?.fund_flow
+          ?? snapshot?.fundFlow
+          ?? null,
         source: source ?? (position ? "portfolio" : null),
         quote,
-        detail,
+        detail: resolvedDetail,
         entry_plan: entryPlanForDetail(detail) ?? decision?.entry_plan ?? null,
         watched: true,
         position,
@@ -332,6 +336,7 @@ export function WatchlistPage({
           : { detail: null, source: null };
         const detail = detailChoice.detail;
         const decision = position.market === "A" ? decisions[position.symbol] ?? null : null;
+        const resolvedDetail = detail ?? decision;
         const exchange = position.symbol.startsWith("6") ? "SH" as const : "SZ" as const;
         return {
           rank: watchedRows.length + index + 1,
@@ -344,7 +349,9 @@ export function WatchlistPage({
           confidence: detail?.confidence ?? decision?.confidence ?? null,
           risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? null,
           sector: detail?.sector ?? decision?.sector ?? null,
-          fund_flow: detail?.dimension_scores.fund_flow ?? null,
+          fund_flow: detail?.dimension_scores?.fund_flow
+            ?? decision?.dimension_scores?.fund_flow
+            ?? null,
           source: detailChoice.source ?? "portfolio",
           quote: detail?.quote ?? decision?.quote ?? {
             code: position.symbol,
@@ -357,7 +364,7 @@ export function WatchlistPage({
             turnover: null,
             timestamp: position.quote_as_of ?? null,
           },
-          detail,
+          detail: resolvedDetail,
           entry_plan: entryPlanForDetail(detail) ?? decision?.entry_plan ?? null,
           watched: false,
           position,

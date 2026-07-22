@@ -3,13 +3,20 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkPointComponent,
 } from "echarts/components";
 import { init, use, type EChartsType } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
 
-import type { KlineBar } from "../../lib/api";
-import { calculateMovingAverage, MOVING_AVERAGE_PERIODS } from "./klineMath";
+import type { KlineBar, KlineSignal } from "../../lib/api";
+import {
+  buildKlineSignalAnnotations,
+  calculateMovingAverage,
+  KLINE_INSIDE_ZOOM_OPTIONS,
+  MOVING_AVERAGE_COLORS,
+  MOVING_AVERAGE_PERIODS,
+} from "./klineMath";
 
 use([
   BarChart,
@@ -18,11 +25,13 @@ use([
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkPointComponent,
   CanvasRenderer,
 ]);
 
 interface KlineChartProps {
   bars: KlineBar[];
+  signals?: KlineSignal[];
 }
 
 function formatDay(value: string): string {
@@ -34,15 +43,8 @@ function formatDay(value: string): string {
   }).format(date);
 }
 
-const movingAverageColors = [
-  "#a7ff3f",
-  "#ffcb52",
-  "#5cc8ff",
-  "#ff7aa8",
-  "#d6a4ff",
-];
 
-export function KlineChart({ bars }: KlineChartProps) {
+export function KlineChart({ bars, signals = [] }: KlineChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
 
@@ -80,10 +82,15 @@ export function KlineChart({ bars }: KlineChartProps) {
       silent: true,
       lineStyle: {
         width: 1,
-        color: movingAverageColors[index],
+        color: MOVING_AVERAGE_COLORS[index],
       },
       z: 4,
     }));
+    const compactSignals = chart.getWidth() <= 640;
+    const signalAnnotations = buildKlineSignalAnnotations(bars, signals, {
+      maxCount: compactSignals ? 4 : 8,
+      minBarGap: compactSignals ? 26 : 7,
+    });
     chart.setOption(
       {
         animation: false,
@@ -150,33 +157,12 @@ export function KlineChart({ bars }: KlineChartProps) {
           },
         ],
         dataZoom: [
-          { type: "inside", xAxisIndex: [0, 1], start: visibleStart, end: 100 },
           {
-            type: "slider",
+            type: "inside",
             xAxisIndex: [0, 1],
-            bottom: 2,
-            height: 15,
             start: visibleStart,
             end: 100,
-            showDetail: false,
-            borderColor: "#173b3b",
-            backgroundColor: "#061b1c",
-            fillerColor: "rgba(167, 255, 63, 0.1)",
-            dataBackground: {
-              lineStyle: { color: "#2a5450" },
-              areaStyle: { color: "#0d3231" },
-            },
-            selectedDataBackground: {
-              lineStyle: { color: "#a7ff3f" },
-              areaStyle: { color: "rgba(167, 255, 63, 0.12)" },
-            },
-            handleStyle: { color: "#a7ff3f", borderColor: "#a7ff3f" },
-            moveHandleStyle: { color: "#2a5450" },
-            emphasis: {
-              handleStyle: { color: "#d5ff8a", borderColor: "#d5ff8a" },
-              moveHandleStyle: { color: "#a7ff3f" },
-            },
-            textStyle: { color: "#9aada8", fontSize: 9 },
+            ...KLINE_INSIDE_ZOOM_OPTIONS,
           },
         ],
         series: [
@@ -190,6 +176,11 @@ export function KlineChart({ bars }: KlineChartProps) {
               color0: "#35d3a1",
               borderColor: "#ff607d",
               borderColor0: "#35d3a1",
+            },
+            markPoint: {
+              silent: true,
+              animation: false,
+              data: signalAnnotations,
             },
           },
           ...movingAverageSeries,
@@ -215,7 +206,7 @@ export function KlineChart({ bars }: KlineChartProps) {
       },
       true,
     );
-  }, [bars]);
+  }, [bars, signals]);
 
   return (
     <div

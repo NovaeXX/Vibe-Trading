@@ -50,6 +50,19 @@ const decisions: DecisionSnapshotBatch = {
     sector: "半导体",
     quote: stockQuote,
     score: 74,
+    dimension_scores: { trend_structure: 70, fund_flow: 82.5 },
+    historical: {
+      sample_count: 18,
+      reliability: "provisional",
+      minimum_required: 30,
+      win_rate_1d: 55.6,
+      win_rate_3d: 61.1,
+      win_rate_5d: 66.7,
+      avg_return_1d: 0.5,
+      avg_return_3d: 1.2,
+      avg_return_5d: 2.1,
+      note: "试算样本",
+    },
     confidence: 82,
     risk_gate: "passed",
     risk_flags: [],
@@ -137,6 +150,27 @@ describe("WatchlistPage", () => {
     expect(screen.getByText("还没有自选股")).toBeInTheDocument();
   });
 
+  it("opens a decision-only watched stock and shows its full-market fund score", async () => {
+    const user = userEvent.setup();
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadDecisions={vi.fn().mockResolvedValue(decisions)}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    await user.click(await screen.findByText("甲公司"));
+    expect(screen.getByRole("dialog", { name: "甲公司" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "评分拆解" }));
+    expect(screen.getByText("主力资金").parentElement).toHaveTextContent("82.5");
+  });
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
   });

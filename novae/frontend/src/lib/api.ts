@@ -222,6 +222,8 @@ export interface MarketHeatSnapshot {
 
 export interface HistoricalPerformance {
   sample_count: number;
+  reliability?: "insufficient" | "provisional" | "reliable";
+  minimum_required?: number;
   win_rate_1d: number | null;
   win_rate_3d: number | null;
   win_rate_5d: number | null;
@@ -429,6 +431,8 @@ export interface DecisionSnapshot {
   sector?: string | null;
   quote: MarketQuote;
   score: number | null;
+  dimension_scores?: Record<string, number | null>;
+  historical?: HistoricalPerformance;
   confidence: number;
   risk_gate: RiskGate;
   risk_flags: string[];
@@ -652,12 +656,25 @@ export interface KlineBar {
   amount: number | null;
 }
 
+export type KlineSignalKind =
+  | "trend_stabilizing"
+  | "bull_confirmed"
+  | "pullback_warning"
+  | "trend_weakening";
+
+export interface KlineSignal {
+  timestamp: string;
+  kind: KlineSignalKind;
+  price: number;
+  position: "above" | "below";
+}
 export interface KlineSeries {
   meta: DataMeta;
   code: string;
   exchange: "SH" | "SZ";
   interval: "1m" | "1d";
   bars: KlineBar[];
+  signals?: KlineSignal[];
 }
 
 export interface MarketOverviewRequest {

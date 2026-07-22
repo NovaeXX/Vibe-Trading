@@ -9,14 +9,17 @@ import {
   type AnnouncementContent,
   type AnnouncementLoader,
   type AnnouncementRiskSummary,
+  type DecisionSnapshot,
   type DiagnosisLoader,
   type EntryPlan,
   type KlineLoader,
   type KlineSeries,
+  type HistoricalPerformance,
   type MarketQuote,
   type PotentialRow,
   type RadarRow,
   type StockAnnouncementsLoader,
+  type TechnicalSnapshot,
 } from "../../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../../lib/format";
 import { entryDetailStateLabels } from "../../lib/ranking";
@@ -30,7 +33,19 @@ const KlineChart = lazy(() =>
   import("./KlineChart").then((module) => ({ default: module.KlineChart })),
 );
 
-export type StockDetailRow = RadarRow | PotentialRow;
+export type StockDetailRow = RadarRow | PotentialRow | DecisionSnapshot;
+
+function isPotentialRow(row: StockDetailRow): row is PotentialRow {
+  return "fundamentals" in row;
+}
+
+function isRadarRow(row: StockDetailRow): row is RadarRow {
+  return "risk_data_complete" in row;
+}
+
+function historicalRate(value: number | null) {
+  return value === null ? "--" : value.toFixed(2) + "%";
+}
 
 const dimensionLabels: Record<string, string> = {
   momentum: "价格与成交动量",
@@ -100,7 +115,25 @@ function hasCompleteTradePlan(plan: EntryPlan): plan is CompleteTradePlan {
 
 function TradePlan({ plan }: { plan: EntryPlan }) {
   if (!hasCompleteTradePlan(plan)) {
-    return <p className="entry-plan-missing">交易区间暂不完整</p>;
+    const values = [
+      plan.entry_low,
+      plan.entry_high,
+      plan.target_low,
+      plan.target_high,
+      plan.stop_loss,
+      plan.risk_reward_ratio,
+    ];
+    const allMissing = values.every((value) => value === null);
+    const missingMessage = !allMissing
+      ? "交易区间数据不完整，请等待下一次更新"
+      : plan.state === "insufficient_data"
+        ? "日 K 数据不足，暂不能计算交易区间"
+        : plan.state === "blocked"
+          ? "风险条件未通过，暂不生成交易区间"
+          : plan.state === "do_not_chase"
+            ? "当前价格不宜追入，暂不生成交易区间"
+            : "入场条件尚未形成，暂不生成交易区间";
+    return <p className="entry-plan-missing">{missingMessage}</p>;
   }
 
   return (
@@ -127,8 +160,7 @@ const rsiStateLabels = {
   overheated: "过热",
 } as const;
 
-function TechnicalStrategy({ row }: { row: RadarRow }) {
-  const technical = row.technical;
+function TechnicalStrategy({ technical }: { technical: TechnicalSnapshot | null | undefined }) {
   if (!technical) return null;
   return (
     <section className="technical-strategy" aria-label="ATR RSI 策略状态">
@@ -320,7 +352,32 @@ export function StockDrawer({
 
   if (!row) return null;
   const quote = liveQuote ?? row.quote;
-  const isPotential = "fundamentals" in row;
+  const isPotential = isPotentialRow(row);
+  const isRadar = isRadarRow(row);
+  const dimensionScores = row.dimension_scores ?? {};
+  const contributions = "contributions" in row ? row.contributions : {};
+  const missingDimensions = "missing_dimensions" in row
+    ? row.missing_dimensions
+    : Object.entries(dimensionScores)
+      .filter(([, value]) => value === null)
+      .map(([key]) => key);
+  const historical: HistoricalPerformance | undefined = "historical" in row
+    ? row.historical
+    : undefined;
+  const displayScore = isRadar && row.opportunity
+    ? row.opportunity.current_opportunity_score
+    : row.score;
+  const watchableStock = {
+    code: row.code,
+    exchange: row.exchange,
+    name: row.name,
+    score: row.score,
+    confidence: row.confidence,
+    risk_gate: row.risk_gate,
+    sector: row.sector ?? null,
+    dimension_scores: dimensionScores,
+    quote: row.quote,
+  };
 
   return (
     <div className="stock-drawer-layer">
@@ -340,15 +397,15 @@ export function StockDrawer({
             <strong>{formatNumber(quote.price)}</strong>
             <span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span>
           </div>
-          <WatchButton stock={row} source={isPotential ? "potential" : "radar"} />
+          <WatchButton stock={watchableStock} source={isPotential ? "potential" : "radar"} />
           <button className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" onClick={onClose}>
             <X aria-hidden="true" size={18} />
           </button>
         </header>
 
         <div className="drawer-summary-strip">
-          <div><span>{isPotential ? "潜力评分" : "当前机会分"}</span><strong>{(!isPotential && row.opportunity ? row.opportunity.current_opportunity_score : row.score).toFixed(2)}</strong></div>
-          {!isPotential ? <div><span>基础价值分</span><strong>{row.opportunity?.base_value_score.toFixed(2) ?? row.score.toFixed(2)}</strong></div> : null}
+          <div><span>{isPotential ? "潜力评分" : "当前机会分"}</span><strong>{displayScore?.toFixed(2) ?? "--"}</strong></div>
+          {isRadar ? <div><span>基础价值分</span><strong>{row.opportunity?.base_value_score.toFixed(2) ?? row.score.toFixed(2)}</strong></div> : null}
           <div><span>确信度</span><strong>{row.confidence.toFixed(1)}</strong></div>
           {isPotential ? <div><span>总市值</span><strong>{formatMarketCap(quote.market_cap)}</strong></div> : null}
           <div><span>风险</span><strong data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</strong></div>
@@ -375,7 +432,7 @@ export function StockDrawer({
               {kline ? (
                 <KlineChartBoundary resetKey={row.code}>
                   <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
-                    <KlineChart bars={kline.bars} />
+                    <KlineChart bars={kline.bars} signals={kline.signals ?? []} />
                   </Suspense>
                 </KlineChartBoundary>
               ) : null}
@@ -383,7 +440,7 @@ export function StockDrawer({
                 <p className="drawer-research-summary">{row.research_summary}</p>
               ) : (
                 <>
-                  <TechnicalStrategy row={row} />
+                  <TechnicalStrategy technical={row.technical} />
                   <TradePlan plan={row.entry_plan} />
                   <div className="entry-plan-summary">
                     <div>
@@ -403,14 +460,16 @@ export function StockDrawer({
 
           {activeTab === "score" ? (
             <section className="score-breakdown" aria-label="评分拆解">
-              {Object.entries(row.dimension_scores).map(([key, value]) => (
+              {Object.entries(dimensionScores).map(([key, value]) => (
                 <div key={key}>
                   <span>{dimensionLabels[key] ?? key}</span>
                   <div className="score-meter" aria-hidden="true">
                     <span style={{ width: `${value ?? 0}%` }} />
                   </div>
                   <strong>{value === null ? "缺失" : value.toFixed(1)}</strong>
-                  <small>贡献 {row.contributions[key]?.toFixed(2) ?? "0.00"}</small>
+                  {contributions[key] !== undefined ? (
+                    <small>贡献 {contributions[key].toFixed(2)}</small>
+                  ) : null}
                 </div>
               ))}
             </section>
@@ -429,11 +488,11 @@ export function StockDrawer({
                 ) : (
                   <p>当前已接入的风险项未发现异常。</p>
                 )}
-                {!isPotential && !row.risk_data_complete ? (
+                {isRadar && !row.risk_data_complete ? (
                   <p className="risk-data-note"><TriangleAlert aria-hidden="true" size={14} />风险数据未完整核验，当前结论需谨慎。</p>
                 ) : null}
               </div>
-              {!isPotential ? (
+              {isRadar ? (
                 <>
                   <div className="risk-evidence-section">
                     <h3>龙虎榜</h3>
@@ -487,8 +546,8 @@ export function StockDrawer({
               ) : null}
               <div>
                 <h3>缺失维度</h3>
-                {row.missing_dimensions.length ? (
-                  <ul>{row.missing_dimensions.map((item) => <li key={item}>{dimensionLabels[item] ?? item}：按 0 分处理</li>)}</ul>
+                {missingDimensions.length ? (
+                  <ul>{missingDimensions.map((item) => <li key={item}>{dimensionLabels[item] ?? item}：按 0 分处理</li>)}</ul>
                 ) : (
                   <p>当前评分维度完整。</p>
                 )}
@@ -501,7 +560,16 @@ export function StockDrawer({
               ) : (
                 <div>
                   <h3>历史样本</h3>
-                  <p>{row.historical.note}，样本数 {row.historical.sample_count}。</p>
+                  {historical ? (
+                    <p>
+                      {historical.note}，样本数 {historical.sample_count}。
+                      1日 {historicalRate(historical.win_rate_1d)} ·
+                      3日 {historicalRate(historical.win_rate_3d)} ·
+                      5日 {historicalRate(historical.win_rate_5d)}
+                    </p>
+                  ) : (
+                    <p>尚未形成可用的历史信号样本；这不会阻止查看当前技术策略。</p>
+                  )}
                 </div>
               )}
             </section>

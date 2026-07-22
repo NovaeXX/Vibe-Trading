@@ -2401,6 +2401,7 @@ button {
 
 .kline-chart {
   width: 100%;
+  touch-action: pan-y;
   height: min(390px, 48vh);
   min-height: 300px;
 }

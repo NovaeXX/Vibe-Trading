@@ -4,7 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { RadarRow } from "../../lib/api";
+import type { DecisionSnapshot, RadarRow } from "../../lib/api";
 import { StockDrawer } from "./StockDrawer";
 
 const styles = readFileSync("src/styles.css", "utf8");
@@ -156,7 +156,7 @@ describe("StockDrawer", () => {
       />,
     );
 
-    expect(screen.getByText("交易区间暂不完整")).toBeInTheDocument();
+    expect(screen.getByText("入场条件尚未形成，暂不生成交易区间")).toBeInTheDocument();
     expect(screen.queryByText(/参考买入区/)).not.toBeInTheDocument();
   });
 
@@ -176,7 +176,7 @@ describe("StockDrawer", () => {
       />,
     );
 
-    expect(screen.getByText("交易区间暂不完整")).toBeInTheDocument();
+    expect(screen.getByText("交易区间数据不完整，请等待下一次更新")).toBeInTheDocument();
     expect(screen.queryByLabelText("交易计划")).not.toBeInTheDocument();
     expect(screen.queryByText(/分批止盈区/)).not.toBeInTheDocument();
   });
@@ -276,6 +276,64 @@ describe("StockDrawer", () => {
     expect(screen.getByRole("region", { name: "评分拆解" })).toBeInTheDocument();
   });
 
+  it("renders a decision-only watchlist stock with fund flow and provisional history", async () => {
+    const user = userEvent.setup();
+    const decision: DecisionSnapshot = {
+      code: "600000",
+      exchange: "SH",
+      name: "浦发银行",
+      sector: "银行",
+      quote: { ...row.quote, code: "600000", name: "浦发银行", price: 12.5 },
+      score: 68.2,
+      dimension_scores: { trend_structure: 70, fund_flow: 82.5 },
+      historical: {
+        sample_count: 18,
+        reliability: "provisional",
+        minimum_required: 30,
+        win_rate_1d: 55.6,
+        win_rate_3d: 61.1,
+        win_rate_5d: 66.7,
+        avg_return_1d: 0.5,
+        avg_return_3d: 1.2,
+        avg_return_5d: 2.1,
+        note: "试算样本",
+      },
+      confidence: 80,
+      risk_gate: "caution",
+      risk_flags: ["风险数据未完整核验"],
+      technical: null,
+      entry_plan: {
+        state: "wait_confirmation",
+        entry_low: null,
+        entry_high: null,
+        target_low: null,
+        target_high: null,
+        stop_loss: null,
+        risk_reward_ratio: null,
+        missing_conditions: ["均线尚未形成多头结构"],
+        trigger: "等待趋势确认",
+        rationale: "入场条件尚未形成。",
+      },
+      generated_at: "2026-07-20T15:00:00+08:00",
+      data_as_of: "2026-07-20T15:00:00+08:00",
+      warnings: [],
+    };
+    render(
+      <StockDrawer
+        row={decision}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "浦发银行" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "评分拆解" }));
+    expect(screen.getByText("主力资金").parentElement).toHaveTextContent("82.5");
+    expect(screen.queryByText("贡献 0.00")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "风险与缺失" }));
+    expect(screen.getByText(/试算样本，样本数 18/)).toBeInTheDocument();
+    expect(screen.getByText(/1日 55.60%/)).toBeInTheDocument();
+  });
   it("shows risk evidence and keeps the source link when a PDF cannot be parsed", async () => {
     const user = userEvent.setup();
     const loadAnnouncement = vi.fn().mockResolvedValue({

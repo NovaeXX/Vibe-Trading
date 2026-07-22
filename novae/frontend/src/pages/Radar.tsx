@@ -22,13 +22,12 @@ import {
   type RadarRow,
   type SparklineLoader,
 } from "../lib/api";
-import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/format";
+import { formatNumber, formatPct, movementClass } from "../lib/format";
 import {
   entryStateLabels,
   currentRankingScore,
   matchesRankingFilters,
   modeForPhase,
-  riskLabels,
 } from "../lib/ranking";
 import type { RadarBoardFilter } from "./MarketOverview";
 
@@ -117,15 +116,15 @@ export function RadarPage({
       {
         id: "stock",
         label: "股票",
-        width: 176,
+        width: 190,
         stickyLeft: 64,
         render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.exchange} · {row.code}</span><WatchButton stock={row} source="radar" /></div></div>,
       },
       {
         id: "price",
         label: "价格 / 涨跌",
-        width: 116,
-        stickyLeft: 240,
+        width: 124,
+        stickyLeft: 254,
         sortValue: (row) => row.quote.pct,
         render: (row) => {
           const quote = live.quotes[row.code] ?? row.quote;
@@ -135,79 +134,29 @@ export function RadarPage({
       {
         id: "score",
         label: "机会分",
-        width: 102,
+        width: 108,
         align: "right",
         sortValue: currentRankingScore,
         render: (row) => <strong className="score-value">{currentRankingScore(row).toFixed(2)}</strong>,
       },
       {
-        id: "base_score",
-        label: "基础价值分",
-        width: 96,
-        align: "right",
-        sortValue: (row) => row.opportunity?.base_value_score ?? row.score,
-        className: "column-secondary",
-        render: (row) => (row.opportunity?.base_value_score ?? row.score).toFixed(2),
-      },
-      {
-        id: "confidence",
-        label: "确信度",
-        width: 96,
-        align: "right",
-        sortValue: (row) => row.confidence,
-        render: (row) => <span>{row.confidence.toFixed(1)}</span>,
-      },
-      {
-        id: "history",
-        label: "1 / 3 / 5日胜率",
-        width: 154,
-        sortValue: (row) => row.historical.win_rate_5d,
-        className: "column-secondary",
-        render: (row) => row.historical.sample_count < 30 ? <span className="insufficient-label">样本不足</span> : <span className="history-values">{formatPct(row.historical.win_rate_1d)} / {formatPct(row.historical.win_rate_3d)} / {formatPct(row.historical.win_rate_5d)}</span>,
-      },
-      {
         id: "sector",
         label: "板块",
-        width: 126,
-        sortValue: (row) => row.dimension_scores.sector_strength,
+        width: 154,
+        sortValue: (row) => row.sector,
         render: (row) => <span className="text-ellipsis" title={row.sector ?? "未映射"}>{row.sector ?? "未映射"}</span>,
-      },
-      {
-        id: "fund_flow",
-        label: "资金分",
-        width: 88,
-        align: "right",
-        sortValue: (row) => row.dimension_scores.fund_flow,
-        className: "column-secondary",
-        render: (row) => row.dimension_scores.fund_flow?.toFixed(1) ?? "缺失",
-      },
-      {
-        id: "market_cap",
-        label: "总市值",
-        width: 102,
-        align: "right",
-        sortValue: (row) => row.quote.market_cap,
-        className: "column-secondary",
-        render: (row) => formatMarketCap(row.quote.market_cap),
-      },
-      {
-        id: "risk",
-        label: "风险闸门",
-        width: 100,
-        sortValue: (row) => row.risk_gate,
-        render: (row) => <span className="status-label" data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</span>,
       },
       {
         id: "entry",
         label: "操作建议",
-        width: 126,
-        className: "column-secondary",
+        width: 132,
+        sortValue: (row) => row.entry_plan.state,
         render: (row) => <span className="entry-state">{entryStateLabels[row.entry_plan.state]}</span>,
       },
       {
         id: "sparkline",
         label: "当日分时",
-        width: 126,
+        width: 148,
         render: (row) => <Sparkline points={live.sparklines[row.code]} label={row.name} />,
       },
     ],

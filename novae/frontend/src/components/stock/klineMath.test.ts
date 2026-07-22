@@ -2,8 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import type { KlineBar } from "../../lib/api";
-import { calculateMovingAverage, MOVING_AVERAGE_PERIODS } from "./klineMath";
+import type { KlineBar, KlineSignal } from "../../lib/api";
+import {
+  buildKlineSignalAnnotations,
+  calculateMovingAverage,
+  KLINE_INSIDE_ZOOM_OPTIONS,
+  MOVING_AVERAGE_COLORS,
+  MOVING_AVERAGE_PERIODS,
+} from "./klineMath";
 
 function makeBars(closes: number[]): KlineBar[] {
   return closes.map((close, index) => ({
@@ -20,6 +26,74 @@ function makeBars(closes: number[]): KlineBar[] {
 describe("klineMath", () => {
   it("uses the five expected daily moving-average periods", () => {
     expect(MOVING_AVERAGE_PERIODS).toEqual([5, 10, 20, 30, 60]);
+  });
+
+  it("uses the approved moving-average colors", () => {
+    expect(MOVING_AVERAGE_COLORS).toEqual([
+      "#F4F7F5",
+      "#FFCB52",
+      "#FF69B4",
+      "#62D98C",
+      "#4D9FFF",
+    ]);
+  });
+
+  it("maps strategy signals to static labels near the matching daily bar", () => {
+    const bars = makeBars([10, 11]);
+    const signals: KlineSignal[] = [{
+      timestamp: bars[1].timestamp,
+      kind: "bull_confirmed",
+      price: 11,
+      position: "below",
+    }];
+
+    expect(buildKlineSignalAnnotations(bars, signals)).toEqual([
+      expect.objectContaining({
+        name: "多头确认",
+        coord: [1, 11],
+        symbolOffset: [0, 18],
+      }),
+    ]);
+  });
+  it("limits dense signal labels while keeping them separated", () => {
+    const bars = makeBars(Array.from({ length: 20 }, (_, index) => 10 + index));
+    const signals: KlineSignal[] = bars.map((bar, index) => ({
+      timestamp: bar.timestamp,
+      kind: index % 2 === 0 ? "bull_confirmed" : "trend_weakening",
+      price: bar.close,
+      position: index % 2 === 0 ? "below" : "above",
+    }));
+    const annotations = buildKlineSignalAnnotations(bars, signals, {
+      maxCount: 3,
+      minBarGap: 4,
+    });
+
+    expect(annotations).toHaveLength(3);
+    expect(annotations.at(-1)?.coord[0]).toBe(19);
+    expect(annotations[1].coord[0] - annotations[0].coord[0]).toBeGreaterThanOrEqual(4);
+    expect(annotations[2].coord[0] - annotations[1].coord[0]).toBeGreaterThanOrEqual(4);
+  });
+
+  it("shifts recent edge labels inward so their text remains visible", () => {
+    const bars = makeBars(Array.from({ length: 40 }, (_, index) => 10 + index));
+    const signal: KlineSignal = {
+      timestamp: bars.at(-1)!.timestamp,
+      kind: "pullback_warning",
+      price: bars.at(-1)!.close,
+      position: "above",
+    };
+
+    expect(buildKlineSignalAnnotations(bars, [signal])[0].symbolOffset).toEqual([-24, -18]);
+  });
+
+  it("separates zoom and pan gestures across desktop and mobile", () => {
+    expect(KLINE_INSIDE_ZOOM_OPTIONS).toMatchObject({
+      zoomOnMouseWheel: true,
+      moveOnMouseMove: true,
+      moveOnMouseWheel: false,
+      zoomLock: false,
+      preventDefaultMouseMove: true,
+    });
   });
 
   it("keeps the daily chart free of hover and tap overlays", () => {
