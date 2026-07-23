@@ -78,11 +78,26 @@ class KlineService:
         now = self._now()
         moment = self._calendar.inspect(now)
         if interval is KlineInterval.DAY_1:
-            result = self._daily_provider.fetch_daily(symbol, limit=limit)
+            result = self._daily_provider.fetch_daily(symbol, limit=limit + 1)
             end_date = self._target_session(moment.phase, moment.trade_date, moment.previous_trade_date)
-            bars = [bar for bar in result.data if bar.timestamp.date() <= end_date][-limit:]
+            eligible_bars = [bar for bar in result.data if bar.timestamp.date() <= end_date]
+            bars = eligible_bars[-limit:]
+            signal_end_date = (
+                moment.previous_trade_date
+                if moment.phase in {MarketPhase.INTRADAY, MarketPhase.LUNCH_BREAK}
+                else end_date
+            )
+            signal_bars = [
+                bar for bar in eligible_bars if bar.timestamp.date() <= signal_end_date
+            ][-limit:]
             if not bars:
                 raise SourceUnavailable(f"{symbol.qualified} 暂无可展示的日 K 数据")
+            visible_timestamps = {bar.timestamp for bar in bars}
+            signals = [
+                signal
+                for signal in self._signal_detector(signal_bars)
+                if signal.timestamp in visible_timestamps
+            ]
             return KlineSeries(
                 meta=DataMeta(
                     source=result.source,
@@ -96,7 +111,7 @@ class KlineService:
                 exchange=symbol.exchange.value,
                 interval=interval,
                 bars=bars,
-                signals=self._signal_detector(bars),
+                signals=signals,
             )
 
         fetched, state = self._minute_rows([symbol], fetch_limit=max(260, limit))

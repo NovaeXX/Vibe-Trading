@@ -155,3 +155,80 @@ def test_daily_kline_includes_static_signals_but_minute_contract_stays_empty() -
 
     assert daily.signals == [signal]
     assert minute.signals == []
+
+def test_after_close_signals_use_the_same_visible_bar_window() -> None:
+    detected: list[list[KlineBar]] = []
+
+    class LimitAwareDailyProvider:
+        def fetch_daily(self, symbol, *, limit: int):
+            rows = [bar(1 + index, 15, 0, 10 + index * 0.01) for index in range(limit)]
+            return ProviderResult(source="daily", as_of=rows[-1].timestamp, data=rows)
+
+    service = KlineService(
+        minute_provider=RecordingMinuteProvider(),
+        daily_provider=LimitAwareDailyProvider(),
+        signal_detector=lambda rows: detected.append(rows) or [],
+        now=lambda: datetime(2026, 7, 31, 16, 0, tzinfo=SHANGHAI),
+    )
+
+    result = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.DAY_1,
+        limit=20,
+    )
+
+    assert len(result.bars) == 20
+    assert len(detected[0]) == 20
+    assert detected[0][0].timestamp == result.bars[0].timestamp
+
+
+def test_intraday_daily_chart_filters_signals_outside_the_visible_window() -> None:
+    def detect(rows: list[KlineBar]) -> list[KlineSignal]:
+        return [
+            KlineSignal(
+                timestamp=rows[0].timestamp,
+                kind=KlineSignalKind.TREND_STABILIZING,
+                price=rows[0].close,
+                position=KlineSignalPosition.BELOW,
+            )
+        ]
+
+    service = KlineService(
+        minute_provider=RecordingMinuteProvider(),
+        daily_provider=StaticDailyProvider(),
+        signal_detector=detect,
+        now=lambda: datetime(2026, 7, 13, 10, 0, tzinfo=SHANGHAI),
+    )
+
+    result = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.DAY_1,
+        limit=5,
+    )
+
+    assert result.bars[0].timestamp.date() == date(2026, 7, 9)
+    assert result.signals == []
+
+
+def test_intraday_daily_chart_only_builds_signals_from_completed_sessions() -> None:
+    detected: list[list[KlineBar]] = []
+
+    def record(rows: list[KlineBar]) -> list[KlineSignal]:
+        detected.append(rows)
+        return []
+
+    service = KlineService(
+        minute_provider=RecordingMinuteProvider(),
+        daily_provider=StaticDailyProvider(),
+        signal_detector=record,
+        now=lambda: datetime(2026, 7, 13, 10, 0, tzinfo=SHANGHAI),
+    )
+
+    result = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.DAY_1,
+        limit=20,
+    )
+
+    assert result.bars[-1].timestamp.date() == date(2026, 7, 13)
+    assert detected[0][-1].timestamp.date() == date(2026, 7, 10)

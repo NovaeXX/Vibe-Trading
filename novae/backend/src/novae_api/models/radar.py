@@ -86,6 +86,7 @@ class TechnicalSnapshot(ContractModel):
     atr_upper: float | None = Field(default=None, gt=0)
     rsi14: float | None = Field(default=None, ge=0, le=100)
     rsi_state: RsiState | None = None
+    bull_confirmation_sessions_ago: int | None = Field(default=None, ge=0, le=3)
     trend_state: TrendState | None = None
     support: float = Field(gt=0)
     resistance: float = Field(gt=0)

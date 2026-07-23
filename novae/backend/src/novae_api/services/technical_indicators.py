@@ -7,12 +7,13 @@ from hashlib import blake2b
 import pandas as pd
 from stockstats import StockDataFrame
 
-from novae_api.models.market import KlineBar
+from novae_api.models.market import KlineBar, KlineSignalKind
 from novae_api.models.radar import (
     RsiState,
     TechnicalSnapshot,
     TrendState,
 )
+from novae_api.services.kline_signals import IndicatorPoint, classify_kline_signal
 
 
 @dataclass(frozen=True)
@@ -87,9 +88,13 @@ class TechnicalIndicatorService:
         )
         stock = StockDataFrame.retype(frame.copy())
 
-        ma5 = float(stock["close_5_sma"].iloc[-1])
-        ma10 = float(stock["close_10_sma"].iloc[-1])
+        ma5_series = stock["close_5_sma"]
+        ma10_series = stock["close_10_sma"]
         ma20_series = stock["close_20_sma"]
+        rsi14_series = stock["rsi_14"]
+        atr14_series = stock["atr_14"]
+        ma5 = float(ma5_series.iloc[-1])
+        ma10 = float(ma10_series.iloc[-1])
         ma20 = float(ma20_series.iloc[-1])
         ma60 = float(stock["close_60_sma"].iloc[-1])
         ma200 = (
@@ -97,8 +102,8 @@ class TechnicalIndicatorService:
             if len(bars) >= 200
             else None
         )
-        atr14 = float(stock["atr_14"].iloc[-1])
-        rsi14 = float(stock["rsi_14"].iloc[-1])
+        atr14 = float(atr14_series.iloc[-1])
+        rsi14 = float(rsi14_series.iloc[-1])
         close = bars[-1].close
 
         trend_state = TechnicalIndicatorService._classify_trend(
@@ -108,6 +113,9 @@ class TechnicalIndicatorService:
             prior_ma20=float(ma20_series.iloc[-6]),
         )
         rsi_state = TechnicalIndicatorService._classify_rsi(rsi14)
+        bull_confirmation_sessions_ago = TechnicalIndicatorService._recent_bull_confirmation(
+            bars, ma5_series, ma10_series, ma20_series, rsi14_series, atr14_series
+        )
 
         return TechnicalSnapshot(
             ma5=ma5,
@@ -121,6 +129,7 @@ class TechnicalIndicatorService:
             atr_upper=ma20 + atr14 * 1.5,
             rsi14=rsi14,
             rsi_state=rsi_state,
+            bull_confirmation_sessions_ago=bull_confirmation_sessions_ago,
             trend_state=trend_state,
             support=min(bar.low for bar in bars[-20:]),
             resistance=max(bar.high for bar in bars[-20:]),
@@ -131,6 +140,54 @@ class TechnicalIndicatorService:
             }[trend_state],
             as_of=bars[-1].timestamp,
         )
+
+    @staticmethod
+    def _recent_bull_confirmation(
+        bars: list[KlineBar],
+        ma5_series,
+        ma10_series,
+        ma20_series,
+        rsi14_series,
+        atr14_series,
+    ) -> int | None:
+        last_index = len(bars) - 1
+        for current_index in range(last_index, max(0, last_index - 4), -1):
+            previous_index = current_index - 1
+            values = (
+                ma5_series.iloc[previous_index],
+                ma10_series.iloc[previous_index],
+                ma20_series.iloc[previous_index],
+                rsi14_series.iloc[previous_index],
+                atr14_series.iloc[previous_index],
+                ma5_series.iloc[current_index],
+                ma10_series.iloc[current_index],
+                ma20_series.iloc[current_index],
+                rsi14_series.iloc[current_index],
+                atr14_series.iloc[current_index],
+            )
+            if not all(pd.notna(value) for value in values):
+                continue
+            previous = IndicatorPoint(
+                timestamp=bars[previous_index].timestamp,
+                close=bars[previous_index].close,
+                ma5=float(values[0]),
+                ma10=float(values[1]),
+                ma20=float(values[2]),
+                rsi14=float(values[3]),
+                atr14=float(values[4]),
+            )
+            current = IndicatorPoint(
+                timestamp=bars[current_index].timestamp,
+                close=bars[current_index].close,
+                ma5=float(values[5]),
+                ma10=float(values[6]),
+                ma20=float(values[7]),
+                rsi14=float(values[8]),
+                atr14=float(values[9]),
+            )
+            if classify_kline_signal(previous, current) is KlineSignalKind.BULL_CONFIRMED:
+                return last_index - current_index
+        return None
 
     @staticmethod
     def _classify_trend(

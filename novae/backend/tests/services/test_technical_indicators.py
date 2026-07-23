@@ -145,3 +145,26 @@ def test_indicator_cache_invalidates_when_completed_bar_changes() -> None:
     assert second is not first
     assert second.as_of == first.as_of
     assert service.cache_size == 1
+
+
+def test_indicator_snapshot_reports_recent_bull_confirmation_age() -> None:
+    bars = make_bars(80)
+    sequence = (33.91, 34.19, 34.29, 34.68, 34.57, 34.99, 35.35, 35.22, 35.21, 35.14, 35.64, 35.88)
+    for offset, close in enumerate(sequence):
+        index = len(bars) - len(sequence) + offset
+        bars[index] = bars[index].model_copy(
+            update={
+                "open": close - 0.1,
+                "high": close + 0.3,
+                "low": close - 0.3,
+                "close": close,
+            }
+        )
+
+    snapshot = TechnicalIndicatorService().calculate(
+        "600519.SH",
+        bars,
+        completed_through=bars[-1].timestamp.date(),
+    )
+
+    assert snapshot.bull_confirmation_sessions_ago in {0, 1, 2, 3}

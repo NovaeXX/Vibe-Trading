@@ -26,42 +26,48 @@ class IndicatorPoint:
     atr14: float
 
 
+def _bull_structure(point: IndicatorPoint) -> bool:
+    return point.ma5 > point.ma10 > point.ma20 and point.close >= point.ma5
+
+
+def _extended(point: IndicatorPoint) -> bool:
+    return point.rsi14 >= 70 or point.close > point.ma20 + point.atr14 * 1.5
+
+
 def classify_kline_signal(
     previous: IndicatorPoint,
     current: IndicatorPoint,
 ) -> KlineSignalKind | None:
-    weakening = (
-        current.close < current.ma20
-        and (current.ma5 <= current.ma10 or current.rsi14 < 45)
-    )
-    if weakening:
+    price_break = previous.close >= previous.ma20 and current.close < current.ma20
+    fast_average_cross = previous.ma5 > previous.ma10 and current.ma5 <= current.ma10
+    if (price_break or fast_average_cross) and current.rsi14 < 50:
         return KlineSignalKind.TREND_WEAKENING
 
-    extended = current.close > current.ma20 + current.atr14 * 1.5
-    if current.rsi14 >= 70 or extended:
+    prior_bull = _bull_structure(previous)
+    pullback_votes = (
+        current.close < previous.close and current.close <= current.ma5,
+        current.rsi14 <= previous.rsi14 - 3,
+        current.ma5 <= previous.ma5,
+    )
+    if prior_bull and _extended(previous) and sum(pullback_votes) >= 2:
         return KlineSignalKind.PULLBACK_WARNING
 
-    current_bull = (
-        current.ma5 > current.ma10 > current.ma20
-        and current.close >= current.ma5
-        and 50 <= current.rsi14 <= 70
-    )
-    previous_bull = (
-        previous.ma5 > previous.ma10 > previous.ma20
-        and previous.close >= previous.ma5
-        and 50 <= previous.rsi14 <= 70
-    )
-    if current_bull and not previous_bull:
+    current_bull = _bull_structure(current)
+    if (
+        current_bull
+        and not prior_bull
+        and 50 <= current.rsi14 <= 68
+        and not _extended(current)
+    ):
         return KlineSignalKind.BULL_CONFIRMED
 
-    previous_weak = (
-        previous.close < previous.ma20 or previous.ma5 <= previous.ma10
-    )
+    price_reclaim = previous.close < previous.ma20 and current.close >= current.ma20
+    fast_average_reclaim = previous.ma5 <= previous.ma10 and current.ma5 > current.ma10
     stabilizing = (
-        previous_weak
+        (price_reclaim or fast_average_reclaim)
         and current.close >= current.ma20
         and current.ma5 > previous.ma5
-        and current.rsi14 >= 40
+        and current.rsi14 >= 45
         and current.rsi14 > previous.rsi14
     )
     if stabilizing:
