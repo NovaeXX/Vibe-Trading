@@ -334,6 +334,41 @@ describe("StockDrawer", () => {
     expect(screen.getByText(/试算样本，样本数 18/)).toBeInTheDocument();
     expect(screen.getByText(/1日 55.60%/)).toBeInTheDocument();
   });
+
+  it("keeps a decision-only detail visible when the API omits null trade-plan fields", () => {
+    const serializedDecision = {
+      code: "600000",
+      exchange: "SH",
+      name: "浦发银行",
+      sector: "银行",
+      quote: { ...row.quote, code: "600000", name: "浦发银行", price: 12.5 },
+      score: 68.2,
+      dimension_scores: { trend_structure: 70, fund_flow: 82.5 },
+      confidence: 80,
+      risk_gate: "caution",
+      risk_flags: ["风险数据未完整核验"],
+      entry_plan: {
+        state: "wait_confirmation",
+        missing_conditions: ["均线尚未形成多头结构"],
+        trigger: "等待趋势确认",
+        rationale: "入场条件尚未形成。",
+      },
+      generated_at: "2026-07-20T15:00:00+08:00",
+      data_as_of: "2026-07-20T15:00:00+08:00",
+      warnings: [],
+    } as unknown as DecisionSnapshot;
+
+    render(
+      <StockDrawer
+        row={serializedDecision}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "浦发银行" })).toBeInTheDocument();
+    expect(screen.getByText("入场条件尚未形成，暂不生成交易区间")).toBeInTheDocument();
+  });
   it("shows risk evidence and keeps the source link when a PDF cannot be parsed", async () => {
     const user = userEvent.setup();
     const loadAnnouncement = vi.fn().mockResolvedValue({

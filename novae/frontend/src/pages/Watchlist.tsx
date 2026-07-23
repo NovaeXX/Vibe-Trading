@@ -7,6 +7,7 @@ import type { MobileRankingLayout } from "../components/ranking/MobileRankingLis
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
 import { StockDrawer, type StockDetailRow } from "../components/stock/StockDrawer";
+import { StockDrawerBoundary } from "../components/stock/StockDrawerBoundary";
 import { DiagnosisPanel } from "../components/stock/DiagnosisPanel";
 import { PortfolioDialog } from "../components/watchlist/PortfolioDialog";
 import { instrumentKey, useWatchlist } from "../components/watchlist/WatchlistContext";
@@ -421,6 +422,11 @@ export function WatchlistPage({
         );
       });
   }, [loadDecision]);
+  const closeDetail = useCallback(() => {
+    detailRequestRef.current += 1;
+    setSelectedCode(null);
+    setSelectedDetailError(null);
+  }, []);
 
   const handleVisibleCodes = useCallback((codes: string[]) => {
     const next = codes
@@ -545,24 +551,22 @@ export function WatchlistPage({
           </>
         )}
       </main>
-      <StockDrawer
-        row={selectedDetail}
-        pending={selectedRow && !selectedDetail ? {
-          code: selectedRow.symbol,
-          exchange: selectedRow.exchange,
-          name: selectedRow.name,
-          error: selectedDetailError,
-          onRetry: () => openDetail(selectedRow),
-        } : null}
-        liveQuote={selectedRow?.market === "A" ? live.quotes[selectedRow.symbol] : undefined}
-        onClose={() => {
-          detailRequestRef.current += 1;
-          setSelectedCode(null);
-          setSelectedDetailError(null);
-        }}
-        loadKline={loadKline}
-        diagnose={diagnose}
-      />
+      <StockDrawerBoundary resetKey={selectedCode} onClose={closeDetail}>
+        <StockDrawer
+          row={selectedDetail}
+          pending={selectedRow && !selectedDetail ? {
+            code: selectedRow.symbol,
+            exchange: selectedRow.exchange,
+            name: selectedRow.name,
+            error: selectedDetailError,
+            onRetry: () => openDetail(selectedRow),
+          } : null}
+          liveQuote={selectedRow?.market === "A" ? live.quotes[selectedRow.symbol] : undefined}
+          onClose={closeDetail}
+          loadKline={loadKline}
+          diagnose={diagnose}
+        />
+      </StockDrawerBoundary>
       <PortfolioDialog open={portfolioDialogOpen} position={editingPosition} onClose={() => setPortfolioDialogOpen(false)} onSubmit={savePosition} />
       {diagnosisCode ? (
         <div className="position-diagnosis-layer" onMouseDown={(event) => event.target === event.currentTarget && setDiagnosisCode(null)}>

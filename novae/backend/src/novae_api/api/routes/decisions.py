@@ -58,7 +58,6 @@ def get_decision_snapshot_service(request: Request) -> DecisionSnapshotService:
 @router.get(
     "/stocks/{code}/decision",
     response_model=DecisionSnapshot,
-    response_model_exclude_none=True,
 )
 def read_stock_decision(
     code: str,
@@ -75,7 +74,6 @@ def read_stock_decision(
 @router.post(
     "/stocks/decisions",
     response_model=DecisionSnapshotBatch,
-    response_model_exclude_none=True,
 )
 def read_stock_decisions(
     payload: DecisionBatchRequest,

@@ -60,6 +60,7 @@ def test_single_decision_snapshot_is_available_without_ai_authorization() -> Non
 
     assert response.status_code == 200
     assert response.json()["score"] == 66
+    assert response.json()["entry_plan"]["entry_low"] is None
     assert api.app.state.decision_snapshot_service.calls == [("single", "600000")]
 
 
@@ -70,6 +71,7 @@ def test_batch_decision_snapshot_accepts_watchlist_symbols() -> None:
 
     assert response.status_code == 200
     assert response.json()["snapshots"][0]["code"] == "600000"
+    assert response.json()["snapshots"][0]["entry_plan"]["entry_low"] is None
     assert api.app.state.decision_snapshot_service.calls == [
         ("batch", ["600000", "000001"])
     ]

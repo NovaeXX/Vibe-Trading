@@ -43,8 +43,8 @@ function isRadarRow(row: StockDetailRow): row is RadarRow {
   return "risk_data_complete" in row;
 }
 
-function historicalRate(value: number | null) {
-  return value === null ? "--" : value.toFixed(2) + "%";
+function historicalRate(value: number | null | undefined) {
+  return value == null ? "--" : value.toFixed(2) + "%";
 }
 
 const dimensionLabels: Record<string, string> = {
@@ -119,7 +119,7 @@ function hasCompleteTradePlan(plan: EntryPlan): plan is CompleteTradePlan {
     plan.target_high,
     plan.stop_loss,
     plan.risk_reward_ratio,
-  ].every((value) => value !== null);
+  ].every((value) => typeof value === "number" && Number.isFinite(value));
 }
 
 function TradePlan({ plan }: { plan: EntryPlan }) {
@@ -132,7 +132,7 @@ function TradePlan({ plan }: { plan: EntryPlan }) {
       plan.stop_loss,
       plan.risk_reward_ratio,
     ];
-    const allMissing = values.every((value) => value === null);
+    const allMissing = values.every((value) => value == null);
     const missingMessage = !allMissing
       ? "交易区间数据不完整，请等待下一次更新"
       : plan.state === "insufficient_data"
@@ -518,7 +518,7 @@ export function StockDrawer({
                   <div className="score-meter" aria-hidden="true">
                     <span style={{ width: `${value ?? 0}%` }} />
                   </div>
-                  <strong>{value === null ? "缺失" : value.toFixed(1)}</strong>
+                  <strong>{value == null ? "缺失" : value.toFixed(1)}</strong>
                   {contributions[key] !== undefined ? (
                     <small>贡献 {contributions[key].toFixed(2)}</small>
                   ) : null}
