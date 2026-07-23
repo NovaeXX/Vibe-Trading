@@ -179,6 +179,43 @@ afterEach(() => {
 });
 
 describe("MultibaggerPage", () => {
+  it("adds RSI state and recent bull confirmation to the desktop research table", async () => {
+    const withSignals: PotentialReadResponse = {
+      ...response,
+      data: response.data ? {
+        ...response.data,
+        rows: response.data.rows.map((row, index) => index === 0 ? {
+          ...row,
+          technical: {
+            ma5: 12,
+            ma10: 11.8,
+            ma20: 11.5,
+            atr14: 0.4,
+            rsi14: 48,
+            rsi_state: "pullback" as const,
+            bull_confirmation_sessions_ago: 0,
+            trend_state: "bull" as const,
+            support: 11,
+            resistance: 13,
+            trend_score: 80,
+          },
+        } : row),
+      } : null,
+    };
+    render(
+      <MultibaggerPage
+        loadRanking={vi.fn().mockResolvedValue(withSignals)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    expect(await screen.findByRole("columnheader", { name: "RSI指标状态" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "多头确认" })).toBeInTheDocument();
+    expect(screen.getByText("健康回踩")).toBeInTheDocument();
+    expect(screen.getByText("今日确认")).toBeInTheDocument();
+  });
   it("places mobile search, filters, and sorting in one toolbar above compact stock cards", async () => {
     useMobileViewport();
     const { container } = render(

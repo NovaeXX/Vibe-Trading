@@ -223,6 +223,43 @@ describe("RadarPage", () => {
     expect(screen.queryByRole("columnheader", { name: /风险闸门/ })).not.toBeInTheDocument();
     expect(screen.getByText("63.00")).toBeInTheDocument();
   });
+  it("shows daily RSI state and a recent bull confirmation in the desktop table", async () => {
+    const withSignals: RadarReadResponse = {
+      ...response,
+      data: response.data ? {
+        ...response.data,
+        rows: response.data.rows.map((row, index) => index === 0 ? {
+          ...row,
+          technical: {
+            ma5: 12,
+            ma10: 11.8,
+            ma20: 11.5,
+            atr14: 0.4,
+            rsi14: 48,
+            rsi_state: "pullback" as const,
+            bull_confirmation_sessions_ago: 2,
+            trend_state: "bull" as const,
+            support: 11,
+            resistance: 13,
+            trend_score: 80,
+          },
+        } : row),
+      } : null,
+    };
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(withSignals)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    expect(await screen.findByRole("columnheader", { name: "RSI指标状态" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "多头确认" })).toBeInTheDocument();
+    expect(screen.getByText("健康回踩")).toBeInTheDocument();
+    expect(screen.getByText("近3日确认")).toBeInTheDocument();
+  });
   it("sorts by the current opportunity score in both directions", async () => {
     const user = userEvent.setup();
     render(

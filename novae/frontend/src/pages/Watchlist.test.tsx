@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WatchlistProvider, type WatchlistSyncApi } from "../components/watchlist/WatchlistContext";
 import {
   ApiError,
+  type DecisionSnapshot,
   type DecisionSnapshotBatch,
   type LiveQuoteBatch,
   type PortfolioPositionsResponse,
@@ -66,7 +67,19 @@ const decisions: DecisionSnapshotBatch = {
     confidence: 82,
     risk_gate: "passed",
     risk_flags: [],
-    technical: null,
+    technical: {
+      ma5: 12,
+      ma10: 11.8,
+      ma20: 11.5,
+      atr14: 0.4,
+      rsi14: 48,
+      rsi_state: "pullback",
+      bull_confirmation_sessions_ago: 1,
+      trend_state: "bull",
+      support: 11,
+      resistance: 13,
+      trend_score: 80,
+    },
     entry_plan: {
       state: "ready",
       entry_low: 11.5,
@@ -150,6 +163,84 @@ describe("WatchlistPage", () => {
     expect(screen.getByText("还没有自选股")).toBeInTheDocument();
   });
 
+  it("opens a manually watched stock through the dedicated single-stock loader", async () => {
+    const user = userEvent.setup();
+    const loadDecision = vi.fn().mockResolvedValue(decisions.snapshots[0]);
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadDecisions={vi.fn().mockResolvedValue({ snapshots: [], errors: { "600001": "批量补全失败" } })}
+          loadDecision={loadDecision}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    await user.click(await screen.findByText("甲公司"));
+    expect(loadDecision).toHaveBeenCalledWith("600001");
+    expect(await screen.findByRole("dialog", { name: "甲公司" })).toBeInTheDocument();
+  });
+
+  it("shows RSI state and recent bull confirmation in the desktop watchlist table", async () => {
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadDecisions={vi.fn().mockResolvedValue(decisions)}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    expect(await screen.findByRole("columnheader", { name: "RSI指标状态" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "多头确认" })).toBeInTheDocument();
+    expect(await screen.findByText("健康回踩")).toBeInTheDocument();
+    expect(screen.getByText("近3日确认")).toBeInTheDocument();
+  });
+  it("ignores an older response when the same stock is closed and reopened", async () => {
+    const user = userEvent.setup();
+    let resolveFirst!: (snapshot: DecisionSnapshot) => void;
+    let resolveSecond!: (snapshot: DecisionSnapshot) => void;
+    const loadDecision = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<DecisionSnapshot>((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<DecisionSnapshot>((resolve) => { resolveSecond = resolve; }));
+
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadDecisions={vi.fn().mockResolvedValue({ snapshots: [], errors: {} })}
+          loadDecision={loadDecision}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    await user.click(await screen.findByText(stockQuote.name));
+    await user.click(screen.getAllByRole("button", { name: "关闭股票详情" })[0]);
+    await user.click(screen.getByText(stockQuote.name));
+
+    resolveSecond({ ...decisions.snapshots[0], score: 88 });
+    expect(await within(screen.getByRole("dialog")).findByText("88.00")).toBeInTheDocument();
+
+    resolveFirst({ ...decisions.snapshots[0], score: 61 });
+    await waitFor(() => expect(within(screen.getByRole("dialog")).queryByText("61.00")).not.toBeInTheDocument());
+    expect(within(screen.getByRole("dialog")).getByText("88.00")).toBeInTheDocument();
+  });
+
   it("opens a pending A-share detail immediately instead of ignoring the row click", async () => {
     const user = userEvent.setup();
     render(
@@ -158,6 +249,7 @@ describe("WatchlistPage", () => {
           loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "pending" })}
           loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "pending" })}
           loadDecisions={vi.fn(() => new Promise<DecisionSnapshotBatch>(() => undefined))}
+          loadDecision={vi.fn(() => new Promise<DecisionSnapshot>(() => undefined))}
           loadQuotes={vi.fn().mockResolvedValue(quotes)}
           loadSparklines={vi.fn().mockResolvedValue(sparklines)}
           loadKline={vi.fn(() => new Promise<never>(() => undefined))}
@@ -225,7 +317,7 @@ describe("WatchlistPage", () => {
       "价格 / 涨跌",
       "操作建议",
     ]);
-    expect(within(firstCard).getByText("可入场")).toBeInTheDocument();
+    expect(within(firstCard).getByText("进场条件已确认")).toBeInTheDocument();
     expect(within(firstCard).getByText("板块")).toBeInTheDocument();
     expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
   });
@@ -362,7 +454,7 @@ describe("WatchlistPage", () => {
     expect(card).not.toBeNull();
     const holding = within(card as HTMLElement);
     expect(holding.getByText("74.00")).toBeInTheDocument();
-    expect(holding.getByText("可入场")).toBeInTheDocument();
+    expect(holding.getByText("进场条件已确认")).toBeInTheDocument();
     expect(holding.getByText("成本")).toBeInTheDocument();
     expect(holding.getByText("131.12")).toBeInTheDocument();
     expect(holding.getByText("数量")).toBeInTheDocument();

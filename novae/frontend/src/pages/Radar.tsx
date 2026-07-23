@@ -25,7 +25,10 @@ import {
 import { formatNumber, formatPct, movementClass } from "../lib/format";
 import {
   entryStateLabels,
+  bullConfirmationLabel,
+  bullConfirmationSortValue,
   currentRankingScore,
+  rsiStateLabel,
   matchesRankingFilters,
   modeForPhase,
 } from "../lib/ranking";
@@ -138,6 +141,20 @@ export function RadarPage({
         align: "right",
         sortValue: currentRankingScore,
         render: (row) => <strong className="score-value">{currentRankingScore(row).toFixed(2)}</strong>,
+      },
+      {
+        id: "rsi_state",
+        label: "RSI指标状态",
+        width: 118,
+        sortValue: (row) => row.technical?.rsi14 ?? null,
+        render: (row) => rsiStateLabel(row.technical),
+      },
+      {
+        id: "bull_confirmation",
+        label: "多头确认",
+        width: 110,
+        sortValue: (row) => bullConfirmationSortValue(row.technical),
+        render: (row) => bullConfirmationLabel(row.technical),
       },
       {
         id: "sector",

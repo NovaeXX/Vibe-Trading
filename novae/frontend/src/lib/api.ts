@@ -196,6 +196,7 @@ export interface TechnicalSnapshot {
   atr_upper?: number | null;
   rsi14?: number | null;
   rsi_state?: "extreme_oversold" | "recovering" | "pullback" | "strong" | "overheated" | null;
+  bull_confirmation_sessions_ago?: number | null;
   trend_state?: "bull" | "bear" | "range" | null;
   support: number;
   resistance: number;
@@ -449,6 +450,7 @@ export interface DecisionSnapshotBatch {
 }
 
 export type DecisionSnapshotLoader = (codes: string[]) => Promise<DecisionSnapshotBatch>;
+export type DecisionSnapshotSingleLoader = (code: string) => Promise<DecisionSnapshot>;
 
 export type DiagnosisDimensionCode =
   | "technical"

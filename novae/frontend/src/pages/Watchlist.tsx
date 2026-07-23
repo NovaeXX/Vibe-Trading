@@ -1,5 +1,5 @@
 import { Activity, Cat, Pencil, Plus, Star, TriangleAlert, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { FilterBar, type RankingFilters } from "../components/ranking/FilterBar";
@@ -22,11 +22,13 @@ import {
   getPotentialRanking,
   getRadarRanking,
   getSparklines,
+  getStockDecision,
   getStockDecisions,
   updatePortfolioPosition,
   type AuthStatus,
   type DecisionSnapshot,
   type DecisionSnapshotLoader,
+  type DecisionSnapshotSingleLoader,
   type DiagnosisLoader,
   type EntryPlan,
   type KlineLoader,
@@ -47,7 +49,7 @@ import {
   type SparklineLoader,
 } from "../lib/api";
 import { formatMarketCap, formatNumber, formatPct, movementClass } from "../lib/format";
-import { entryActionForState, entryStateLabels, modeForPhase, riskLabels, scoreBand } from "../lib/ranking";
+import { bullConfirmationLabel, bullConfirmationSortValue, entryActionForState, entryStateLabels, modeForPhase, riskLabels, rsiStateLabel, scoreBand } from "../lib/ranking";
 
 interface WatchlistPageProps {
   loadRadar?: RadarLoader;
@@ -55,6 +57,7 @@ interface WatchlistPageProps {
   loadQuotes?: LiveQuoteLoader;
   loadSparklines?: SparklineLoader;
   loadDecisions?: DecisionSnapshotLoader;
+  loadDecision?: DecisionSnapshotSingleLoader;
   loadKline?: KlineLoader;
   loadPositions?: () => Promise<PortfolioPositionsResponse>;
   loadAuthStatus?: () => Promise<AuthStatus>;
@@ -177,6 +180,9 @@ function chooseDetail(
   if (potential.has(code)) return { detail: potential.get(code)!, source: "potential" };
   return { detail: null, source: preferred ?? null };
 }
+function normalizeAShareCode(value: string): string {
+  return value.match(/\d{6}/)?.[0] ?? value.trim();
+}
 function entryPlanForDetail(detail: StockDetailRow | null): EntryPlan | null {
   return detail && "entry_plan" in detail ? detail.entry_plan : null;
 }
@@ -187,6 +193,7 @@ export function WatchlistPage({
   loadQuotes = getLiveQuotes,
   loadSparklines = getSparklines,
   loadDecisions = getStockDecisions,
+  loadDecision = getStockDecision,
   loadKline,
   loadPositions = getPortfolioPositions,
   loadAuthStatus = getAuthStatus,
@@ -206,6 +213,7 @@ export function WatchlistPage({
   const [visibleCodes, setVisibleCodes] = useState<string[]>([]);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedDetailError, setSelectedDetailError] = useState<string | null>(null);
+  const detailRequestRef = useRef(0);
   const [view, setView] = useState<WatchlistView>("all");
   const [positions, setPositions] = useState<PortfolioPosition[]>([]);
   const [decisions, setDecisions] = useState<Record<string, DecisionSnapshot>>({});
@@ -266,7 +274,7 @@ export function WatchlistPage({
       if (!active) return;
       setDecisions((current) => ({
         ...current,
-        ...Object.fromEntries(response.snapshots.map((snapshot) => [snapshot.code, snapshot])),
+        ...Object.fromEntries(response.snapshots.map((snapshot) => [normalizeAShareCode(snapshot.code), snapshot])),
       }));
     }).catch(() => {
       if (active) setError("部分自选股的技术策略暂未更新，已保留最近可用信息。");
@@ -290,7 +298,7 @@ export function WatchlistPage({
           )
         : { detail: null, source: entry.snapshot?.source ?? null };
       const snapshot = entry.snapshot;
-      const decision = entry.market === "A" ? decisions[entry.symbol] ?? null : null;
+      const decision = entry.market === "A" ? decisions[normalizeAShareCode(entry.symbol)] ?? null : null;
       const resolvedDetail = detail ?? decision;
       const position = positionByKey.get(instrumentKey(entry)) ?? null;
       const quote: MarketQuote = detail?.quote ?? decision?.quote ?? {
@@ -336,7 +344,7 @@ export function WatchlistPage({
           ? chooseDetail(position.symbol, undefined, radarRows, potentialRows)
           : { detail: null, source: null };
         const detail = detailChoice.detail;
-        const decision = position.market === "A" ? decisions[position.symbol] ?? null : null;
+        const decision = position.market === "A" ? decisions[normalizeAShareCode(position.symbol)] ?? null : null;
         const resolvedDetail = detail ?? decision;
         const exchange = position.symbol.startsWith("6") ? "SH" as const : "SZ" as const;
         return {
@@ -390,23 +398,29 @@ export function WatchlistPage({
       setError("当前版本仅支持查看 A 股详情。");
       return;
     }
-    setSelectedCode(row.code);
+    const requestKey = row.code;
+    const requestId = detailRequestRef.current + 1;
+    detailRequestRef.current = requestId;
+    setSelectedCode(requestKey);
     setSelectedDetailError(null);
     if (row.detail) return;
-    void loadDecisions([row.symbol])
-      .then((response) => {
-        const snapshot = response.snapshots.find((item) => item.code === row.symbol);
-        if (!snapshot) {
-          throw new Error(response.errors[row.symbol] ?? "最新详情暂时不可用。");
-        }
-        setDecisions((current) => ({ ...current, [snapshot.code]: snapshot }));
+    const code = normalizeAShareCode(row.symbol);
+    void loadDecision(code)
+      .then((snapshot) => {
+        if (detailRequestRef.current !== requestId) return;
+        setDecisions((current) => ({
+          ...current,
+          [normalizeAShareCode(snapshot.code)]: snapshot,
+        }));
+        setSelectedDetailError(null);
       })
       .catch((caught) => {
+        if (detailRequestRef.current !== requestId) return;
         setSelectedDetailError(
           caught instanceof Error ? caught.message : "最新详情暂时不可用，请稍后重试。",
         );
       });
-  }, [loadDecisions]);
+  }, [loadDecision]);
 
   const handleVisibleCodes = useCallback((codes: string[]) => {
     const next = codes
@@ -474,6 +488,8 @@ export function WatchlistPage({
       { id: "score", label: "机会分", width: 96, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
       { id: "price", label: "价格 / 涨跌", width: 132, sortValue: (row) => (row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote).pct, render: (row) => { const quote = row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
       { id: "action", label: "操作建议", width: 106, sortValue: (row) => entryActionForState(row.entry_plan?.state ?? "insufficient_data") ?? "", render: (row) => <span className="status-label" data-entry={row.entry_plan?.state ?? "insufficient_data"}>{entryStateLabels[row.entry_plan?.state ?? "insufficient_data"]}</span> },
+      { id: "rsi_state", label: "RSI指标状态", width: 118, sortValue: (row) => row.detail?.technical?.rsi14 ?? null, render: (row) => rsiStateLabel(row.detail?.technical) },
+      { id: "bull_confirmation", label: "多头确认", width: 110, sortValue: (row) => bullConfirmationSortValue(row.detail?.technical), render: (row) => bullConfirmationLabel(row.detail?.technical) },
       { id: "confidence", label: "确信度", width: 90, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence?.toFixed(1) ?? "--" },
       { id: "sector", label: "板块", width: 132, sortValue: (row) => row.sector, render: (row) => row.sector ?? "待更新" },
       { id: "fund", label: "资金分", width: 88, align: "right", sortValue: (row) => row.fund_flow, render: (row) => row.fund_flow?.toFixed(1) ?? "缺失" },
@@ -540,6 +556,7 @@ export function WatchlistPage({
         } : null}
         liveQuote={selectedRow?.market === "A" ? live.quotes[selectedRow.symbol] : undefined}
         onClose={() => {
+          detailRequestRef.current += 1;
           setSelectedCode(null);
           setSelectedDetailError(null);
         }}

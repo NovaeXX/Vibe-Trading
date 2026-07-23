@@ -1,5 +1,5 @@
 import type { RankingFilters } from "../components/ranking/FilterBar";
-import type { DataMode, EntryState, GrowthStage, MarketPhase, PotentialRow, RadarRow } from "./api";
+import type { DataMode, EntryState, GrowthStage, MarketPhase, PotentialRow, RadarRow, TechnicalSnapshot } from "./api";
 
 export const riskLabels = {
   passed: "已通过",
@@ -15,14 +15,37 @@ export const growthStageLabels: Record<GrowthStage, string> = {
   insufficient_data: "数据待验证",
 };
 
+export const rsiStateLabels: Record<NonNullable<TechnicalSnapshot["rsi_state"]>, string> = {
+  extreme_oversold: "极度超卖",
+  recovering: "超卖修复",
+  pullback: "健康回踩",
+  strong: "强势区",
+  overheated: "过热",
+};
+
+export function rsiStateLabel(technical: TechnicalSnapshot | null | undefined): string {
+  return technical?.rsi_state ? rsiStateLabels[technical.rsi_state] : "--";
+}
+
+export function bullConfirmationLabel(technical: TechnicalSnapshot | null | undefined): string {
+  const sessions = technical?.bull_confirmation_sessions_ago;
+  if (sessions === 0) return "今日确认";
+  if (sessions !== null && sessions !== undefined && sessions <= 3) return "近3日确认";
+  return "--";
+}
+
+export function bullConfirmationSortValue(technical: Pick<TechnicalSnapshot, "bull_confirmation_sessions_ago"> | null | undefined): number | null {
+  const sessions = technical?.bull_confirmation_sessions_ago;
+  return sessions === null || sessions === undefined ? null : 3 - sessions;
+}
 export type EntryAction = "ready" | "waiting" | "avoid" | "blocked";
 
 export const entryStateLabels = {
-  ready: "可入场",
-  near_entry: "等待机会",
-  wait_pullback: "等待机会",
+  ready: "进场条件已确认",
+  near_entry: "接近买点",
+  wait_pullback: "等待回踩",
   not_participating: "暂不参与",
-  wait_confirmation: "等待机会",
+  wait_confirmation: "等待确认",
   do_not_chase: "暂不参与",
   blocked: "风险回避",
   insufficient_data: "行情待更新",
