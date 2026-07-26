@@ -43,6 +43,15 @@ class RsiState(str, Enum):
     OVERHEATED = "overheated"
 
 
+class FibonacciState(str, Enum):
+    BREAKOUT = "breakout"
+    SHALLOW_PULLBACK = "shallow_pullback"
+    GOLDEN_PULLBACK = "golden_pullback"
+    DEEP_PULLBACK = "deep_pullback"
+    BEAR_REBOUND = "bear_rebound"
+    INVALIDATED = "invalidated"
+
+
 class TradeSetup(str, Enum):
     TREND_PULLBACK = "trend_pullback"
     VOLUME_BREAKOUT = "volume_breakout"
@@ -91,6 +100,12 @@ class TechnicalSnapshot(ContractModel):
     support: float = Field(gt=0)
     resistance: float = Field(gt=0)
     trend_score: float = Field(ge=0, le=100)
+    fibonacci_score: float | None = Field(default=None, ge=0, le=100)
+    fibonacci_state: FibonacciState | None = None
+    fibonacci_swing_low: float | None = Field(default=None, gt=0)
+    fibonacci_swing_high: float | None = Field(default=None, gt=0)
+    fibonacci_38_2: float | None = Field(default=None, gt=0)
+    fibonacci_61_8: float | None = Field(default=None, gt=0)
     as_of: datetime | None = None
 
     _validate_as_of = field_validator("as_of")(

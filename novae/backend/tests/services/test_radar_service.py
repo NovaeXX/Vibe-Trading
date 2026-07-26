@@ -157,7 +157,20 @@ def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() ->
     assert all(row.technical.rsi14 is not None for row in ranking.rows if row.technical)
     assert ranking.market_heat is not None
     assert ranking.market_heat.score is not None
-    assert ranking.score_version == "radar-v2.0.0"
+    assert ranking.score_version == "radar-v2.1.0"
+    assert ranking.shadow_strategy_version == "atr-rsi-fibonacci-v2.0.0"
+    assert [
+        row.opportunity.current_opportunity_score
+        for row in ranking.rows
+        if row.opportunity is not None
+    ] == sorted(
+        (
+            row.opportunity.current_opportunity_score
+            for row in ranking.rows
+            if row.opportunity is not None
+        ),
+        reverse=True,
+    )
 
 
 def test_radar_fetches_deep_risk_only_for_light_candidates() -> None:

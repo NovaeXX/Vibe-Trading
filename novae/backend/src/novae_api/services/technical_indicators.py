@@ -13,6 +13,7 @@ from novae_api.models.radar import (
     TechnicalSnapshot,
     TrendState,
 )
+from novae_api.scoring.fibonacci import analyze_fibonacci
 from novae_api.services.kline_signals import IndicatorPoint, classify_kline_signal
 
 
@@ -113,6 +114,7 @@ class TechnicalIndicatorService:
             prior_ma20=float(ma20_series.iloc[-6]),
         )
         rsi_state = TechnicalIndicatorService._classify_rsi(rsi14)
+        fibonacci = analyze_fibonacci(bars, trend_state=trend_state)
         bull_confirmation_sessions_ago = TechnicalIndicatorService._recent_bull_confirmation(
             bars, ma5_series, ma10_series, ma20_series, rsi14_series, atr14_series
         )
@@ -138,6 +140,12 @@ class TechnicalIndicatorService:
                 TrendState.RANGE: 50.0,
                 TrendState.BEAR: 20.0,
             }[trend_state],
+            fibonacci_score=fibonacci.score if fibonacci else None,
+            fibonacci_state=fibonacci.state if fibonacci else None,
+            fibonacci_swing_low=fibonacci.swing_low if fibonacci else None,
+            fibonacci_swing_high=fibonacci.swing_high if fibonacci else None,
+            fibonacci_38_2=fibonacci.level_38_2 if fibonacci else None,
+            fibonacci_61_8=fibonacci.level_61_8 if fibonacci else None,
             as_of=bars[-1].timestamp,
         )
 

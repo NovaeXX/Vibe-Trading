@@ -53,6 +53,7 @@ def technical(**changes: object) -> TechnicalSnapshot:
         "support": 22.9,
         "resistance": 25.5,
         "trend_score": 80.0,
+        "fibonacci_score": 100.0,
     }
     values.update(changes)
     return TechnicalSnapshot(**values)
@@ -75,20 +76,35 @@ def passed_risk() -> RiskAssessment:
     return RiskAssessment(gate=RiskGate.PASSED, flags=[], data_complete=True)
 
 
-def test_technical_score_uses_confirmed_45_25_20_10_weights() -> None:
+def test_technical_score_uses_fibonacci_as_a_fifteen_percent_component() -> None:
     result = score_technical_strategy(technical(), close=23.7)
 
     assert TECHNICAL_WEIGHTS == {
-        "trend": 45,
-        "rsi": 25,
-        "atr_position": 20,
+        "trend": 40,
+        "rsi": 20,
+        "atr_position": 15,
         "volatility_quality": 10,
+        "fibonacci": 15,
     }
     assert sum(result.contributions.values()) == pytest.approx(result.score)
     assert result.contributions["trend"] == pytest.approx(
-        result.components["trend"] * 0.45
+        result.components["trend"] * 0.40
     )
+    assert result.contributions["fibonacci"] == pytest.approx(15)
     assert result.setup_eligible is True
+
+
+def test_fibonacci_position_changes_short_term_opportunity_score() -> None:
+    golden = score_technical_strategy(
+        technical(fibonacci_score=100),
+        close=23.7,
+    )
+    invalidated = score_technical_strategy(
+        technical(fibonacci_score=15),
+        close=23.7,
+    )
+
+    assert golden.score - invalidated.score == pytest.approx(12.75)
 
 
 def test_bear_trend_with_oversold_rsi_is_not_an_entry_opportunity() -> None:

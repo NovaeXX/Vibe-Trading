@@ -81,6 +81,7 @@ def test_cached_potential_ranking_is_publicly_readable() -> None:
     assert response.status_code == 200
     assert response.json()["data"]["score_version"] == "potential-v1.0.0"
     assert response.json()["data"]["meta"]["cache_state"] == "stale"
+    assert "长线策略已升级" in response.json()["data"]["meta"]["warnings"][-1]
     assert jobs.registered is True
     assert jobs.triggered is True
 

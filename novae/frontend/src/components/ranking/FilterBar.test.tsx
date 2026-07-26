@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -7,6 +9,12 @@ import { DEFAULT_RANKING_FILTERS, FilterBar } from "./FilterBar";
 import type { RankingSort } from "./RankingTable";
 
 const originalMatchMedia = window.matchMedia;
+const styles = readFileSync("src/styles.css", "utf8");
+
+function cssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return styles.match(new RegExp(`${escapedSelector}\\s*\\{([^}]*)\\}`, "s"))?.[1] ?? "";
+}
 
 function useMobileViewport() {
   const mediaQuery = {
@@ -45,6 +53,16 @@ afterEach(() => {
 });
 
 describe("FilterBar", () => {
+  it("centers the search icon and text on the same vertical axis", () => {
+    render(<Harness />);
+
+    const iconRule = cssRule(".ranking-search > svg");
+    expect(iconRule).toContain("top: 50%");
+    expect(iconRule).toContain("transform: translateY(-50%)");
+    expect(iconRule).not.toContain("bottom:");
+    expect(cssRule(".ranking-search input")).toContain("line-height: 1");
+  });
+
   it("keeps mobile search compact and moves advanced filters into a bottom sheet", async () => {
     useMobileViewport();
     const user = userEvent.setup();

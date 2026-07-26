@@ -73,6 +73,10 @@ def test_indicator_service_uses_completed_daily_bars_and_standard_indicators() -
         RsiState.STRONG,
         RsiState.OVERHEATED,
     }
+    assert snapshot.fibonacci_score is not None
+    assert snapshot.fibonacci_state is not None
+    assert snapshot.fibonacci_61_8 is not None
+    assert snapshot.fibonacci_38_2 is not None
 
 
 def test_indicator_service_requires_60_completed_bars() -> None:

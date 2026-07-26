@@ -150,7 +150,8 @@ describe("MobileRankingList", () => {
     expect(rankRule).toContain("justify-items: start");
 
     const identityRule = cssRule(".mobile-stock .stock-name-line.has-inline-code");
-    expect(identityRule).toContain("align-items: flex-start");
+    expect(identityRule).toContain("align-items: center");
+    expect(identityRule).toContain("position: relative");
     expect(cssRule(".mobile-stock .stock-name-line > strong")).toContain("line-height: 20px");
   });
 
@@ -193,6 +194,12 @@ describe("MobileRankingList", () => {
     const activeWatchRule = cssRule('.mobile-ranking-card .watch-button[data-active="true"]');
     expect(activeWatchRule).toContain("border-color: transparent");
     expect(activeWatchRule).toContain("background: transparent");
+    expect(activeWatchRule).toContain("box-shadow: none");
+
+    const cardWatchRule = cssRule(".mobile-stock .stock-name-line.has-inline-code .watch-button");
+    expect(cardWatchRule).toContain("position: absolute");
+    expect(cardWatchRule).toContain("top: 50%");
+    expect(cardWatchRule).toContain("transform: translateY(-50%)");
 
     await user.click(screen.getByRole("button", { name: `关注 ${longCompanyName}` }));
     expect(onSelect).not.toHaveBeenCalled();

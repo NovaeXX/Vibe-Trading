@@ -17,10 +17,11 @@ from novae_api.scoring.risk_gate import RiskAssessment
 
 
 TECHNICAL_WEIGHTS: dict[str, int] = {
-    "trend": 45,
-    "rsi": 25,
-    "atr_position": 20,
+    "trend": 40,
+    "rsi": 20,
+    "atr_position": 15,
     "volatility_quality": 10,
+    "fibonacci": 15,
 }
 
 
@@ -94,6 +95,11 @@ def score_technical_strategy(
         "atr_position": _atr_position_component(technical, close),
         "volatility_quality": _volatility_quality_component(
             technical.atr_percent
+        ),
+        "fibonacci": (
+            technical.fibonacci_score
+            if technical.fibonacci_score is not None
+            else 50.0
         ),
     }
     contributions = {

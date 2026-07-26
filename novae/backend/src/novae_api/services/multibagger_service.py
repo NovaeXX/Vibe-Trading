@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from typing import Protocol
 
-from novae_api.models.common import CacheState, DataMeta, RiskGate
+from novae_api.models.common import CacheState, DataMeta, MarketPhase, RiskGate
 from novae_api.models.fundamentals import FundamentalProfile, GrowthStage
 from novae_api.models.multibagger import PotentialRanking, PotentialRow
 from novae_api.models.universe import StockMaster, UniverseMember, UniverseSnapshot
@@ -21,11 +21,12 @@ from novae_api.scoring.multibagger import (
     score_potential,
     score_valuation_space,
 )
+from novae_api.scoring.fibonacci import blend_trend_confirmation
 from novae_api.scoring.radar import calculate_technical, score_liquidity, score_momentum
 from novae_api.services.radar_service import RadarEnrichment, RadarEnrichmentProvider
 from novae_api.services.trading_calendar import ChinaTradingCalendar
 
-SCORE_VERSION = "potential-v1.0.0"
+SCORE_VERSION = "potential-v1.1.0"
 METHOD_NOTE = "面向未来 6-24 个月的研究候选排序；缺失维度按 0 分处理，不构成收益承诺。"
 
 
@@ -101,6 +102,11 @@ class MultibaggerService:
     ) -> PotentialRanking:
         now = self._now()
         moment = self._calendar.inspect(now)
+        completed_through = (
+            moment.trade_date
+            if moment.phase in {MarketPhase.AFTER_CLOSE, MarketPhase.HOLIDAY}
+            else moment.previous_trade_date
+        )
         universe = self._universe.get_snapshot(force_refresh=force_refresh)
         eligible_members = [
             member
@@ -199,13 +205,20 @@ class MultibaggerService:
                 warnings.extend(history.warnings)
             except ProviderError as error:
                 history_failures.append(f"{member.security.code}: {error}")
-            if len(bars) >= 20:
-                technical = calculate_technical(bars)
+            completed_bars = [
+                bar for bar in bars if bar.timestamp.date() <= completed_through
+            ]
+            if len(completed_bars) >= 20:
+                technical = calculate_technical(completed_bars)
 
             signals = self._signals(
                 deep.data,
                 candidate.enrichment,
-                trend=technical.trend_score if technical is not None else None,
+                trend=(
+                    blend_trend_confirmation(technical)
+                    if technical is not None
+                    else None
+                ),
             )
             core_dimensions = (
                 signals.growth_quality,

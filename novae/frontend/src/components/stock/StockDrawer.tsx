@@ -169,15 +169,24 @@ const rsiStateLabels = {
   overheated: "过热",
 } as const;
 
+const fibonacciStateLabels = {
+  breakout: "突破确认",
+  shallow_pullback: "浅回撤",
+  golden_pullback: "黄金回撤区",
+  deep_pullback: "深度回撤",
+  bear_rebound: "空头反弹",
+  invalidated: "结构失效",
+} as const;
+
 function TechnicalStrategy({ technical }: { technical: TechnicalSnapshot | null | undefined }) {
   if (!technical) return null;
   return (
-    <section className="technical-strategy" aria-label="ATR RSI 策略状态">
+    <section className="technical-strategy" aria-label="ATR RSI 斐波那契策略状态">
       <header>
         <h3>技术策略</h3>
         <InfoPopover label="查看技术策略计算方法">
-          <strong>ATR + RSI 日线策略</strong>
-          <span>趋势由均线结构判断；ATR(14)确定风险线和交易区间；RSI(14)判断过热、回踩或修复。盘中价格只调整当前机会分，基础价值分保持稳定。</span>
+          <strong>ATR + RSI + 斐波那契日线策略</strong>
+          <span>斐波那契使用上一交易日及更早的日 K 波段锚点，判断回撤位置并参与机会分；盘中未收盘 K 线不会改变波段锚点。</span>
         </InfoPopover>
       </header>
       <dl>
@@ -187,6 +196,8 @@ function TechnicalStrategy({ technical }: { technical: TechnicalSnapshot | null 
         <div><dt>ATR(14)</dt><dd>{technical.atr14.toFixed(2)}</dd></div>
         <div><dt>ATR 下轨</dt><dd>{formatNumber(technical.atr_lower)}</dd></div>
         <div><dt>ATR 上轨</dt><dd>{formatNumber(technical.atr_upper)}</dd></div>
+        <div><dt>斐波那契位置</dt><dd>{technical.fibonacci_state ? fibonacciStateLabels[technical.fibonacci_state] : "待确认"}</dd></div>
+        <div><dt>黄金回撤区</dt><dd>{technical.fibonacci_61_8 && technical.fibonacci_38_2 ? `${technical.fibonacci_61_8.toFixed(2)}–${technical.fibonacci_38_2.toFixed(2)}` : "--"}</dd></div>
       </dl>
     </section>
   );

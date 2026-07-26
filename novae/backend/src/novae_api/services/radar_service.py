@@ -42,8 +42,8 @@ from novae_api.services.radar_enrichment import (
 from novae_api.services.trading_calendar import ChinaTradingCalendar
 from novae_api.services.technical_indicators import TechnicalIndicatorService
 
-SCORE_VERSION = "radar-v2.0.0"
-SHADOW_STRATEGY_VERSION = "atr-rsi-shadow-v1.0.0"
+SCORE_VERSION = "radar-v2.1.0"
+SHADOW_STRATEGY_VERSION = "atr-rsi-fibonacci-v2.0.0"
 
 
 class UniverseProvider(Protocol):
@@ -375,7 +375,11 @@ class RadarService:
 
         rows.sort(
             key=lambda row: (
-                row.score,
+                (
+                    row.opportunity.current_opportunity_score
+                    if row.opportunity is not None
+                    else row.score
+                ),
                 row.confidence,
                 row.quote.amount or 0,
                 row.code,

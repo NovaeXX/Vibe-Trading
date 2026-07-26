@@ -164,7 +164,7 @@ def test_multibagger_pipeline_limits_quick_and_deep_requests() -> None:
     assert ranking.deep_candidate_count == 2
     assert len(ranking.rows) == 2
     assert ranking.rows[0].rank_change == 3
-    assert ranking.score_version == "potential-v1.0.0"
+    assert ranking.score_version == "potential-v1.1.0"
 
 
 def test_multibagger_metadata_never_reports_a_future_source_timestamp() -> None:

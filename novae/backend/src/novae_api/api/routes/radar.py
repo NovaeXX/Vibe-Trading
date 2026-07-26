@@ -219,7 +219,7 @@ def read_radar(
     ):
         latest_job = _start_internal_rebuild(request, jobs, latest_job)
         refresh_warning = (
-            "雷达策略已升级，正在后台重算 RSI/ATR"
+            "雷达策略已升级，正在后台重算 RSI/ATR/斐波那契"
             if version_outdated
             else "基础评分正在后台更新"
         )

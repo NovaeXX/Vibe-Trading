@@ -1219,12 +1219,17 @@ button {
   align-self: end;
 }
 
+.ranking-search input {
+  line-height: 1;
+}
+
 .ranking-search > svg {
   position: absolute;
-  bottom: 8px;
+  top: 50%;
   left: 8px;
   z-index: 1;
   color: var(--subtle);
+  transform: translateY(-50%);
 }
 
 .filter-reset-button {
@@ -1505,6 +1510,15 @@ button {
 .watch-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.ranking-table-frame .watch-button:hover,
+.ranking-table-frame .watch-button:active,
+.ranking-table-frame .watch-button[data-active="true"] {
+  border-color: transparent;
+  color: var(--accent);
+  background: transparent;
+  box-shadow: none;
 }
 
 .stock-cell span,
@@ -4029,7 +4043,7 @@ button {
   }
 
   .ranking-search > svg {
-    bottom: 9px;
+    top: 50%;
   }
 
   .filter-reset-button {
@@ -4293,18 +4307,31 @@ button {
 
 .mobile-stock .stock-name-line.has-inline-code {
   display: flex;
+  position: relative;
   min-width: 0;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
+  padding-right: 44px;
 }
 
 .mobile-stock .stock-name-line.has-inline-code .watch-button {
-  margin-left: auto;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  margin-left: 0;
+  transform: translateY(-50%);
 }
 
 .mobile-ranking-card .watch-button[data-active="true"] {
   border-color: transparent;
   color: var(--accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.mobile-ranking-card .watch-button:hover,
+.mobile-ranking-card .watch-button:active {
+  border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
@@ -4772,9 +4799,11 @@ button {
 
   .mobile-stock .stock-name-line.has-inline-code {
     display: flex;
+    position: relative;
     min-width: 0;
-    align-items: flex-start;
+    align-items: center;
     gap: 6px;
+    padding-right: 44px;
   }
 
   .mobile-stock .stock-name-line > strong {

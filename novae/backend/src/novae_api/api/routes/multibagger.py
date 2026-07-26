@@ -20,7 +20,7 @@ from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.astock.ths import ThsProvider
 from novae_api.services.eligibility import EligibilityPolicy
 from novae_api.services.fundamentals import FundamentalsService
-from novae_api.services.multibagger_service import MultibaggerService
+from novae_api.services.multibagger_service import SCORE_VERSION, MultibaggerService
 from novae_api.services.quote_cache import QuoteSnapshotCache
 from novae_api.services.radar_service import ThsRadarEnrichmentProvider
 from novae_api.services.ranking_jobs import (
@@ -134,8 +134,17 @@ def read_potential(
             refresh_job=latest_job,
             message="高倍潜力缓存版本已升级，正在重新生成",
         )
-    if ranking_needs_refresh(ranking.meta, now=datetime.now(timezone.utc)):
+    version_outdated = ranking.score_version != SCORE_VERSION
+    if version_outdated or ranking_needs_refresh(
+        ranking.meta,
+        now=datetime.now(timezone.utc),
+    ):
         latest_job = _start_internal_rebuild(request, jobs, latest_job)
+        refresh_warning = (
+            "长线策略已升级，正在重算斐波那契趋势确认"
+            if version_outdated
+            else "中长期榜单正在后台更新"
+        )
         ranking = ranking.model_copy(
             update={
                 "meta": ranking.meta.model_copy(
@@ -143,7 +152,7 @@ def read_potential(
                         "cache_state": CacheState.STALE,
                         "warnings": list(
                             dict.fromkeys(
-                                (*ranking.meta.warnings, "中长期榜单正在后台更新")
+                                (*ranking.meta.warnings, refresh_warning)
                             )
                         ),
                     }

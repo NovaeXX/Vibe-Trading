@@ -201,6 +201,12 @@ export interface TechnicalSnapshot {
   support: number;
   resistance: number;
   trend_score: number;
+  fibonacci_score?: number | null;
+  fibonacci_state?: "breakout" | "shallow_pullback" | "golden_pullback" | "deep_pullback" | "bear_rebound" | "invalidated" | null;
+  fibonacci_swing_low?: number | null;
+  fibonacci_swing_high?: number | null;
+  fibonacci_38_2?: number | null;
+  fibonacci_61_8?: number | null;
   as_of?: string | null;
 }
 
