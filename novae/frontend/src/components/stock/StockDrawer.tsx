@@ -523,6 +523,7 @@ export function StockDrawer({
                   <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
                     <KlineChart
                       bars={kline.bars}
+                      currentPrice={quote.price}
                       signals={kline.signals ?? []}
                       technical={row.technical}
                     />

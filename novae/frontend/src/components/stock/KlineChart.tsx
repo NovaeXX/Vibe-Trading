@@ -8,7 +8,6 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
-  MarkAreaComponent,
   MarkLineComponent,
 } from "echarts/components";
 import { init, use, type EChartsType } from "echarts/core";
@@ -34,13 +33,13 @@ use([
   DataZoomComponent,
   GridComponent,
   LegendComponent,
-  MarkAreaComponent,
   MarkLineComponent,
   CanvasRenderer,
 ]);
 
 interface KlineChartProps {
   bars: KlineBar[];
+  currentPrice?: number | null;
   signals?: KlineSignal[];
   technical?: TechnicalSnapshot | null;
 }
@@ -135,7 +134,12 @@ function renderCenteredCandle(
   };
 }
 
-export function KlineChart({ bars, signals = [], technical }: KlineChartProps) {
+export function KlineChart({
+  bars,
+  currentPrice,
+  signals = [],
+  technical,
+}: KlineChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
   const barsLengthRef = useRef(bars.length);
@@ -238,13 +242,47 @@ export function KlineChart({ bars, signals = [], technical }: KlineChartProps) {
       maxCount: compactSignals ? 4 : 8,
       minBarGap: compactSignals ? 26 : 7,
     });
+    const resolvedCurrentPrice =
+      typeof currentPrice === "number"
+      && Number.isFinite(currentPrice)
+      && currentPrice > 0
+        ? currentPrice
+        : bars.at(-1)?.close;
     const fibonacciGuidance = buildFibonacciGuidance(
       technical,
-      bars.at(-1)?.close,
+      resolvedCurrentPrice,
     );
-    const fibonacciLines = fibonacciGuidance?.levels.filter((level) =>
-      ["38.2%", "50%", "61.8%"].includes(level.label)
-    ) ?? [];
+    const priceReferenceLines = [
+      {
+        name: "当前价",
+        value: resolvedCurrentPrice,
+        color: "rgba(241, 247, 243, 0.68)",
+        type: "solid" as const,
+      },
+      ...(fibonacciGuidance?.primarySupport
+        ? [{
+            name: `支撑 ${fibonacciGuidance.primarySupport.label}`,
+            value: fibonacciGuidance.primarySupport.value,
+            color: "#35d3a1",
+            type: "dashed" as const,
+          }]
+        : []),
+      ...(fibonacciGuidance?.nearestResistance
+        ? [{
+            name: `压力 ${fibonacciGuidance.nearestResistance.label}`,
+            value: fibonacciGuidance.nearestResistance.value,
+            color: "#ff607d",
+            type: "dashed" as const,
+          }]
+        : []),
+    ].filter(
+      (line): line is {
+        name: string;
+        value: number;
+        color: string;
+        type: "solid" | "dashed";
+      } => typeof line.value === "number" && Number.isFinite(line.value),
+    );
     chart.setOption(
       {
         animation: false,
@@ -320,43 +358,32 @@ export function KlineChart({ bars, signals = [], technical }: KlineChartProps) {
           },
         ],
         series: [
-          ...(fibonacciGuidance
+          ...(priceReferenceLines.length
             ? [{
-                name: "斐波那契参考",
+                name: "价格参考",
                 type: "line" as const,
                 silent: true,
                 showSymbol: false,
                 data: bars.map(() => null),
                 lineStyle: { opacity: 0 },
                 z: 1,
-                markArea: {
-                  silent: true,
-                  itemStyle: {
-                    color: "rgba(167, 255, 63, 0.055)",
-                  },
-                  label: { show: false },
-                  data: [[
-                    { yAxis: fibonacciGuidance.zoneLow },
-                    { yAxis: fibonacciGuidance.zoneHigh },
-                  ]],
-                },
                 markLine: {
                   silent: true,
                   animation: false,
                   symbol: "none",
-                  data: fibonacciLines.map((level) => ({
-                    name: level.label,
-                    yAxis: level.value,
+                  data: priceReferenceLines.map((line) => ({
+                    name: line.name,
+                    yAxis: line.value,
                     lineStyle: {
-                      color: "rgba(167, 255, 63, 0.38)",
-                      type: "dashed" as const,
-                      width: level.label === "50%" ? 1.2 : 1,
+                      color: line.color,
+                      type: line.type,
+                      width: line.name === "当前价" ? 1 : 1.2,
                     },
                     label: {
                       show: true,
-                      formatter: `${level.label}  ${level.value.toFixed(2)}`,
+                      formatter: `${line.name}  ${line.value.toFixed(2)}`,
                       position: "insideEndTop" as const,
-                      color: "#b8c8c3",
+                      color: line.color,
                       fontSize: 9,
                       backgroundColor: "rgba(4, 23, 25, 0.78)",
                       padding: [2, 4],
@@ -435,7 +462,7 @@ export function KlineChart({ bars, signals = [], technical }: KlineChartProps) {
       },
       true,
     );
-  }, [bars, signals, technical]);
+  }, [bars, currentPrice, signals, technical]);
 
   return (
     <div
