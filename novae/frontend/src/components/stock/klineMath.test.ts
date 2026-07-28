@@ -72,6 +72,36 @@ describe("klineMath", () => {
     expect(guidance?.nearestResistance).toEqual({ label: "38.2%", value: 136.7 });
   });
 
+  it("keeps support strictly below and resistance strictly above the current price", () => {
+    const technical: TechnicalSnapshot = {
+      ma5: 130,
+      ma10: 129,
+      ma20: 128,
+      atr14: 3,
+      support: 99,
+      resistance: 160,
+      trend_score: 80,
+      fibonacci_swing_low: 99,
+      fibonacci_swing_high: 160,
+      fibonacci_23_6: 145.6,
+      fibonacci_38_2: 136.7,
+      fibonacci_50: 129.5,
+      fibonacci_61_8: 122.3,
+      fibonacci_78_6: 112.05,
+    };
+
+    const atLevel = buildFibonacciGuidance(technical, 129.5);
+    expect(atLevel?.primarySupport).toEqual({ label: "61.8%", value: 122.3 });
+    expect(atLevel?.nearestResistance).toEqual({ label: "38.2%", value: 136.7 });
+
+    const crossedLevel = buildFibonacciGuidance(technical, 137);
+    expect(crossedLevel?.primarySupport).toEqual({ label: "38.2%", value: 136.7 });
+    expect(crossedLevel?.nearestResistance).toEqual({ label: "23.6%", value: 145.6 });
+
+    expect(buildFibonacciGuidance(technical, 161)?.nearestResistance).toBeNull();
+    expect(buildFibonacciGuidance(technical, 98)?.primarySupport).toBeNull();
+  });
+
   it("re-evaluates the Fibonacci position with the live price and stable anchors", () => {
     const technical: TechnicalSnapshot = {
       ma5: 150,

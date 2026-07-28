@@ -125,11 +125,12 @@ export function buildFibonacciGuidance(
       (item, index, values) =>
         index === 0 || Math.abs(item.value - values[index - 1].value) > 0.0001,
     );
+  const priceTolerance = Math.max(Math.abs(currentPrice) * 1e-8, 1e-8);
   const supports = levels
-    .filter((item) => item.value <= currentPrice)
+    .filter((item) => item.value < currentPrice - priceTolerance)
     .sort((left, right) => right.value - left.value);
   const resistances = levels
-    .filter((item) => item.value > currentPrice)
+    .filter((item) => item.value > currentPrice + priceTolerance)
     .sort((left, right) => left.value - right.value);
 
   return {
