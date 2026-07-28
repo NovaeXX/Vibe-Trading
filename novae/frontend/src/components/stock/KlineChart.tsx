@@ -54,8 +54,8 @@ interface PinchEventLike {
 function readInsideZoomRange(chart: EChartsType): { start: number; end: number } {
   const option = chart.getOption() as unknown as {
     dataZoom?: Array<{ start?: number; end?: number }>;
-  };
-  const zoom = option.dataZoom?.[0];
+  } | undefined;
+  const zoom = option?.dataZoom?.[0];
   return {
     start: typeof zoom?.start === "number" ? zoom.start : 0,
     end: typeof zoom?.end === "number" ? zoom.end : 100,
@@ -216,8 +216,8 @@ export function KlineChart({ bars, signals = [], technical }: KlineChartProps) {
     const visibleStart = Math.max(0, 100 - (visibleBars / bars.length) * 100);
     const currentOption = chart.getOption() as unknown as {
       dataZoom?: Array<{ start?: number; end?: number }>;
-    };
-    const hasExistingZoom = Boolean(currentOption.dataZoom?.length);
+    } | undefined;
+    const hasExistingZoom = Boolean(currentOption?.dataZoom?.length);
     const existingZoom = readInsideZoomRange(chart);
     const movingAverageSeries = MOVING_AVERAGE_PERIODS.map((period, index) => ({
       name: `MA${period}`,
