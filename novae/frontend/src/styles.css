@@ -2444,11 +2444,27 @@ button {
   line-height: 1.7;
 }
 
+.entry-plan-section {
+  margin-top: 14px;
+}
+
+.entry-plan-section > header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.entry-plan-section h3 {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
 .entry-plan-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 .entry-plan-grid > div {
@@ -2537,10 +2553,13 @@ button {
 
 .technical-strategy dl {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
   margin: 10px 0 0;
-  border: 1px solid var(--border);
+  padding: 1px;
   border-radius: 5px;
+  background: var(--border);
+  overflow: hidden;
 }
 
 .technical-strategy dl > div {
@@ -2549,16 +2568,7 @@ button {
   align-content: center;
   gap: 4px;
   padding: 8px 10px;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
-.technical-strategy dl > div:nth-child(3n) {
-  border-right: 0;
-}
-
-.technical-strategy dl > div:nth-last-child(-n + 3) {
-  border-bottom: 0;
+  background: var(--surface);
 }
 
 .technical-strategy dt {
@@ -4950,19 +4960,8 @@ button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .technical-strategy dl > div,
-  .technical-strategy dl > div:nth-child(3n),
-  .technical-strategy dl > div:nth-last-child(-n + 3) {
-    border-right: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-  }
-
-  .technical-strategy dl > div:nth-child(2n) {
-    border-right: 0;
-  }
-
-  .technical-strategy dl > div:nth-last-child(-n + 2) {
-    border-bottom: 0;
+  .technical-strategy dl > div:first-child {
+    grid-column: 1 / -1;
   }
 
   .diagnosis-empty {

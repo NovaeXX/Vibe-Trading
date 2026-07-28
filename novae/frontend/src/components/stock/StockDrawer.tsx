@@ -151,12 +151,21 @@ function TradePlan({ plan }: { plan: EntryPlan }) {
   }
 
   return (
-    <div className="entry-plan-grid" aria-label="交易计划">
-      <div><span>参考买入区 </span><strong>{plan.entry_low.toFixed(2)}–{plan.entry_high.toFixed(2)}</strong></div>
-      <div><span>分批止盈区 </span><strong>{plan.target_low.toFixed(2)}–{plan.target_high.toFixed(2)}</strong></div>
-      <div><span>风险线 </span><strong>{plan.stop_loss.toFixed(2)}</strong></div>
-      <div><span>收益风险比 </span><strong>{plan.risk_reward_ratio.toFixed(2)}</strong></div>
-    </div>
+    <section className="entry-plan-section" aria-label="交易计划">
+      <header>
+        <h3>交易计划</h3>
+        <InfoPopover label="查看交易计划计算方法">
+          <strong>价格区间计算依据</strong>
+          <span>买入区、风险线和止盈区综合 ATR 波动、日线支撑压力与目标收益计算。</span>
+          <span>收益风险比 {plan.risk_reward_ratio.toFixed(2)}</span>
+        </InfoPopover>
+      </header>
+      <div className="entry-plan-grid">
+        <div><span>参考买入区 </span><strong>{plan.entry_low.toFixed(2)}–{plan.entry_high.toFixed(2)}</strong></div>
+        <div><span>风险线 </span><strong>{plan.stop_loss.toFixed(2)}</strong></div>
+        <div><span>分批止盈区 </span><strong>{plan.target_low.toFixed(2)}–{plan.target_high.toFixed(2)}</strong></div>
+      </div>
+    </section>
   );
 }
 
@@ -189,6 +198,11 @@ function formatFibonacciReference(
   return reference ? `${reference.label} · ${reference.value.toFixed(2)}` : "待形成";
 }
 
+function formatRsiGuidance(technical: TechnicalSnapshot): string {
+  const state = technical.rsi_state ? rsiStateLabels[technical.rsi_state] : "待确认";
+  return technical.rsi14 == null ? state : `${state} · ${technical.rsi14.toFixed(2)}`;
+}
+
 function TechnicalStrategy({
   technical,
   currentPrice,
@@ -209,21 +223,18 @@ function TechnicalStrategy({
         <InfoPopover label="查看技术策略计算方法">
           <strong>ATR + RSI + 斐波那契日线策略</strong>
           <span>斐波那契使用上一交易日及更早的日 K 波段锚点，判断回撤位置并参与机会分；盘中未收盘 K 线不会改变波段锚点。</span>
+          <span>ATR(14) {technical.atr14.toFixed(2)}</span>
+          <span>ATR 区间 {formatNumber(technical.atr_lower)}–{formatNumber(technical.atr_upper)}</span>
+          <span>黄金回撤区 {technical.fibonacci_61_8 && technical.fibonacci_38_2 ? `${technical.fibonacci_61_8.toFixed(2)}–${technical.fibonacci_38_2.toFixed(2)}` : "待形成"}</span>
+          <span>波段区间 {fibonacci ? `${fibonacci.swingLow.toFixed(2)}–${fibonacci.swingHigh.toFixed(2)}` : "待形成"}</span>
         </InfoPopover>
       </header>
       <dl>
         <div><dt>趋势状态</dt><dd>{technical.trend_state ? trendStateLabels[technical.trend_state] : "待确认"}</dd></div>
-        <div><dt>RSI(14)</dt><dd>{technical.rsi14?.toFixed(2) ?? "--"}</dd></div>
-        <div><dt>RSI 状态</dt><dd>{technical.rsi_state ? rsiStateLabels[technical.rsi_state] : "待确认"}</dd></div>
-        <div><dt>ATR(14)</dt><dd>{technical.atr14.toFixed(2)}</dd></div>
-        <div><dt>ATR 下轨</dt><dd>{formatNumber(technical.atr_lower)}</dd></div>
-        <div><dt>ATR 上轨</dt><dd>{formatNumber(technical.atr_upper)}</dd></div>
+        <div><dt>RSI 状态</dt><dd>{formatRsiGuidance(technical)}</dd></div>
         <div><dt>斐波那契位置</dt><dd>{fibonacciState ? fibonacciStateLabels[fibonacciState] : "待确认"}</dd></div>
-        <div><dt>黄金回撤区</dt><dd>{technical.fibonacci_61_8 && technical.fibonacci_38_2 ? `${technical.fibonacci_61_8.toFixed(2)}–${technical.fibonacci_38_2.toFixed(2)}` : "--"}</dd></div>
-        <div><dt>波段区间</dt><dd>{fibonacci ? `${fibonacci.swingLow.toFixed(2)}–${fibonacci.swingHigh.toFixed(2)}` : "待形成"}</dd></div>
-        <div><dt>第一支撑</dt><dd>{formatFibonacciReference(fibonacci?.primarySupport ?? null)}</dd></div>
-        <div><dt>强支撑</dt><dd>{formatFibonacciReference(fibonacci?.strongSupport ?? null)}</dd></div>
-        <div><dt>上方压力</dt><dd>{formatFibonacciReference(fibonacci?.nearestResistance ?? null)}</dd></div>
+        <div><dt>最近支撑</dt><dd>{formatFibonacciReference(fibonacci?.primarySupport ?? null)}</dd></div>
+        <div><dt>最近压力</dt><dd>{formatFibonacciReference(fibonacci?.nearestResistance ?? null)}</dd></div>
       </dl>
     </section>
   );

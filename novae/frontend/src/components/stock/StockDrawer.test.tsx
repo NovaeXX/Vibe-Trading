@@ -96,7 +96,8 @@ describe("StockDrawer", () => {
     );
   });
 
-  it("shows four actionable trade plan values below the daily K-line", () => {
+  it("shows only the three actionable trade plan values and keeps the risk ratio in help", async () => {
+    const user = userEvent.setup();
     render(
       <StockDrawer
         row={row}
@@ -109,7 +110,10 @@ describe("StockDrawer", () => {
     expect(tradePlan).toHaveTextContent("参考买入区 9.80–10.10");
     expect(tradePlan).toHaveTextContent("分批止盈区 10.80–11.40");
     expect(tradePlan).toHaveTextContent("风险线 9.50");
-    expect(tradePlan).toHaveTextContent("收益风险比 1.72");
+    expect(tradePlan).not.toHaveTextContent("收益风险比");
+
+    await user.click(screen.getByRole("button", { name: "查看交易计划计算方法" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("收益风险比 1.72");
   });
 
   it("separates the current entry state from its trigger rule", () => {
@@ -200,7 +204,8 @@ describe("StockDrawer", () => {
     );
   });
 
-  it("shows Fibonacci swing anchors and actionable support and resistance values", () => {
+  it("shows concise technical guidance and keeps secondary metrics in help", async () => {
+    const user = userEvent.setup();
     render(
       <StockDrawer
         row={{
@@ -212,7 +217,10 @@ describe("StockDrawer", () => {
             atr14: 3,
             support: 99,
             resistance: 160,
+            trend_state: "bull",
             trend_score: 80,
+            rsi14: 57.2,
+            rsi_state: "strong",
             fibonacci_state: "golden_pullback",
             fibonacci_swing_low: 99,
             fibonacci_swing_high: 160,
@@ -229,10 +237,19 @@ describe("StockDrawer", () => {
       />,
     );
 
-    expect(screen.getByText("波段区间").nextElementSibling).toHaveTextContent("99.00–160.00");
-    expect(screen.getByText("第一支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
-    expect(screen.getByText("强支撑").nextElementSibling).toHaveTextContent("61.8% · 122.30");
-    expect(screen.getByText("上方压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
+    const strategy = screen.getByLabelText("ATR RSI 斐波那契策略状态");
+    expect(screen.getByText("趋势状态").nextElementSibling).toHaveTextContent("多头");
+    expect(screen.getByText("RSI 状态").nextElementSibling).toHaveTextContent("强势 · 57.20");
+    expect(screen.getByText("斐波那契位置").nextElementSibling).toHaveTextContent("黄金回撤区");
+    expect(screen.getByText("最近支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
+    expect(screen.getByText("最近压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
+    expect(strategy).not.toHaveTextContent("ATR(14)");
+    expect(strategy).not.toHaveTextContent("波段区间");
+    expect(strategy).not.toHaveTextContent("强支撑");
+
+    await user.click(screen.getByRole("button", { name: "查看技术策略计算方法" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("ATR(14) 3.00");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("波段区间 99.00–160.00");
   });
 
   it("uses the live price for the current Fibonacci position", () => {
@@ -341,8 +358,8 @@ describe("StockDrawer", () => {
       />,
     );
 
-    expect(screen.getByText("第一支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
-    expect(screen.getByText("上方压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
+    expect(screen.getByText("最近支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
+    expect(screen.getByText("最近压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
     expect(screen.getByText("研究摘要")).toBeInTheDocument();
   });
 
