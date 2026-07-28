@@ -246,13 +246,16 @@ describe("klineMath", () => {
     expect(source).not.toContain("MarkPointComponent");
   });
 
-  it("draws custom centered candles with a Fibonacci golden-zone layer", () => {
+  it("draws custom centered candles with current-price support and resistance lines", () => {
     const source = readFileSync("src/components/stock/KlineChart.tsx", "utf8");
 
     expect(source).toContain("CustomChart");
-    expect(source).toContain("MarkAreaComponent");
     expect(source).toMatch(/type:\s*"custom"/);
-    expect(source).toContain("markArea:");
+    expect(source).toContain('name: "当前价"');
+    expect(source).toContain("fibonacciGuidance?.primarySupport");
+    expect(source).toContain("fibonacciGuidance?.nearestResistance");
+    expect(source).not.toContain("MarkAreaComponent");
+    expect(source).not.toContain("markArea:");
   });
 
   it("returns gaps until a complete window exists and then rolls forward", () => {
