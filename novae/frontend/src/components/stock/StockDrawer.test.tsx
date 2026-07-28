@@ -96,6 +96,15 @@ describe("StockDrawer", () => {
     );
   });
 
+  it("opens desktop technical help into the drawer instead of clipping it", () => {
+    expect(styles).toMatch(
+      /\.technical-strategy \.observation-info-panel \{[^}]*left: 0;[^}]*right: auto;/s,
+    );
+    expect(styles).toMatch(
+      /\.technical-strategy \.observation-info-panel > span \{[^}]*display: block;/s,
+    );
+  });
+
   it("shows only the three actionable trade plan values and keeps the risk ratio in technical help", async () => {
     const user = userEvent.setup();
     render(

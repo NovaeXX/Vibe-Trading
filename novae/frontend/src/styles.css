@@ -2551,6 +2551,16 @@ button {
   letter-spacing: 0;
 }
 
+.technical-strategy .observation-info-panel {
+  left: 0;
+  right: auto;
+}
+
+.technical-strategy .observation-info-panel > span {
+  display: block;
+  margin-top: 4px;
+}
+
 .technical-strategy dl {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -6019,6 +6029,11 @@ button {
     left: 12px;
     width: auto;
     font-size: 14px;
+  }
+
+  .technical-strategy .observation-info-panel {
+    right: 12px;
+    left: 12px;
   }
 
   .observation-info > button {
