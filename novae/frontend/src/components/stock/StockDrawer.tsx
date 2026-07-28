@@ -154,11 +154,6 @@ function TradePlan({ plan }: { plan: EntryPlan }) {
     <section className="entry-plan-section" aria-label="交易计划">
       <header>
         <h3>交易计划</h3>
-        <InfoPopover label="查看交易计划计算方法">
-          <strong>价格区间计算依据</strong>
-          <span>买入区、风险线和止盈区综合 ATR 波动、日线支撑压力与目标收益计算。</span>
-          <span>收益风险比 {plan.risk_reward_ratio.toFixed(2)}</span>
-        </InfoPopover>
       </header>
       <div className="entry-plan-grid">
         <div><span>参考买入区 </span><strong>{plan.entry_low.toFixed(2)}–{plan.entry_high.toFixed(2)}</strong></div>
@@ -206,9 +201,11 @@ function formatRsiGuidance(technical: TechnicalSnapshot): string {
 function TechnicalStrategy({
   technical,
   currentPrice,
+  riskRewardRatio,
 }: {
   technical: TechnicalSnapshot | null | undefined;
   currentPrice: number | null | undefined;
+  riskRewardRatio?: number | null;
 }) {
   if (!technical) return null;
   const fibonacci = buildFibonacciGuidance(technical, currentPrice);
@@ -227,6 +224,9 @@ function TechnicalStrategy({
           <span>ATR 区间 {formatNumber(technical.atr_lower)}–{formatNumber(technical.atr_upper)}</span>
           <span>黄金回撤区 {technical.fibonacci_61_8 && technical.fibonacci_38_2 ? `${technical.fibonacci_61_8.toFixed(2)}–${technical.fibonacci_38_2.toFixed(2)}` : "待形成"}</span>
           <span>波段区间 {fibonacci ? `${fibonacci.swingLow.toFixed(2)}–${fibonacci.swingHigh.toFixed(2)}` : "待形成"}</span>
+          {typeof riskRewardRatio === "number" && Number.isFinite(riskRewardRatio) ? (
+            <span>收益风险比 {riskRewardRatio.toFixed(2)}</span>
+          ) : null}
         </InfoPopover>
       </header>
       <dl>
@@ -451,7 +451,14 @@ export function StockDrawer({
       </div>
     );
   }
-  const quote = liveQuote ?? row.quote;
+  const isValidPrice = (value: number | null | undefined): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value > 0;
+  const quote = isValidPrice(liveQuote?.price) ? liveQuote : row.quote;
+  const currentPrice = isValidPrice(liveQuote?.price)
+    ? liveQuote.price
+    : isValidPrice(row.quote.price)
+      ? row.quote.price
+      : kline?.bars.at(-1)?.close ?? null;
   const isPotential = isPotentialRow(row);
   const isRadar = isRadarRow(row);
   const dimensionScores = row.dimension_scores ?? {};
@@ -494,7 +501,7 @@ export function StockDrawer({
             <h2 id="stock-drawer-title">{row.name}</h2>
           </div>
           <div className="drawer-quote">
-            <strong>{formatNumber(quote.price)}</strong>
+            <strong>{formatNumber(currentPrice)}</strong>
             <span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span>
           </div>
           <WatchButton stock={watchableStock} source={isPotential ? "potential" : "radar"} />
@@ -534,7 +541,7 @@ export function StockDrawer({
                   <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
                     <KlineChart
                       bars={kline.bars}
-                      currentPrice={quote.price}
+                      currentPrice={currentPrice}
                       signals={kline.signals ?? []}
                       technical={row.technical}
                     />
@@ -545,7 +552,7 @@ export function StockDrawer({
                 <>
                   <TechnicalStrategy
                     technical={row.technical}
-                    currentPrice={quote.price}
+                    currentPrice={currentPrice}
                   />
                   <p className="drawer-research-summary">{row.research_summary}</p>
                 </>
@@ -553,7 +560,8 @@ export function StockDrawer({
                 <>
                   <TechnicalStrategy
                     technical={row.technical}
-                    currentPrice={quote.price}
+                    currentPrice={currentPrice}
+                    riskRewardRatio={row.entry_plan.risk_reward_ratio}
                   />
                   <TradePlan plan={row.entry_plan} />
                   <div className="entry-plan-summary">

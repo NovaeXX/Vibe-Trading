@@ -24,7 +24,6 @@ vi.mock("echarts/components", () => ({
   DataZoomComponent: {},
   GridComponent: {},
   LegendComponent: {},
-  MarkAreaComponent: {},
   MarkLineComponent: {},
 }));
 
@@ -96,7 +95,11 @@ describe("KlineChart", () => {
         name: string;
         markArea?: unknown;
         markLine?: {
-          data: Array<{ name: string; yAxis: number }>;
+          data: Array<{
+            name: string;
+            yAxis: number;
+            label: { position: string };
+          }>;
         };
       }>;
     };
@@ -106,9 +109,21 @@ describe("KlineChart", () => {
     );
     expect(priceReference?.markArea).toBeUndefined();
     expect(priceReference?.markLine?.data).toEqual([
-      expect.objectContaining({ name: "当前价", yAxis: 10.6 }),
-      expect.objectContaining({ name: "支撑 50%", yAxis: 10.5 }),
-      expect.objectContaining({ name: "压力 38.2%", yAxis: 10.85 }),
+      expect.objectContaining({
+        name: "当前价",
+        yAxis: 10.6,
+        label: expect.objectContaining({ position: "insideStartTop" }),
+      }),
+      expect.objectContaining({
+        name: "支撑 50%",
+        yAxis: 10.5,
+        label: expect.objectContaining({ position: "insideEndBottom" }),
+      }),
+      expect.objectContaining({
+        name: "压力 38.2%",
+        yAxis: 10.85,
+        label: expect.objectContaining({ position: "insideEndTop" }),
+      }),
     ]);
     expect(option.series).toEqual(
       expect.arrayContaining([

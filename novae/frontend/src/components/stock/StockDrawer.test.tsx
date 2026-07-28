@@ -96,11 +96,22 @@ describe("StockDrawer", () => {
     );
   });
 
-  it("shows only the three actionable trade plan values and keeps the risk ratio in help", async () => {
+  it("shows only the three actionable trade plan values and keeps the risk ratio in technical help", async () => {
     const user = userEvent.setup();
     render(
       <StockDrawer
-        row={row}
+        row={{
+          ...row,
+          technical: {
+            ma5: 10,
+            ma10: 9.9,
+            ma20: 9.8,
+            atr14: 0.3,
+            support: 9.5,
+            resistance: 11.4,
+            trend_score: 70,
+          },
+        }}
         onClose={vi.fn()}
         loadKline={vi.fn(() => new Promise<never>(() => undefined))}
       />,
@@ -112,7 +123,7 @@ describe("StockDrawer", () => {
     expect(tradePlan).toHaveTextContent("风险线 9.50");
     expect(tradePlan).not.toHaveTextContent("收益风险比");
 
-    await user.click(screen.getByRole("button", { name: "查看交易计划计算方法" }));
+    await user.click(screen.getByRole("button", { name: "查看技术策略计算方法" }));
     expect(screen.getByRole("tooltip")).toHaveTextContent("收益风险比 1.72");
   });
 
@@ -283,6 +294,63 @@ describe("StockDrawer", () => {
     );
 
     expect(screen.getByText("斐波那契位置").nextElementSibling).toHaveTextContent("浅回撤");
+  });
+
+  it("uses the latest daily close for detail guidance when both quote prices are invalid", async () => {
+    render(
+      <StockDrawer
+        row={{
+          ...row,
+          quote: { ...row.quote, price: null },
+          technical: {
+            ma5: 130,
+            ma10: 129,
+            ma20: 128,
+            atr14: 3,
+            support: 99,
+            resistance: 160,
+            trend_state: "bull",
+            trend_score: 80,
+            fibonacci_swing_low: 99,
+            fibonacci_swing_high: 160,
+            fibonacci_23_6: 145.6,
+            fibonacci_38_2: 136.7,
+            fibonacci_50: 129.5,
+            fibonacci_61_8: 122.3,
+            fibonacci_78_6: 112.05,
+          },
+        }}
+        liveQuote={{ ...row.quote, price: null }}
+        onClose={vi.fn()}
+        loadKline={vi.fn().mockResolvedValue({
+          meta: {
+            source: "test",
+            as_of: "2026-07-28T15:00:00+08:00",
+            trade_date: "2026-07-28",
+            market_phase: "after_close",
+            cache_state: "fresh",
+            warnings: [],
+          },
+          code: "600001",
+          exchange: "SH",
+          interval: "1d",
+          bars: [{
+            timestamp: "2026-07-28T15:00:00+08:00",
+            open: 128,
+            close: 130,
+            high: 131,
+            low: 127,
+            volume: 100_000,
+            amount: 13_000_000,
+          }],
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("最近支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
+    });
+    expect(screen.getByText("最近压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
   });
 
   it("shows Fibonacci numeric guidance for a potential stock", () => {

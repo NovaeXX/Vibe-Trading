@@ -47,8 +47,8 @@ export interface FibonacciPriceReference {
 export interface FibonacciGuidance {
   swingLow: number;
   swingHigh: number;
-  zoneLow: number;
-  zoneHigh: number;
+  zoneLow: number | null;
+  zoneHigh: number | null;
   levels: FibonacciPriceReference[];
   primarySupport: FibonacciPriceReference | null;
   strongSupport: FibonacciPriceReference | null;
@@ -97,15 +97,18 @@ export function buildFibonacciGuidance(
   technical: TechnicalSnapshot | null | undefined,
   currentPrice: number | null | undefined,
 ): FibonacciGuidance | null {
+  const swingLow = technical?.fibonacci_swing_low;
+  const swingHigh = technical?.fibonacci_swing_high;
   if (
     !technical
     || typeof currentPrice !== "number"
     || !Number.isFinite(currentPrice)
     || currentPrice <= 0
-    || typeof technical.fibonacci_swing_low !== "number"
-    || typeof technical.fibonacci_swing_high !== "number"
-    || typeof technical.fibonacci_38_2 !== "number"
-    || typeof technical.fibonacci_61_8 !== "number"
+    || typeof swingLow !== "number"
+    || !Number.isFinite(swingLow)
+    || typeof swingHigh !== "number"
+    || !Number.isFinite(swingHigh)
+    || swingHigh <= swingLow
   ) {
     return null;
   }
@@ -132,12 +135,19 @@ export function buildFibonacciGuidance(
   const resistances = levels
     .filter((item) => item.value > currentPrice + priceTolerance)
     .sort((left, right) => left.value - right.value);
+  const zoneValues = [
+    validReference("38.2%", technical.fibonacci_38_2),
+    validReference("61.8%", technical.fibonacci_61_8),
+  ];
+  const hasCompleteZone = zoneValues.every(
+    (item): item is FibonacciPriceReference => item !== null,
+  );
 
   return {
-    swingLow: technical.fibonacci_swing_low,
-    swingHigh: technical.fibonacci_swing_high,
-    zoneLow: Math.min(technical.fibonacci_38_2, technical.fibonacci_61_8),
-    zoneHigh: Math.max(technical.fibonacci_38_2, technical.fibonacci_61_8),
+    swingLow,
+    swingHigh,
+    zoneLow: hasCompleteZone ? Math.min(zoneValues[0].value, zoneValues[1].value) : null,
+    zoneHigh: hasCompleteZone ? Math.max(zoneValues[0].value, zoneValues[1].value) : null,
     levels,
     primarySupport: supports[0] ?? null,
     strongSupport: supports[1] ?? null,
@@ -158,7 +168,7 @@ export function deriveCurrentFibonacciState({
     || typeof high !== "number"
     || high <= low
   ) {
-    return technical.fibonacci_state ?? null;
+    return null;
   }
   if (!technical.trend_state) return technical.fibonacci_state ?? null;
   if (currentPrice >= high) return "breakout";

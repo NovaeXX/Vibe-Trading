@@ -102,6 +102,50 @@ describe("klineMath", () => {
     expect(buildFibonacciGuidance(technical, 98)?.primarySupport).toBeNull();
   });
 
+  it("keeps available support and resistance when one optional Fibonacci level is missing", () => {
+    const technical: TechnicalSnapshot = {
+      ma5: 130,
+      ma10: 129,
+      ma20: 128,
+      atr14: 3,
+      support: 99,
+      resistance: 160,
+      trend_score: 80,
+      fibonacci_swing_low: 99,
+      fibonacci_swing_high: 160,
+      fibonacci_23_6: 145.6,
+      fibonacci_38_2: null,
+      fibonacci_50: 129.5,
+      fibonacci_61_8: 122.3,
+      fibonacci_78_6: 112.05,
+    };
+
+    const guidance = buildFibonacciGuidance(technical, 130);
+
+    expect(guidance?.primarySupport).toEqual({ label: "50%", value: 129.5 });
+    expect(guidance?.nearestResistance).toEqual({ label: "23.6%", value: 145.6 });
+    expect(guidance?.zoneLow).toBeNull();
+    expect(guidance?.zoneHigh).toBeNull();
+  });
+
+  it("does not reuse a stale Fibonacci state when the current price is invalid", () => {
+    expect(deriveCurrentFibonacciState({
+      technical: {
+        ma5: 130,
+        ma10: 129,
+        ma20: 128,
+        atr14: 3,
+        support: 99,
+        resistance: 160,
+        trend_score: 80,
+        fibonacci_state: "golden_pullback",
+        fibonacci_swing_low: 99,
+        fibonacci_swing_high: 160,
+      },
+      currentPrice: null,
+    })).toBeNull();
+  });
+
   it("re-evaluates the Fibonacci position with the live price and stable anchors", () => {
     const technical: TechnicalSnapshot = {
       ma5: 150,

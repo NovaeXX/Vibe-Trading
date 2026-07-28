@@ -379,10 +379,14 @@ export function KlineChart({
                       type: line.type,
                       width: line.name === "当前价" ? 1 : 1.2,
                     },
-                    label: {
-                      show: true,
-                      formatter: `${line.name}  ${line.value.toFixed(2)}`,
-                      position: "insideEndTop" as const,
+                     label: {
+                       show: true,
+                       formatter: `${line.name}  ${line.value.toFixed(2)}`,
+                       position: line.name === "当前价"
+                         ? "insideStartTop" as const
+                         : line.name.startsWith("支撑")
+                           ? "insideEndBottom" as const
+                           : "insideEndTop" as const,
                       color: line.color,
                       fontSize: 9,
                       backgroundColor: "rgba(4, 23, 25, 0.78)",
