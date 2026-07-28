@@ -181,19 +181,67 @@ def build_atr_trade_plan(
     structure_high = max(bar.high for bar in ordered[-20:])
     price = quote.price
     volume_ratio = quote.volume_ratio or 0
+    missing_conditions: list[str] = []
+    confirmation_price: float | None = None
+    minimum_volume_ratio: float | None = None
 
-    breakout_candidate = price >= structure_high and volume_ratio >= 1.5
+    if technical.rsi_state is RsiState.OVERHEATED:
+        return _empty_plan(
+            EntryState.NOT_PARTICIPATING,
+            "RSI 已进入过热区，等待回踩后重新评估。",
+            missing_conditions=["RSI 过热"],
+        )
+
+    breakout_candidate = (
+        (
+            technical.trend_state is TrendState.BULL
+            and price >= structure_high - technical.atr14 * 0.35
+        )
+        or (
+            technical.trend_state is TrendState.RANGE
+            and price >= structure_high
+        )
+    )
     pullback_candidate = (
         technical.trend_state is TrendState.BULL
         and technical.rsi_state
-        in {RsiState.PULLBACK, RsiState.RECOVERING}
+        in {RsiState.PULLBACK, RsiState.RECOVERING, RsiState.STRONG}
+        and abs(price - technical.ma20) <= technical.atr14
+    )
+    fibonacci_low = technical.fibonacci_61_8
+    fibonacci_high = technical.fibonacci_38_2
+    in_golden_zone = (
+        fibonacci_low is not None
+        and fibonacci_high is not None
+        and min(fibonacci_low, fibonacci_high)
+        <= price
+        <= max(fibonacci_low, fibonacci_high)
+    )
+    reclaimed_ma20 = (
+        ordered[-1].close < technical.ma20
+        and technical.ma20 <= price <= technical.ma20 + technical.atr14 * 0.5
+    )
+    range_candidate = (
+        technical.trend_state is TrendState.RANGE
+        and technical.rsi_state in {RsiState.PULLBACK, RsiState.RECOVERING}
+        and (in_golden_zone or reclaimed_ma20)
     )
 
     if breakout_candidate:
         setup = TradeSetup.VOLUME_BREAKOUT
-        entry_low_raw = structure_high
+        entry_low_raw = (
+            structure_high
+            if price >= structure_high
+            else structure_high - technical.atr14 * 0.35
+        )
         entry_high_raw = structure_high + technical.atr14 * 0.7
-        trigger = "价格突破 20 日结构高点且量比不低于 1.5"
+        confirmation_price = structure_high
+        minimum_volume_ratio = 1.2
+        trigger = "价格突破 20 日结构高点，盘中量价结构同步确认"
+        if price < structure_high:
+            missing_conditions.append("突破确认")
+        if volume_ratio < 1.2:
+            missing_conditions.append("突破量能")
     elif pullback_candidate:
         setup = TradeSetup.TREND_PULLBACK
         entry_low_raw = max(
@@ -202,6 +250,32 @@ def build_atr_trade_plan(
         )
         entry_high_raw = technical.ma20 + technical.atr14 * 0.5
         trigger = "多头趋势回踩 MA20 附近的 ATR 合理区间"
+    elif range_candidate:
+        setup = TradeSetup.RANGE_STABILIZATION
+        if in_golden_zone:
+            assert fibonacci_low is not None
+            assert fibonacci_high is not None
+            golden_low = min(fibonacci_low, fibonacci_high)
+            golden_high = max(fibonacci_low, fibonacci_high)
+            anchor = min(max(technical.ma20, golden_low), golden_high)
+            entry_low_raw = max(
+                recent_low,
+                golden_low,
+                anchor - technical.atr14 * 0.35,
+            )
+            entry_high_raw = min(
+                golden_high,
+                anchor + technical.atr14 * 0.35,
+            )
+            trigger = "黄金回撤区内企稳并重新确认趋势"
+        else:
+            entry_low_raw = max(
+                recent_low,
+                technical.ma20 - technical.atr14 * 0.2,
+            )
+            entry_high_raw = technical.ma20 + technical.atr14 * 0.5
+            trigger = "震荡区间重新站上 MA20 后确认趋势"
+        missing_conditions.append("趋势确认")
     else:
         missing = []
         if technical.trend_state is not TrendState.BULL:
@@ -212,11 +286,11 @@ def build_atr_trade_plan(
             RsiState.STRONG,
         }:
             missing.append("RSI 位置")
-        if volume_ratio < 1.5:
-            missing.append("突破量能")
+        if price < structure_high - technical.atr14 * 0.35:
+            missing.append("接近结构突破位")
         return _empty_plan(
             EntryState.NOT_PARTICIPATING,
-            "趋势、RSI 位置或突破量能尚未形成有效形态。",
+            "趋势、RSI 位置或价格结构尚未形成可评估形态。",
             missing_conditions=missing,
         )
 
@@ -256,12 +330,22 @@ def build_atr_trade_plan(
             "预期收益风险比低于 1.5:1，不生成入场信号。",
         )
 
-    if price > entry_high_raw:
+    if setup is TradeSetup.RANGE_STABILIZATION:
+        state = EntryState.WAIT_CONFIRMATION
+        rationale = "价格位于黄金回撤区，等待趋势重新转强后确认。"
+    elif setup is TradeSetup.VOLUME_BREAKOUT and missing_conditions:
+        state = (
+            EntryState.NEAR_ENTRY
+            if price >= entry_low_raw
+            else EntryState.WAIT_CONFIRMATION
+        )
+        rationale = "价格已接近突破区，等待结构与量能同步确认。"
+    elif price > entry_high_raw:
         state = EntryState.WAIT_PULLBACK
         rationale = "当前价格高于计划买入区，等待回踩后重新确认。"
     elif entry_low_raw <= price <= entry_high_raw and risk.gate is RiskGate.PASSED:
-        state = EntryState.READY
-        rationale = "趋势、位置、量价与风险条件已满足。"
+        state = EntryState.NEAR_ENTRY
+        rationale = "价格已进入计划区，等待盘中时机与连续报价确认。"
     elif abs(price - entry_low_raw) <= technical.atr14 * 0.5:
         state = EntryState.NEAR_ENTRY
         rationale = "价格接近计划买入区，等待最后条件确认。"
@@ -280,6 +364,13 @@ def build_atr_trade_plan(
         trailing_stop=_price(max(stop_raw, quote.price - technical.atr14 * 2)),
         risk_reward_ratio=round(risk_reward_ratio, 2),
         break_even_win_rate=round(100 / (1 + round(risk_reward_ratio, 2)), 2),
+        confirmation_price=(
+            _price(confirmation_price)
+            if confirmation_price is not None
+            else None
+        ),
+        minimum_volume_ratio=minimum_volume_ratio,
+        missing_conditions=missing_conditions,
         trigger=trigger,
         rationale=rationale,
     )

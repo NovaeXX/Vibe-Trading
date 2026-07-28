@@ -4,7 +4,7 @@ import pytest
 
 from novae_api.models.common import RiskGate
 from novae_api.models.market import KlineBar, Quote
-from novae_api.models.radar import TechnicalSnapshot
+from novae_api.models.radar import RsiState, TechnicalSnapshot
 from novae_api.scoring.radar import (
     RADAR_WEIGHTS,
     EntryState,
@@ -85,6 +85,9 @@ def test_radar_signal_rejects_fake_out_of_range_score() -> None:
 def test_technical_snapshot_and_entry_plan_use_atr_and_moving_averages() -> None:
     bars = make_bars()
     technical = calculate_technical(bars)
+    strategy_technical = technical.model_copy(
+        update={"rsi14": 62, "rsi_state": RsiState.STRONG}
+    )
     quote = Quote(
         code="600519",
         exchange="SH",
@@ -96,7 +99,7 @@ def test_technical_snapshot_and_entry_plan_use_atr_and_moving_averages() -> None
     )
     risk = RiskAssessment(gate=RiskGate.PASSED, flags=[], data_complete=True)
 
-    plan = build_entry_plan(technical, bars, quote, risk)
+    plan = build_entry_plan(strategy_technical, bars, quote, risk)
 
     assert technical.ma5 == pytest.approx(sum(bar.close for bar in bars[-5:]) / 5)
     assert technical.ma10 == pytest.approx(sum(bar.close for bar in bars[-10:]) / 10)

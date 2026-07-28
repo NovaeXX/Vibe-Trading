@@ -184,7 +184,7 @@ def test_live_quotes_only_overlay_intraday_fields() -> None:
     assert row.entry_plan.state is EntryState.WAIT_CONFIRMATION
     assert (
         row.entry_plan.trigger
-        == "进入参考买入区，盘中时机分达到 70，且趋势、风险与收益风险比通过"
+        == "进入参考买入区，盘中时机分达到 65，且趋势、风险与收益风险比通过"
     )
     assert result.meta.as_of == LIVE_TIME
     assert result.meta.source == "cached-radar+tencent-live"
@@ -275,6 +275,20 @@ def test_live_overlay_resets_ready_when_any_plan_price_changes() -> None:
         )
 
     ranking = _ranking()
+    source_row = ranking.rows[0]
+    ranking = ranking.model_copy(
+        update={
+            "rows": [
+                source_row.model_copy(
+                    update={
+                        "entry_plan": source_row.entry_plan.model_copy(
+                            update={"missing_conditions": ["突破确认", "突破量能"]}
+                        )
+                    }
+                )
+            ]
+        }
+    )
     second_time = LIVE_TIME + timedelta(seconds=30)
     third_time = second_time + timedelta(seconds=30)
     for field in (
@@ -288,6 +302,7 @@ def test_live_overlay_resets_ready_when_any_plan_price_changes() -> None:
         apply_live_quotes(ranking, batch(LIVE_TIME), stabilizer)
         ready = apply_live_quotes(ranking, batch(second_time), stabilizer)
         assert ready.rows[0].entry_plan.state is EntryState.READY
+        assert ready.rows[0].entry_plan.missing_conditions == []
 
         plan = ranking.rows[0].entry_plan
         changed_plan = plan.model_copy(update={field: getattr(plan, field) + 0.01})

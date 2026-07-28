@@ -2,11 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import type { KlineBar, KlineSignal } from "../../lib/api";
+import type { KlineBar, KlineSignal, TechnicalSnapshot } from "../../lib/api";
 import {
+  buildCandleGeometry,
+  buildFibonacciGuidance,
   buildKlineSignalAnnotations,
   calculatePinchZoomRange,
   calculateMovingAverage,
+  deriveCurrentFibonacciState,
   KLINE_INSIDE_ZOOM_OPTIONS,
   MOVING_AVERAGE_COLORS,
   MOVING_AVERAGE_PERIODS,
@@ -25,6 +28,89 @@ function makeBars(closes: number[]): KlineBar[] {
 }
 
 describe("klineMath", () => {
+  it("uses one exact horizontal center for the candle body and wick", () => {
+    const geometry = buildCandleGeometry({
+      centerX: 120,
+      categoryWidth: 14,
+      openY: 80,
+      closeY: 64,
+      lowY: 96,
+      highY: 52,
+    });
+
+    expect(geometry.bodyWidth % 2).toBe(1);
+    expect(geometry.wickX).toBe(120);
+    expect(geometry.bodyX + geometry.bodyWidth / 2).toBe(geometry.wickX);
+    expect(geometry.bodyTop).toBe(64);
+    expect(geometry.bodyHeight).toBe(16);
+  });
+
+  it("derives the nearest Fibonacci support and resistance around the current price", () => {
+    const technical: TechnicalSnapshot = {
+      ma5: 130,
+      ma10: 129,
+      ma20: 128,
+      atr14: 3,
+      support: 99,
+      resistance: 160,
+      trend_score: 80,
+      fibonacci_swing_low: 99,
+      fibonacci_swing_high: 160,
+      fibonacci_23_6: 145.6,
+      fibonacci_38_2: 136.7,
+      fibonacci_50: 129.5,
+      fibonacci_61_8: 122.3,
+      fibonacci_78_6: 112.05,
+    };
+
+    const guidance = buildFibonacciGuidance(technical, 130);
+
+    expect(guidance?.zoneLow).toBe(122.3);
+    expect(guidance?.zoneHigh).toBe(136.7);
+    expect(guidance?.primarySupport).toEqual({ label: "50%", value: 129.5 });
+    expect(guidance?.strongSupport).toEqual({ label: "61.8%", value: 122.3 });
+    expect(guidance?.nearestResistance).toEqual({ label: "38.2%", value: 136.7 });
+  });
+
+  it("re-evaluates the Fibonacci position with the live price and stable anchors", () => {
+    const technical: TechnicalSnapshot = {
+      ma5: 150,
+      ma10: 145,
+      ma20: 140,
+      atr14: 3,
+      support: 99,
+      resistance: 160,
+      trend_state: "bull",
+      trend_score: 80,
+      fibonacci_swing_low: 99,
+      fibonacci_swing_high: 160,
+      fibonacci_23_6: 145.6,
+      fibonacci_38_2: 136.7,
+      fibonacci_50: 129.5,
+      fibonacci_61_8: 122.3,
+      fibonacci_78_6: 112.05,
+    };
+
+    expect(deriveCurrentFibonacciState({ technical, currentPrice: 150 })).toBe(
+      "shallow_pullback",
+    );
+    expect(deriveCurrentFibonacciState({ technical, currentPrice: 161 })).toBe(
+      "breakout",
+    );
+    expect(
+      deriveCurrentFibonacciState({
+        technical: { ...technical, trend_state: "range" },
+        currentPrice: 161,
+      }),
+    ).toBe("breakout");
+    expect(
+      deriveCurrentFibonacciState({
+        technical: { ...technical, trend_state: "bear" },
+        currentPrice: 98,
+      }),
+    ).toBe("invalidated");
+  });
+
   it("uses the five expected daily moving-average periods", () => {
     expect(MOVING_AVERAGE_PERIODS).toEqual([5, 10, 20, 30, 60]);
   });
@@ -128,6 +214,15 @@ describe("klineMath", () => {
     expect(source).toMatch(/tooltip:\s*\{\s*show:\s*false/);
     expect(source).toContain("MarkLineComponent");
     expect(source).not.toContain("MarkPointComponent");
+  });
+
+  it("draws custom centered candles with a Fibonacci golden-zone layer", () => {
+    const source = readFileSync("src/components/stock/KlineChart.tsx", "utf8");
+
+    expect(source).toContain("CustomChart");
+    expect(source).toContain("MarkAreaComponent");
+    expect(source).toMatch(/type:\s*"custom"/);
+    expect(source).toContain("markArea:");
   });
 
   it("returns gaps until a complete window exists and then rolls forward", () => {

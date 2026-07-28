@@ -12,7 +12,7 @@ from novae_api.models.backtest import (
 )
 from novae_api.models.common import RiskGate
 from novae_api.models.market import KlineBar, Quote
-from novae_api.models.radar import EntryState
+from novae_api.models.radar import EntryPlan, EntryState
 from novae_api.scoring.confidence import detect_signal_indices
 from novae_api.scoring.risk_gate import RiskAssessment
 from novae_api.scoring.technical_strategy import build_atr_trade_plan
@@ -21,6 +21,14 @@ from novae_api.services.technical_indicators import TechnicalIndicatorService
 
 LegacySignalDetector = Callable[[list[KlineBar]], list[int]]
 ShadowSignal = Callable[[str, list[KlineBar]], bool]
+
+
+def is_backtest_signal_candidate(plan: EntryPlan) -> bool:
+    """Treat a fully formed static plan as the historical entry proxy."""
+    return (
+        plan.state is EntryState.NEAR_ENTRY
+        and not plan.missing_conditions
+    )
 
 
 class StrategyBacktestService:
@@ -130,7 +138,7 @@ class StrategyBacktestService:
             quote,
             RiskAssessment(gate=RiskGate.PASSED, flags=[], data_complete=True),
         )
-        return plan.state is EntryState.READY
+        return is_backtest_signal_candidate(plan)
 
     @staticmethod
     def _returns(

@@ -68,8 +68,11 @@ def test_bullish_golden_retracement_scores_above_deep_invalidation() -> None:
     assert golden is not None
     assert golden.state is FibonacciState.GOLDEN_PULLBACK
     assert golden.score == 100
+    assert golden.level_23_6 == pytest.approx(145.60, abs=0.01)
     assert golden.level_38_2 == pytest.approx(136.70, abs=0.01)
+    assert golden.level_50 == pytest.approx(129.50, abs=0.01)
     assert golden.level_61_8 == pytest.approx(122.30, abs=0.01)
+    assert golden.level_78_6 == pytest.approx(112.05, abs=0.01)
     assert invalidated is not None
     assert invalidated.state is FibonacciState.INVALIDATED
     assert invalidated.score == 15

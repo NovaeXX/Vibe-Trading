@@ -36,6 +36,8 @@ INTRADAY_WEIGHTS: dict[str, int] = {
     "volume_quality": 20,
     "fund_flow": 20,
 }
+READY_TIMING_SCORE = 65
+READY_TREND_SCORE = 55
 
 
 def combine_opportunity_scores(
@@ -231,10 +233,24 @@ def evaluate_intraday_timing(
     if quote.price > plan.entry_high:
         return TimingEvaluation(score, EntryState.WAIT_PULLBACK, "价格高于观察区，等待回到计划区间。")
     if (
+        plan.confirmation_price is not None
+        and quote.price < plan.confirmation_price
+    ):
+        return TimingEvaluation(score, EntryState.WAIT_CONFIRMATION, "等待价格完成结构突破。")
+    if (
+        plan.minimum_volume_ratio is not None
+        and (
+            quote.volume_ratio is None
+            or quote.volume_ratio < plan.minimum_volume_ratio
+        )
+    ):
+        return TimingEvaluation(score, EntryState.WAIT_CONFIRMATION, "等待突破量能确认。")
+    if (
         plan.entry_low <= quote.price <= plan.entry_high
         and available_weight >= 65
-        and score >= 70
-        and technical.trend_score >= 60
+        and score >= READY_TIMING_SCORE
+        and technical.trend_score >= READY_TREND_SCORE
+        and (quote.volume_ratio is None or quote.volume_ratio >= 0.2)
         and risk_gate is RiskGate.PASSED
         and plan.risk_reward_ratio >= 1.5
     ):

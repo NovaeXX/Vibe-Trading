@@ -1,16 +1,24 @@
-import { BarChart, CandlestickChart, LineChart } from "echarts/charts";
+import type {
+  CustomSeriesRenderItemAPI,
+  CustomSeriesRenderItemParams,
+  CustomSeriesRenderItemReturn,
+} from "echarts";
+import { BarChart, CustomChart, LineChart } from "echarts/charts";
 import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkAreaComponent,
   MarkLineComponent,
 } from "echarts/components";
 import { init, use, type EChartsType } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
 
-import type { KlineBar, KlineSignal } from "../../lib/api";
+import type { KlineBar, KlineSignal, TechnicalSnapshot } from "../../lib/api";
 import {
+  buildCandleGeometry,
+  buildFibonacciGuidance,
   buildKlineSignalAnnotations,
   calculateMovingAverage,
   calculatePinchZoomRange,
@@ -21,11 +29,12 @@ import {
 
 use([
   BarChart,
-  CandlestickChart,
+  CustomChart,
   LineChart,
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkAreaComponent,
   MarkLineComponent,
   CanvasRenderer,
 ]);
@@ -33,6 +42,7 @@ use([
 interface KlineChartProps {
   bars: KlineBar[];
   signals?: KlineSignal[];
+  technical?: TechnicalSnapshot | null;
 }
 
 interface PinchEventLike {
@@ -61,8 +71,71 @@ function formatDay(value: string): string {
   }).format(date);
 }
 
+function renderCenteredCandle(
+  _params: CustomSeriesRenderItemParams,
+  api: CustomSeriesRenderItemAPI,
+): CustomSeriesRenderItemReturn {
+  const index = Number(api.value(0));
+  const open = Number(api.value(1));
+  const close = Number(api.value(2));
+  const low = Number(api.value(3));
+  const high = Number(api.value(4));
+  const center = api.coord([index, open]);
+  const openPoint = api.coord([index, open]);
+  const closePoint = api.coord([index, close]);
+  const lowPoint = api.coord([index, low]);
+  const highPoint = api.coord([index, high]);
+  const categorySize = api.size?.([1, 0]);
+  const categoryWidth = Array.isArray(categorySize)
+    ? Math.abs(categorySize[0])
+    : typeof categorySize === "number"
+      ? Math.abs(categorySize)
+      : 7;
+  const geometry = buildCandleGeometry({
+    centerX: center[0],
+    categoryWidth,
+    openY: openPoint[1],
+    closeY: closePoint[1],
+    lowY: lowPoint[1],
+    highY: highPoint[1],
+  });
+  const color = close >= open ? "#ff607d" : "#35d3a1";
 
-export function KlineChart({ bars, signals = [] }: KlineChartProps) {
+  return {
+    type: "group",
+    children: [
+      {
+        type: "line",
+        shape: {
+          x1: geometry.wickX,
+          y1: geometry.wickTop,
+          x2: geometry.wickX,
+          y2: geometry.wickBottom,
+        },
+        style: {
+          stroke: color,
+          lineWidth: 1,
+        },
+      },
+      {
+        type: "rect",
+        shape: {
+          x: geometry.bodyX,
+          y: geometry.bodyTop,
+          width: geometry.bodyWidth,
+          height: geometry.bodyHeight,
+        },
+        style: {
+          fill: color,
+          stroke: color,
+          lineWidth: 1,
+        },
+      },
+    ],
+  };
+}
+
+export function KlineChart({ bars, signals = [], technical }: KlineChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
   const barsLengthRef = useRef(bars.length);
@@ -141,6 +214,11 @@ export function KlineChart({ bars, signals = [] }: KlineChartProps) {
     const labels = bars.map((bar) => formatDay(bar.timestamp));
     const visibleBars = Math.min(120, bars.length);
     const visibleStart = Math.max(0, 100 - (visibleBars / bars.length) * 100);
+    const currentOption = chart.getOption() as unknown as {
+      dataZoom?: Array<{ start?: number; end?: number }>;
+    };
+    const hasExistingZoom = Boolean(currentOption.dataZoom?.length);
+    const existingZoom = readInsideZoomRange(chart);
     const movingAverageSeries = MOVING_AVERAGE_PERIODS.map((period, index) => ({
       name: `MA${period}`,
       type: "line" as const,
@@ -160,6 +238,13 @@ export function KlineChart({ bars, signals = [] }: KlineChartProps) {
       maxCount: compactSignals ? 4 : 8,
       minBarGap: compactSignals ? 26 : 7,
     });
+    const fibonacciGuidance = buildFibonacciGuidance(
+      technical,
+      bars.at(-1)?.close,
+    );
+    const fibonacciLines = fibonacciGuidance?.levels.filter((level) =>
+      ["38.2%", "50%", "61.8%"].includes(level.label)
+    ) ?? [];
     chart.setOption(
       {
         animation: false,
@@ -229,23 +314,81 @@ export function KlineChart({ bars, signals = [] }: KlineChartProps) {
           {
             type: "inside",
             xAxisIndex: [0, 1],
-            start: visibleStart,
-            end: 100,
+            start: hasExistingZoom ? existingZoom.start : visibleStart,
+            end: hasExistingZoom ? existingZoom.end : 100,
             ...KLINE_INSIDE_ZOOM_OPTIONS,
           },
         ],
         series: [
+          ...(fibonacciGuidance
+            ? [{
+                name: "斐波那契参考",
+                type: "line" as const,
+                silent: true,
+                showSymbol: false,
+                data: bars.map(() => null),
+                lineStyle: { opacity: 0 },
+                z: 1,
+                markArea: {
+                  silent: true,
+                  itemStyle: {
+                    color: "rgba(167, 255, 63, 0.055)",
+                  },
+                  label: { show: false },
+                  data: [[
+                    { yAxis: fibonacciGuidance.zoneLow },
+                    { yAxis: fibonacciGuidance.zoneHigh },
+                  ]],
+                },
+                markLine: {
+                  silent: true,
+                  animation: false,
+                  symbol: "none",
+                  data: fibonacciLines.map((level) => ({
+                    name: level.label,
+                    yAxis: level.value,
+                    lineStyle: {
+                      color: "rgba(167, 255, 63, 0.38)",
+                      type: "dashed" as const,
+                      width: level.label === "50%" ? 1.2 : 1,
+                    },
+                    label: {
+                      show: true,
+                      formatter: `${level.label}  ${level.value.toFixed(2)}`,
+                      position: "insideEndTop" as const,
+                      color: "#b8c8c3",
+                      fontSize: 9,
+                      backgroundColor: "rgba(4, 23, 25, 0.78)",
+                      padding: [2, 4],
+                      borderRadius: 2,
+                    },
+                  })),
+                },
+              }]
+            : []),
           {
             name: "日K线",
-            type: "candlestick",
+            type: "custom",
             silent: true,
-            data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high]),
-            itemStyle: {
-              color: "#ff607d",
-              color0: "#35d3a1",
-              borderColor: "#ff607d",
-              borderColor0: "#35d3a1",
-            },
+            renderItem: renderCenteredCandle,
+            encode: { x: 0, y: [1, 2, 3, 4] },
+            data: bars.map((bar, index) => [
+              index,
+              bar.open,
+              bar.close,
+              bar.low,
+              bar.high,
+            ]),
+            z: 3,
+          },
+          {
+            name: "信号参考",
+            type: "line",
+            silent: true,
+            showSymbol: false,
+            data: bars.map(() => null),
+            lineStyle: { opacity: 0 },
+            z: 6,
             markLine: {
               silent: true,
               animation: false,
@@ -292,7 +435,7 @@ export function KlineChart({ bars, signals = [] }: KlineChartProps) {
       },
       true,
     );
-  }, [bars, signals]);
+  }, [bars, signals, technical]);
 
   return (
     <div

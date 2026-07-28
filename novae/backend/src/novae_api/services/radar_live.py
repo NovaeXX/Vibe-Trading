@@ -11,6 +11,7 @@ from novae_api.models.radar import (
     RadarRow,
 )
 from novae_api.scoring.radar_timing import (
+    READY_TIMING_SCORE,
     TimingEvaluation,
     combine_opportunity_scores,
     evaluate_intraday_timing,
@@ -20,7 +21,10 @@ from novae_api.services.radar_timing_state import RadarTimingStabilizer
 
 
 logger = logging.getLogger(__name__)
-ENTRY_TRIGGER = "进入参考买入区，盘中时机分达到 70，且趋势、风险与收益风险比通过"
+ENTRY_TRIGGER = (
+    f"进入参考买入区，盘中时机分达到 {READY_TIMING_SCORE}，"
+    "且趋势、风险与收益风险比通过"
+)
 _IMMEDIATE_STATES = {
     EntryState.BLOCKED,
     EntryState.DO_NOT_CHASE,
@@ -37,6 +41,8 @@ def _plan_fingerprint(
         plan.stop_loss,
         plan.target_low,
         plan.target_high,
+        plan.confirmation_price,
+        plan.minimum_volume_ratio,
     )
 
 
@@ -45,11 +51,13 @@ def _updated_entry_plan(
     state: EntryState,
     rationale: str,
 ) -> EntryPlan:
+    missing_conditions = [] if state is EntryState.READY else plan.missing_conditions
     return plan.model_copy(
         update={
             "state": state,
             "trigger": ENTRY_TRIGGER,
             "rationale": rationale,
+            "missing_conditions": missing_conditions,
         }
     )
 

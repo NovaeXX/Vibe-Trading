@@ -205,8 +205,11 @@ export interface TechnicalSnapshot {
   fibonacci_state?: "breakout" | "shallow_pullback" | "golden_pullback" | "deep_pullback" | "bear_rebound" | "invalidated" | null;
   fibonacci_swing_low?: number | null;
   fibonacci_swing_high?: number | null;
+  fibonacci_23_6?: number | null;
   fibonacci_38_2?: number | null;
+  fibonacci_50?: number | null;
   fibonacci_61_8?: number | null;
+  fibonacci_78_6?: number | null;
   as_of?: string | null;
 }
 
@@ -242,7 +245,7 @@ export interface HistoricalPerformance {
 
 export interface EntryPlan {
   state: EntryState;
-  setup?: "trend_pullback" | "volume_breakout" | null;
+  setup?: "trend_pullback" | "volume_breakout" | "range_stabilization" | null;
   entry_low: number | null;
   entry_high: number | null;
   target_low: number | null;
@@ -251,6 +254,8 @@ export interface EntryPlan {
   trailing_stop?: number | null;
   risk_reward_ratio: number | null;
   break_even_win_rate?: number | null;
+  confirmation_price?: number | null;
+  minimum_volume_ratio?: number | null;
   missing_conditions?: string[];
   trigger: string;
   rationale: string;

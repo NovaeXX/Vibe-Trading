@@ -144,8 +144,11 @@ class TechnicalIndicatorService:
             fibonacci_state=fibonacci.state if fibonacci else None,
             fibonacci_swing_low=fibonacci.swing_low if fibonacci else None,
             fibonacci_swing_high=fibonacci.swing_high if fibonacci else None,
+            fibonacci_23_6=fibonacci.level_23_6 if fibonacci else None,
             fibonacci_38_2=fibonacci.level_38_2 if fibonacci else None,
+            fibonacci_50=fibonacci.level_50 if fibonacci else None,
             fibonacci_61_8=fibonacci.level_61_8 if fibonacci else None,
+            fibonacci_78_6=fibonacci.level_78_6 if fibonacci else None,
             as_of=bars[-1].timestamp,
         )
 

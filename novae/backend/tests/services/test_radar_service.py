@@ -158,7 +158,7 @@ def test_radar_pipeline_only_enriches_light_candidates_and_excludes_blocked() ->
     assert ranking.market_heat is not None
     assert ranking.market_heat.score is not None
     assert ranking.score_version == "radar-v2.1.0"
-    assert ranking.shadow_strategy_version == "atr-rsi-fibonacci-v2.0.0"
+    assert ranking.shadow_strategy_version == "atr-rsi-fibonacci-entry-v2.1.0"
     assert [
         row.opportunity.current_opportunity_score
         for row in ranking.rows

@@ -43,7 +43,7 @@ from novae_api.services.trading_calendar import ChinaTradingCalendar
 from novae_api.services.technical_indicators import TechnicalIndicatorService
 
 SCORE_VERSION = "radar-v2.1.0"
-SHADOW_STRATEGY_VERSION = "atr-rsi-fibonacci-v2.0.0"
+SHADOW_STRATEGY_VERSION = "atr-rsi-fibonacci-entry-v2.1.0"
 
 
 class UniverseProvider(Protocol):

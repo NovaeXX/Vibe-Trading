@@ -136,7 +136,7 @@ def test_pullback_plan_uses_atr_zone_stop_target_and_break_even_rate() -> None:
     )
 
     assert plan.setup is TradeSetup.TREND_PULLBACK
-    assert plan.state is EntryState.READY
+    assert plan.state is EntryState.NEAR_ENTRY
     assert plan.entry_low == pytest.approx(round(expected_low, 2))
     assert plan.entry_high == pytest.approx(round(expected_high, 2))
     assert plan.stop_loss == pytest.approx(round(expected_stop, 2))
@@ -174,8 +174,133 @@ def test_breakout_plan_uses_prior_structure_high_and_rejects_chasing() -> None:
     assert ready.setup is TradeSetup.VOLUME_BREAKOUT
     assert ready.entry_low == pytest.approx(round(structure_high, 2))
     assert ready.entry_high == pytest.approx(round(structure_high + 0.42, 2))
-    assert ready.state is EntryState.READY
+    assert ready.state is EntryState.NEAR_ENTRY
     assert chasing.state is EntryState.WAIT_PULLBACK
+
+
+def test_bullish_strong_rsi_generates_a_trade_plan() -> None:
+    bars = make_bars()
+    snapshot = technical(
+        rsi_state=RsiState.STRONG,
+        rsi14=62,
+    )
+
+    plan = build_atr_trade_plan(
+        snapshot,
+        bars,
+        quote(price=snapshot.ma20, volume_ratio=0.9),
+        passed_risk(),
+    )
+
+    assert plan.setup is TradeSetup.TREND_PULLBACK
+    assert plan.entry_low is not None
+    assert plan.entry_high is not None
+    assert plan.state in {EntryState.NEAR_ENTRY, EntryState.WAIT_CONFIRMATION}
+
+
+def test_price_near_structure_high_generates_a_breakout_watch_plan() -> None:
+    bars = make_bars()
+    structure_high = max(bar.high for bar in bars[-20:])
+    snapshot = technical(
+        rsi_state=RsiState.STRONG,
+        rsi14=62,
+        resistance=structure_high,
+    )
+
+    plan = build_atr_trade_plan(
+        snapshot,
+        bars,
+        quote(
+            price=structure_high - snapshot.atr14 * 0.2,
+            volume_ratio=0.8,
+        ),
+        passed_risk(),
+    )
+
+    assert plan.setup is TradeSetup.VOLUME_BREAKOUT
+    assert plan.entry_low is not None
+    assert plan.entry_low < structure_high
+    assert plan.state in {EntryState.NEAR_ENTRY, EntryState.WAIT_CONFIRMATION}
+    assert "突破量能" in plan.missing_conditions
+
+
+def test_range_golden_retracement_generates_a_stabilization_plan() -> None:
+    bars = make_bars()
+    snapshot = technical(
+        trend_state=TrendState.RANGE,
+        trend_score=50,
+        fibonacci_state="golden_pullback",
+        fibonacci_38_2=24.2,
+        fibonacci_61_8=23.2,
+        fibonacci_score=78,
+    )
+
+    plan = build_atr_trade_plan(
+        snapshot,
+        bars,
+        quote(price=23.7, volume_ratio=1.0),
+        passed_risk(),
+    )
+
+    assert plan.setup is TradeSetup.RANGE_STABILIZATION
+    assert plan.entry_low is not None
+    assert plan.entry_high is not None
+    assert plan.entry_low <= 23.7 <= plan.entry_high
+    assert plan.state is EntryState.WAIT_CONFIRMATION
+    assert "趋势确认" in plan.missing_conditions
+
+
+def test_range_reclaiming_ma20_generates_a_stabilization_plan() -> None:
+    bars = make_bars()
+    snapshot = technical(
+        trend_state=TrendState.RANGE,
+        trend_score=52,
+        ma20=24.0,
+        fibonacci_state="shallow_pullback",
+        fibonacci_38_2=23.4,
+        fibonacci_61_8=22.8,
+        fibonacci_score=68,
+    )
+
+    plan = build_atr_trade_plan(
+        snapshot,
+        bars,
+        quote(price=24.1, volume_ratio=1.0),
+        passed_risk(),
+    )
+
+    assert bars[-1].close < snapshot.ma20
+    assert plan.setup is TradeSetup.RANGE_STABILIZATION
+    assert plan.entry_low is not None
+    assert plan.entry_high is not None
+    assert plan.entry_low <= 24.1 <= plan.entry_high
+    assert plan.state is EntryState.WAIT_CONFIRMATION
+    assert "趋势确认" in plan.missing_conditions
+
+
+def test_daily_plan_builder_never_confirms_live_entry_by_itself() -> None:
+    plan = build_atr_trade_plan(
+        technical(),
+        make_bars(),
+        quote(price=23.7, volume_ratio=1.8),
+        passed_risk(),
+    )
+
+    assert plan.state is EntryState.NEAR_ENTRY
+    assert "盘中" in plan.rationale
+
+
+def test_overheated_rsi_does_not_generate_a_trade_plan() -> None:
+    plan = build_atr_trade_plan(
+        technical(rsi_state=RsiState.OVERHEATED, rsi14=74),
+        make_bars(),
+        quote(),
+        passed_risk(),
+    )
+
+    assert plan.state is EntryState.NOT_PARTICIPATING
+    assert plan.entry_low is None
+    assert "RSI 过热" in plan.missing_conditions
 
 
 def test_risk_distance_above_eight_percent_blocks_entry() -> None:

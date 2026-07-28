@@ -4,7 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { DecisionSnapshot, RadarRow } from "../../lib/api";
+import type { DecisionSnapshot, PotentialRow, RadarRow } from "../../lib/api";
 import { StockDrawer } from "./StockDrawer";
 
 const styles = readFileSync("src/styles.css", "utf8");
@@ -198,6 +198,152 @@ describe("StockDrawer", () => {
       "600001",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it("shows Fibonacci swing anchors and actionable support and resistance values", () => {
+    render(
+      <StockDrawer
+        row={{
+          ...row,
+          technical: {
+            ma5: 130,
+            ma10: 129,
+            ma20: 128,
+            atr14: 3,
+            support: 99,
+            resistance: 160,
+            trend_score: 80,
+            fibonacci_state: "golden_pullback",
+            fibonacci_swing_low: 99,
+            fibonacci_swing_high: 160,
+            fibonacci_23_6: 145.6,
+            fibonacci_38_2: 136.7,
+            fibonacci_50: 129.5,
+            fibonacci_61_8: 122.3,
+            fibonacci_78_6: 112.05,
+          },
+          quote: { ...row.quote, price: 130 },
+        }}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByText("波段区间").nextElementSibling).toHaveTextContent("99.00–160.00");
+    expect(screen.getByText("第一支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
+    expect(screen.getByText("强支撑").nextElementSibling).toHaveTextContent("61.8% · 122.30");
+    expect(screen.getByText("上方压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
+  });
+
+  it("uses the live price for the current Fibonacci position", () => {
+    render(
+      <StockDrawer
+        row={{
+          ...row,
+          technical: {
+            ma5: 150,
+            ma10: 145,
+            ma20: 140,
+            atr14: 3,
+            support: 99,
+            resistance: 160,
+            trend_state: "bull",
+            trend_score: 80,
+            fibonacci_state: "golden_pullback",
+            fibonacci_swing_low: 99,
+            fibonacci_swing_high: 160,
+            fibonacci_23_6: 145.6,
+            fibonacci_38_2: 136.7,
+            fibonacci_50: 129.5,
+            fibonacci_61_8: 122.3,
+            fibonacci_78_6: 112.05,
+          },
+          quote: { ...row.quote, price: 150 },
+        }}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByText("斐波那契位置").nextElementSibling).toHaveTextContent("浅回撤");
+  });
+
+  it("shows Fibonacci numeric guidance for a potential stock", () => {
+    const potential: PotentialRow = {
+      rank: 1,
+      code: "300001",
+      exchange: "SZ",
+      name: "潜力公司",
+      score: 70,
+      confidence: 75,
+      growth_stage: "accelerating",
+      risk_gate: "passed",
+      risk_flags: [],
+      dimension_scores: {},
+      contributions: {},
+      missing_dimensions: [],
+      quote: {
+        ...row.quote,
+        code: "300001",
+        exchange: "SZ",
+        name: "潜力公司",
+        price: 130,
+      },
+      fundamentals: {
+        report_period: null,
+        financial_periods: 0,
+        revenue_yoy: null,
+        net_profit_yoy: null,
+        gross_margin: null,
+        net_margin: null,
+        debt_ratio: null,
+        current_ratio: null,
+        ocf_to_profit: null,
+        roe: null,
+        rd_ratio: null,
+        pe_ttm: null,
+        pb: null,
+        market_cap: null,
+        revenue: null,
+        net_profit: null,
+        operating_cash_flow: null,
+        missing_fields: [],
+      },
+      technical: {
+        ma5: 130,
+        ma10: 129,
+        ma20: 128,
+        atr14: 3,
+        support: 99,
+        resistance: 160,
+        trend_state: "bull",
+        trend_score: 80,
+        fibonacci_state: "golden_pullback",
+        fibonacci_swing_low: 99,
+        fibonacci_swing_high: 160,
+        fibonacci_23_6: 145.6,
+        fibonacci_38_2: 136.7,
+        fibonacci_50: 129.5,
+        fibonacci_61_8: 122.3,
+        fibonacci_78_6: 112.05,
+      },
+      sector: "半导体",
+      catalyst_labels: [],
+      research_summary: "研究摘要",
+      rank_change: null,
+    };
+
+    render(
+      <StockDrawer
+        row={potential}
+        onClose={vi.fn()}
+        loadKline={vi.fn(() => new Promise<never>(() => undefined))}
+      />,
+    );
+
+    expect(screen.getByText("第一支撑").nextElementSibling).toHaveTextContent("50% · 129.50");
+    expect(screen.getByText("上方压力").nextElementSibling).toHaveTextContent("38.2% · 136.70");
+    expect(screen.getByText("研究摘要")).toBeInTheDocument();
   });
 
   it("keeps the active detail tab when live data refreshes the same stock", async () => {

@@ -2,7 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 from novae_api.models.backtest import BacktestStrategy
 from novae_api.models.market import KlineBar
-from novae_api.services.strategy_backtest import StrategyBacktestService
+from novae_api.models.radar import EntryPlan, EntryState
+from novae_api.services.strategy_backtest import (
+    StrategyBacktestService,
+    is_backtest_signal_candidate,
+)
 
 
 START = datetime(2025, 1, 2, 15, tzinfo=timezone(timedelta(hours=8)))
@@ -29,6 +33,28 @@ def make_bars(count: int = 90) -> list[KlineBar]:
 
 def metric(result, days: int):
     return next(item for item in result.horizons if item.days == days)
+
+
+def test_backtest_uses_a_complete_near_entry_plan_as_the_historical_proxy() -> None:
+    complete = EntryPlan(
+        state=EntryState.NEAR_ENTRY,
+        entry_low=10,
+        entry_high=10.5,
+        stop_loss=9,
+        target_low=12,
+        target_high=12.5,
+        risk_reward_ratio=2,
+        trigger="历史候选",
+        rationale="静态条件完整。",
+    )
+
+    assert is_backtest_signal_candidate(complete) is True
+    assert is_backtest_signal_candidate(
+        complete.model_copy(update={"missing_conditions": ["突破量能"]})
+    ) is False
+    assert is_backtest_signal_candidate(
+        complete.model_copy(update={"state": EntryState.WAIT_CONFIRMATION})
+    ) is False
 
 
 def test_backtest_uses_only_history_available_at_each_signal() -> None:

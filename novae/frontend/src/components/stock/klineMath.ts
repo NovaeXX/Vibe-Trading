@@ -1,4 +1,9 @@
-import type { KlineBar, KlineSignal, KlineSignalKind } from "../../lib/api";
+import type {
+  KlineBar,
+  KlineSignal,
+  KlineSignalKind,
+  TechnicalSnapshot,
+} from "../../lib/api";
 
 export const MOVING_AVERAGE_PERIODS = [5, 10, 20, 30, 60] as const;
 
@@ -15,10 +20,155 @@ export interface KlineZoomRange {
   end: number;
 }
 
+export interface CandleGeometryInput {
+  centerX: number;
+  categoryWidth: number;
+  openY: number;
+  closeY: number;
+  lowY: number;
+  highY: number;
+}
+
+export interface CandleGeometry {
+  wickX: number;
+  wickTop: number;
+  wickBottom: number;
+  bodyX: number;
+  bodyTop: number;
+  bodyWidth: number;
+  bodyHeight: number;
+}
+
+export interface FibonacciPriceReference {
+  label: string;
+  value: number;
+}
+
+export interface FibonacciGuidance {
+  swingLow: number;
+  swingHigh: number;
+  zoneLow: number;
+  zoneHigh: number;
+  levels: FibonacciPriceReference[];
+  primarySupport: FibonacciPriceReference | null;
+  strongSupport: FibonacciPriceReference | null;
+  nearestResistance: FibonacciPriceReference | null;
+}
+
+export type FibonacciPosition =
+  NonNullable<TechnicalSnapshot["fibonacci_state"]>;
+
+export interface CurrentFibonacciStateInput {
+  technical: TechnicalSnapshot;
+  currentPrice: number | null | undefined;
+}
+
 export const PINCH_SCALE_DEAD_ZONE = 0.015;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+export function buildCandleGeometry(input: CandleGeometryInput): CandleGeometry {
+  const rawWidth = Math.max(1, Math.floor(input.categoryWidth * 0.58));
+  const bodyWidth = rawWidth % 2 === 0 ? Math.max(1, rawWidth - 1) : rawWidth;
+  const bodyTop = Math.min(input.openY, input.closeY);
+  return {
+    wickX: input.centerX,
+    wickTop: Math.min(input.highY, input.lowY),
+    wickBottom: Math.max(input.highY, input.lowY),
+    bodyX: input.centerX - bodyWidth / 2,
+    bodyTop,
+    bodyWidth,
+    bodyHeight: Math.max(1, Math.abs(input.closeY - input.openY)),
+  };
+}
+
+function validReference(
+  label: string,
+  value: number | null | undefined,
+): FibonacciPriceReference | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? { label, value }
+    : null;
+}
+
+export function buildFibonacciGuidance(
+  technical: TechnicalSnapshot | null | undefined,
+  currentPrice: number | null | undefined,
+): FibonacciGuidance | null {
+  if (
+    !technical
+    || typeof currentPrice !== "number"
+    || !Number.isFinite(currentPrice)
+    || currentPrice <= 0
+    || typeof technical.fibonacci_swing_low !== "number"
+    || typeof technical.fibonacci_swing_high !== "number"
+    || typeof technical.fibonacci_38_2 !== "number"
+    || typeof technical.fibonacci_61_8 !== "number"
+  ) {
+    return null;
+  }
+
+  const levels = [
+    validReference("波段低点", technical.fibonacci_swing_low),
+    validReference("78.6%", technical.fibonacci_78_6),
+    validReference("61.8%", technical.fibonacci_61_8),
+    validReference("50%", technical.fibonacci_50),
+    validReference("38.2%", technical.fibonacci_38_2),
+    validReference("23.6%", technical.fibonacci_23_6),
+    validReference("波段高点", technical.fibonacci_swing_high),
+  ]
+    .filter((item): item is FibonacciPriceReference => item !== null)
+    .sort((left, right) => left.value - right.value)
+    .filter(
+      (item, index, values) =>
+        index === 0 || Math.abs(item.value - values[index - 1].value) > 0.0001,
+    );
+  const supports = levels
+    .filter((item) => item.value <= currentPrice)
+    .sort((left, right) => right.value - left.value);
+  const resistances = levels
+    .filter((item) => item.value > currentPrice)
+    .sort((left, right) => left.value - right.value);
+
+  return {
+    swingLow: technical.fibonacci_swing_low,
+    swingHigh: technical.fibonacci_swing_high,
+    zoneLow: Math.min(technical.fibonacci_38_2, technical.fibonacci_61_8),
+    zoneHigh: Math.max(technical.fibonacci_38_2, technical.fibonacci_61_8),
+    levels,
+    primarySupport: supports[0] ?? null,
+    strongSupport: supports[1] ?? null,
+    nearestResistance: resistances[0] ?? null,
+  };
+}
+
+export function deriveCurrentFibonacciState({
+  technical,
+  currentPrice,
+}: CurrentFibonacciStateInput): FibonacciPosition | null {
+  const low = technical.fibonacci_swing_low;
+  const high = technical.fibonacci_swing_high;
+  if (
+    typeof currentPrice !== "number"
+    || !Number.isFinite(currentPrice)
+    || typeof low !== "number"
+    || typeof high !== "number"
+    || high <= low
+  ) {
+    return technical.fibonacci_state ?? null;
+  }
+  if (!technical.trend_state) return technical.fibonacci_state ?? null;
+  if (currentPrice >= high) return "breakout";
+  if (currentPrice < low) return "invalidated";
+  if (technical.trend_state === "bear") return "bear_rebound";
+
+  const retracement = (high - currentPrice) / (high - low);
+  if (retracement <= 0.382) return "shallow_pullback";
+  if (retracement <= 0.618) return "golden_pullback";
+  if (retracement <= 0.786) return "deep_pullback";
+  return "invalidated";
 }
 
 export function calculatePinchZoomRange(

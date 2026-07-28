@@ -27,6 +27,11 @@ import { WatchButton } from "../watchlist/WatchButton";
 import { InfoPopover } from "../observation/InfoPopover";
 import { DiagnosisPanel } from "./DiagnosisPanel";
 import { KlineChartBoundary } from "./KlineChartBoundary";
+import {
+  buildFibonacciGuidance,
+  deriveCurrentFibonacciState,
+  type FibonacciPriceReference,
+} from "./klineMath";
 import { sanitizeKlineBars } from "./klineValidation";
 
 const KlineChart = lazy(() =>
@@ -178,8 +183,25 @@ const fibonacciStateLabels = {
   invalidated: "结构失效",
 } as const;
 
-function TechnicalStrategy({ technical }: { technical: TechnicalSnapshot | null | undefined }) {
+function formatFibonacciReference(
+  reference: FibonacciPriceReference | null,
+): string {
+  return reference ? `${reference.label} · ${reference.value.toFixed(2)}` : "待形成";
+}
+
+function TechnicalStrategy({
+  technical,
+  currentPrice,
+}: {
+  technical: TechnicalSnapshot | null | undefined;
+  currentPrice: number | null | undefined;
+}) {
   if (!technical) return null;
+  const fibonacci = buildFibonacciGuidance(technical, currentPrice);
+  const fibonacciState = deriveCurrentFibonacciState({
+    technical,
+    currentPrice,
+  });
   return (
     <section className="technical-strategy" aria-label="ATR RSI 斐波那契策略状态">
       <header>
@@ -196,8 +218,12 @@ function TechnicalStrategy({ technical }: { technical: TechnicalSnapshot | null 
         <div><dt>ATR(14)</dt><dd>{technical.atr14.toFixed(2)}</dd></div>
         <div><dt>ATR 下轨</dt><dd>{formatNumber(technical.atr_lower)}</dd></div>
         <div><dt>ATR 上轨</dt><dd>{formatNumber(technical.atr_upper)}</dd></div>
-        <div><dt>斐波那契位置</dt><dd>{technical.fibonacci_state ? fibonacciStateLabels[technical.fibonacci_state] : "待确认"}</dd></div>
+        <div><dt>斐波那契位置</dt><dd>{fibonacciState ? fibonacciStateLabels[fibonacciState] : "待确认"}</dd></div>
         <div><dt>黄金回撤区</dt><dd>{technical.fibonacci_61_8 && technical.fibonacci_38_2 ? `${technical.fibonacci_61_8.toFixed(2)}–${technical.fibonacci_38_2.toFixed(2)}` : "--"}</dd></div>
+        <div><dt>波段区间</dt><dd>{fibonacci ? `${fibonacci.swingLow.toFixed(2)}–${fibonacci.swingHigh.toFixed(2)}` : "待形成"}</dd></div>
+        <div><dt>第一支撑</dt><dd>{formatFibonacciReference(fibonacci?.primarySupport ?? null)}</dd></div>
+        <div><dt>强支撑</dt><dd>{formatFibonacciReference(fibonacci?.strongSupport ?? null)}</dd></div>
+        <div><dt>上方压力</dt><dd>{formatFibonacciReference(fibonacci?.nearestResistance ?? null)}</dd></div>
       </dl>
     </section>
   );
@@ -495,15 +521,28 @@ export function StockDrawer({
               {kline ? (
                 <KlineChartBoundary resetKey={row.code}>
                   <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
-                    <KlineChart bars={kline.bars} signals={kline.signals ?? []} />
+                    <KlineChart
+                      bars={kline.bars}
+                      signals={kline.signals ?? []}
+                      technical={row.technical}
+                    />
                   </Suspense>
                 </KlineChartBoundary>
               ) : null}
               {isPotential ? (
-                <p className="drawer-research-summary">{row.research_summary}</p>
+                <>
+                  <TechnicalStrategy
+                    technical={row.technical}
+                    currentPrice={quote.price}
+                  />
+                  <p className="drawer-research-summary">{row.research_summary}</p>
+                </>
               ) : (
                 <>
-                  <TechnicalStrategy technical={row.technical} />
+                  <TechnicalStrategy
+                    technical={row.technical}
+                    currentPrice={quote.price}
+                  />
                   <TradePlan plan={row.entry_plan} />
                   <div className="entry-plan-summary">
                     <div>

@@ -2,7 +2,12 @@ import pytest
 
 from novae_api.models.common import RiskGate
 from novae_api.models.market import Quote
-from novae_api.models.radar import EntryPlan, EntryState, TechnicalSnapshot
+from novae_api.models.radar import (
+    EntryPlan,
+    EntryState,
+    TechnicalSnapshot,
+    TradeSetup,
+)
 from novae_api.scoring.radar_timing import (
     _price_location_score,
     combine_opportunity_scores,
@@ -160,6 +165,71 @@ def test_ready_requires_all_intraday_conditions() -> None:
     assert result.candidate_state is EntryState.READY
 
 
+def test_ready_accepts_a_sixty_five_point_timing_score_and_fifty_five_point_trend() -> None:
+    result = evaluate_intraday_timing(
+        plan(),
+        technical(trend_score=55),
+        quote(
+            volume_ratio=0.2,
+            open=None,
+            high=None,
+            low=None,
+            amount=None,
+            turnover=None,
+        ),
+        RiskGate.PASSED,
+    )
+
+    assert result.timing_score is not None
+    assert 65 <= result.timing_score < 70
+    assert result.candidate_state is EntryState.READY
+
+
+@pytest.mark.parametrize(
+    "quote_changes",
+    [
+        {"price": 10.39, "volume_ratio": 1.8},
+        {"price": 10.4, "volume_ratio": 1.19},
+        {"price": 10.4, "volume_ratio": None},
+    ],
+)
+def test_breakout_requires_structured_price_and_volume_confirmation(
+    quote_changes: dict[str, object],
+) -> None:
+    result = evaluate_intraday_timing(
+        plan(
+            setup=TradeSetup.VOLUME_BREAKOUT,
+            confirmation_price=10.4,
+            minimum_volume_ratio=1.2,
+        ),
+        technical(),
+        quote(**quote_changes),
+        RiskGate.PASSED,
+    )
+
+    assert result.candidate_state is EntryState.WAIT_CONFIRMATION
+
+
+def test_ready_still_rejects_a_trend_below_fifty_five() -> None:
+    result = evaluate_intraday_timing(
+        plan(),
+        technical(trend_score=54.9),
+        quote(
+            volume_ratio=0.2,
+            open=None,
+            high=None,
+            low=None,
+            amount=None,
+            turnover=None,
+        ),
+        RiskGate.PASSED,
+    )
+
+    assert result.timing_score is not None
+    assert result.timing_score >= 65
+    assert result.candidate_state is EntryState.WAIT_CONFIRMATION
+
+
 @pytest.mark.parametrize(
     ("plan_changes", "technical_changes", "quote_changes"),
     [
@@ -215,7 +285,7 @@ def test_missing_quote_returns_insufficient_data() -> None:
     ("plan_changes", "technical_changes", "quote_changes", "expected_state"),
     [
         ({}, {}, {"volume_ratio": 0.0}, EntryState.WAIT_CONFIRMATION),
-        ({}, {"trend_score": 59.0}, {}, EntryState.WAIT_CONFIRMATION),
+        ({}, {"trend_score": 54.9}, {}, EntryState.WAIT_CONFIRMATION),
         ({"risk_reward_ratio": 1.49}, {}, {}, EntryState.WAIT_CONFIRMATION),
         ({}, {}, {"price": 9.8, "low": 9.0}, EntryState.WAIT_CONFIRMATION),
     ],

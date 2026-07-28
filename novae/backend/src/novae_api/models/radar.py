@@ -55,6 +55,7 @@ class FibonacciState(str, Enum):
 class TradeSetup(str, Enum):
     TREND_PULLBACK = "trend_pullback"
     VOLUME_BREAKOUT = "volume_breakout"
+    RANGE_STABILIZATION = "range_stabilization"
 
 
 class MarketHeatState(str, Enum):
@@ -104,8 +105,11 @@ class TechnicalSnapshot(ContractModel):
     fibonacci_state: FibonacciState | None = None
     fibonacci_swing_low: float | None = Field(default=None, gt=0)
     fibonacci_swing_high: float | None = Field(default=None, gt=0)
+    fibonacci_23_6: float | None = Field(default=None, gt=0)
     fibonacci_38_2: float | None = Field(default=None, gt=0)
+    fibonacci_50: float | None = Field(default=None, gt=0)
     fibonacci_61_8: float | None = Field(default=None, gt=0)
+    fibonacci_78_6: float | None = Field(default=None, gt=0)
     as_of: datetime | None = None
 
     _validate_as_of = field_validator("as_of")(
@@ -124,6 +128,8 @@ class EntryPlan(ContractModel):
     trailing_stop: float | None = Field(default=None, gt=0)
     risk_reward_ratio: float | None = Field(default=None, gt=0)
     break_even_win_rate: float | None = Field(default=None, ge=0, le=100)
+    confirmation_price: float | None = Field(default=None, gt=0)
+    minimum_volume_ratio: float | None = Field(default=None, ge=0)
     missing_conditions: list[str] = Field(default_factory=list)
     trigger: str = Field(min_length=1)
     rationale: str = Field(min_length=1)
