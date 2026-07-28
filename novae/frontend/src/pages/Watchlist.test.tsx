@@ -205,6 +205,28 @@ describe("WatchlistPage", () => {
     expect(await screen.findByText("健康回踩")).toBeInTheDocument();
     expect(screen.getByText("近3日确认")).toBeInTheDocument();
   });
+
+  it("uses the decision snapshot as the only comparable watchlist score", async () => {
+    render(
+      <WatchlistProvider api={offlineApi}>
+        <WatchlistPage
+          loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadPotential={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
+          loadDecisions={vi.fn().mockResolvedValue({
+            snapshots: [{ ...decisions.snapshots[0], score: 74 }],
+            errors: {},
+          })}
+          loadQuotes={vi.fn().mockResolvedValue(quotes)}
+          loadSparklines={vi.fn().mockResolvedValue(sparklines)}
+          onOpenRadar={vi.fn()}
+        />
+      </WatchlistProvider>,
+    );
+
+    expect(await screen.findByRole("columnheader", { name: "当前机会分" })).toBeInTheDocument();
+    expect(await screen.findByText("74.00")).toBeInTheDocument();
+    expect(screen.queryByText("72.00")).not.toBeInTheDocument();
+  });
   it("ignores an older response when the same stock is closed and reopened", async () => {
     const user = userEvent.setup();
     let resolveFirst!: (snapshot: DecisionSnapshot) => void;
@@ -313,7 +335,7 @@ describe("WatchlistPage", () => {
 
     const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
-      "机会分",
+      "当前机会分",
       "价格 / 涨跌",
       "操作建议",
     ]);

@@ -321,18 +321,18 @@ export function WatchlistPage({
         symbol: entry.symbol,
         exchange: entry.exchange,
         name: detail?.name ?? decision?.name ?? entry.name,
-        score: detail?.score ?? decision?.score ?? snapshot?.score ?? null,
-        confidence: detail?.confidence ?? decision?.confidence ?? snapshot?.confidence ?? null,
-        risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? snapshot?.riskGate ?? null,
-        sector: detail?.sector ?? decision?.sector ?? snapshot?.sector ?? null,
-        fund_flow: detail?.dimension_scores?.fund_flow
-          ?? decision?.dimension_scores?.fund_flow
+        score: decision?.score ?? null,
+        confidence: decision?.confidence ?? null,
+        risk_gate: decision?.risk_gate ?? null,
+        sector: decision?.sector ?? detail?.sector ?? snapshot?.sector ?? null,
+        fund_flow: decision?.dimension_scores?.fund_flow
+          ?? detail?.dimension_scores?.fund_flow
           ?? snapshot?.fundFlow
           ?? null,
         source: source ?? (position ? "portfolio" : null),
         quote,
         detail: resolvedDetail,
-        entry_plan: entryPlanForDetail(detail) ?? decision?.entry_plan ?? null,
+        entry_plan: decision?.entry_plan ?? entryPlanForDetail(detail) ?? null,
         watched: true,
         position,
       };
@@ -355,12 +355,12 @@ export function WatchlistPage({
           symbol: position.symbol,
           exchange,
           name: decision?.name ?? position.name,
-          score: detail?.score ?? decision?.score ?? null,
-          confidence: detail?.confidence ?? decision?.confidence ?? null,
-          risk_gate: detail?.risk_gate ?? decision?.risk_gate ?? null,
-          sector: detail?.sector ?? decision?.sector ?? null,
-          fund_flow: detail?.dimension_scores?.fund_flow
-            ?? decision?.dimension_scores?.fund_flow
+          score: decision?.score ?? null,
+          confidence: decision?.confidence ?? null,
+          risk_gate: decision?.risk_gate ?? null,
+          sector: decision?.sector ?? detail?.sector ?? null,
+          fund_flow: decision?.dimension_scores?.fund_flow
+            ?? detail?.dimension_scores?.fund_flow
             ?? null,
           source: detailChoice.source ?? "portfolio",
           quote: detail?.quote ?? decision?.quote ?? {
@@ -375,7 +375,7 @@ export function WatchlistPage({
             timestamp: position.quote_as_of ?? null,
           },
           detail: resolvedDetail,
-          entry_plan: entryPlanForDetail(detail) ?? decision?.entry_plan ?? null,
+          entry_plan: decision?.entry_plan ?? entryPlanForDetail(detail) ?? null,
           watched: false,
           position,
         };
@@ -491,7 +491,7 @@ export function WatchlistPage({
       { id: "stock", label: "股票", width: 220, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span><button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.add({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source ?? "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button></div></div> },
     ];
     const decisionColumns: RankingColumn<WatchlistRow>[] = [
-      { id: "score", label: "机会分", width: 96, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
+      { id: "score", label: "当前机会分", width: 108, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
       { id: "price", label: "价格 / 涨跌", width: 132, sortValue: (row) => (row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote).pct, render: (row) => { const quote = row.market === "A" ? live.quotes[row.symbol] ?? row.quote : row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
       { id: "action", label: "操作建议", width: 106, sortValue: (row) => entryActionForState(row.entry_plan?.state ?? "insufficient_data") ?? "", render: (row) => <span className="status-label" data-entry={row.entry_plan?.state ?? "insufficient_data"}>{entryStateLabels[row.entry_plan?.state ?? "insufficient_data"]}</span> },
       { id: "rsi_state", label: "RSI指标状态", width: 118, sortValue: (row) => row.detail?.technical?.rsi14 ?? null, render: (row) => rsiStateLabel(row.detail?.technical) },

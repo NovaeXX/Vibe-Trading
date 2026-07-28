@@ -7,7 +7,6 @@ from typing import Iterable
 from novae_api.models.instruments import MarketCode
 from novae_api.models.news_report import ImpactTarget, NewsCategory, NewsEvent
 from novae_api.providers.news.base import NewsItem
-from novae_api.services.news_analysis import CJK_PATTERN
 
 
 TOKEN_PATTERN = re.compile(r"[\w\u3400-\u9fff]+", re.UNICODE)
@@ -307,7 +306,7 @@ def _candidate(
     return NewsEvent(
         event_id=f"evt-{digest}",
         title=_compact(title, limit=500),
-        summary=_compact(summary, limit=2_000),
+        summary=SPACE_PATTERN.sub(" ", summary).strip(),
         category=category,
         published_at=item.published_at,
         important=item.important,
@@ -315,7 +314,7 @@ def _candidate(
         evidence_news_ids=(item.id,),
         classifications=item.classifications,
         targets=targets,
-        translated=bool(CJK_PATTERN.search(" ".join((item.title_cn, item.content_cn)))),
+        translated=item.has_localized_content,
     )
 
 
@@ -355,7 +354,7 @@ def _merge(event: NewsEvent, incoming: NewsEvent) -> NewsEvent:
             "classifications": tuple(
                 dict.fromkeys(event.classifications + incoming.classifications)
             ),
-            "translated": event.translated or incoming.translated,
+            "translated": event.translated,
         }
     )
 

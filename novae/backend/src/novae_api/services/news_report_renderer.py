@@ -1,5 +1,4 @@
 import re
-from collections import Counter
 from zoneinfo import ZoneInfo
 
 from novae_api.models.news_report import (
@@ -53,33 +52,40 @@ def _markdown_text(value: str) -> str:
     )
 
 
-def _event_lines(event: NewsEventAnalysis) -> list[str]:
+def _event_lines(event: NewsEventAnalysis, *, facts_only: bool) -> list[str]:
     local_time = event.published_at.astimezone(SHANGHAI)
     sources = "、".join(event.source_names)
     targets = "、".join(
         f"{TARGET_KIND_LABELS[target.kind]} · {target.name}"
         for target in event.targets
     )
-    direction = DIRECTION_LABELS[event.direction]
+    body = event.content or event.summary
     context: list[str] = []
     if event.strength:
         context.append(f"强度 {STRENGTH_LABELS[event.strength]}")
     if event.horizon:
         context.append(f"周期 {HORIZON_LABELS[event.horizon]}")
-    direction_line = f"- **影响方向：{direction}**"
-    if context:
-        direction_line += f"（{'；'.join(context)}）"
     lines = [
         "",
         f"### {_markdown_text(event.title)}",
         "",
         f"> {local_time:%m-%d %H:%M} · 来源：{_markdown_text(sources)}",
         "",
-        f"- **新闻摘要：**{_markdown_text(event.summary)}",
+        f"- **新闻正文：**{_markdown_text(body)}",
         f"- **影响对象：**{_markdown_text(targets)}",
-        direction_line,
     ]
-    if event.caveat:
+    if not facts_only:
+        direction = DIRECTION_LABELS[event.direction]
+        direction_line = f"- **影响方向：{direction}**"
+        if context:
+            direction_line += f"（{'；'.join(context)}）"
+        lines.extend(
+            (
+                direction_line,
+                f"- **影响解读：**{_markdown_text(event.summary)}",
+            )
+        )
+    if not facts_only and event.caveat:
         lines.append(f"- **需要留意：**{_markdown_text(event.caveat)}")
     lines.append(
         f"- **证据事件：**{'、'.join(_markdown_text(value) for value in event.evidence_event_ids)}"
@@ -90,7 +96,6 @@ def _event_lines(event: NewsEventAnalysis) -> list[str]:
 def render_news_report(report: DailyNewsReportContent) -> str:
     local_start = report.window_start.astimezone(SHANGHAI)
     local_end = report.window_end.astimezone(SHANGHAI)
-    counts = Counter(event.direction for event in report.events)
     lines = [
         "# NOVAE A股新闻日报",
         "",
@@ -104,16 +109,13 @@ def render_news_report(report: DailyNewsReportContent) -> str:
                 "> 事实已收集，方向尚未完成分析。当前内容不包含模型推断。",
             )
         )
-    lines.extend(
-        (
-            "",
-            "## 今日重点",
-            "",
-            f"- 看涨 {counts[ImpactDirection.BULLISH]} 条；看跌 {counts[ImpactDirection.BEARISH]} 条；中性 {counts[ImpactDirection.NEUTRAL]} 条；无法判断 {counts[ImpactDirection.UNKNOWN]} 条。",
-        )
-    )
     if not report.events:
-        lines.append("- 当前窗口没有能映射到股票、行业、商品或指数的新闻事件。")
+        lines.extend(
+            (
+                "",
+                "当前窗口没有能映射到股票、行业、商品或指数的新闻事件。",
+            )
+        )
 
     for category in NewsCategory:
         category_events = [
@@ -123,7 +125,7 @@ def render_news_report(report: DailyNewsReportContent) -> str:
             continue
         lines.extend(("", f"## {CATEGORY_LABELS[category]}"))
         for event in category_events:
-            lines.extend(_event_lines(event))
+            lines.extend(_event_lines(event, facts_only=report.status is AnalysisStatus.FACTS_ONLY))
 
     warnings = list(dict.fromkeys(report.warnings))
     if warnings:

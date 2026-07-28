@@ -34,6 +34,22 @@ class MovingEndNewsWindow(StaticNewsWindow):
         return replace(self.snapshot, end=as_of or self.snapshot.end)
 
 
+class TranslatingNewsWindow(StaticNewsWindow):
+    def __init__(
+        self,
+        before: NewsWindowSnapshot,
+        after: NewsWindowSnapshot,
+    ) -> None:
+        super().__init__(before)
+        self.after = after
+        self.translated_ids: tuple[str, ...] = ()
+
+    def translate_missing(self, news_ids):
+        self.translated_ids = tuple(news_ids)
+        self.snapshot = self.after
+        return ()
+
+
 class ValidAnalysisModel:
     async def generate_json(self, *, system, payload, schema):
         del system, schema
@@ -54,6 +70,31 @@ class ValidAnalysisModel:
                     "caveat": "仍需结合后续公告与价格确认。",
                 }
                 for event in payload["events"]
+            ]
+        }
+
+
+class MixedDirectionAnalysisModel:
+    async def generate_json(self, *, system, payload, schema):
+        del system, schema
+        directions = ("bullish", "neutral", "unknown", "bearish")
+        return {
+            "events": [
+                {
+                    "event_id": event["event_id"],
+                    "title": event["title"],
+                    "category": event["category"],
+                    "published_at": event["published_at"],
+                    "source_names": event["source_names"],
+                    "summary": f"影响解读 {index}",
+                    "targets": event["targets"],
+                    "direction": directions[index],
+                    "strength": "medium" if directions[index] != "unknown" else None,
+                    "horizon": "short" if directions[index] != "unknown" else None,
+                    "evidence_event_ids": [event["event_id"]],
+                    "caveat": None,
+                }
+                for index, event in enumerate(payload["events"])
             ]
         }
 
@@ -165,6 +206,90 @@ def test_news_report_is_structured_and_saved_once_for_same_input(tmp_path) -> No
     assert first.metadata["analysis_status"] == "completed"
     assert first.metadata["news_fingerprint"]
     assert len(store.history("owner", report_type="daily")) == 1
+
+
+def test_daily_report_translates_selected_events_then_reloads_full_chinese_content(
+    tmp_path,
+) -> None:
+    before = news_snapshot()
+    translated_items = tuple(
+        replace(
+            item,
+            title_cn="布伦特原油供应更新" if item.id == "n2" else item.title_cn,
+            content_cn=(
+                "欧佩克宣布减产后，布伦特原油上涨，供应收缩预期升温。"
+                if item.id == "n2"
+                else item.content_cn
+            ),
+        )
+        for item in before.items
+    )
+    after = replace(before, items=translated_items)
+    window = TranslatingNewsWindow(before, after)
+    service, _ = build_service(tmp_path, before, news=window)
+
+    report = service.generate("owner", model=ValidAnalysisModel())
+
+    assert window.translated_ids == ("n2",)
+    assert window.calls == 2
+    assert report.content is not None
+    oil = next(event for event in report.content.events if event.category.value == "commodity")
+    assert oil.content == "欧佩克宣布减产后，布伦特原油上涨，供应收缩预期升温。"
+    assert oil.summary == "新闻事实显示相关对象可能受到正向影响。"
+
+
+def test_daily_report_translates_before_matching_previously_unrecognized_stock(
+    tmp_path,
+) -> None:
+    untranslated = NewsItem(
+        id="n-stock-en",
+        title="Optical component maker raises annual shipment guidance",
+        content="The company raised annual shipment guidance after stronger demand.",
+        published_at=datetime(2026, 7, 13, 1, 58, tzinfo=timezone.utc),
+        important=True,
+    )
+    translated = replace(
+        untranslated,
+        title_cn="中际旭创上调年度出货指引",
+        content_cn="中际旭创表示需求增强，并上调年度出货指引。",
+    )
+    before = replace(news_snapshot(), items=(untranslated,))
+    after = replace(before, items=(translated,))
+    window = TranslatingNewsWindow(before, after)
+    service, _ = build_service(tmp_path, before, news=window)
+
+    report = service.generate("owner", model=ValidAnalysisModel())
+
+    assert window.translated_ids == ("n-stock-en",)
+    assert report.content is not None
+    assert report.content.retained_event_count == 1
+    assert report.content.events[0].targets[0].id == "300308"
+    assert report.content.events[0].content == "中际旭创表示需求增强，并上调年度出货指引。"
+
+
+def test_completed_daily_report_only_keeps_directional_events(tmp_path) -> None:
+    snapshot = news_snapshot(include_extra=True)
+    extra = NewsItem(
+        id="n4",
+        title="美元指数回落",
+        content="美元指数回落，全球风险资产波动。",
+        content_cn="美元指数回落，全球风险资产波动。",
+        published_at=datetime(2026, 7, 13, 1, 40, tzinfo=timezone.utc),
+        important=False,
+    )
+    snapshot = replace(snapshot, items=(*snapshot.items, extra))
+    service, _ = build_service(tmp_path, snapshot)
+
+    report = service.generate("owner", model=MixedDirectionAnalysisModel())
+
+    assert report.content is not None
+    assert [event.direction.value for event in report.content.events] == [
+        "bullish",
+        "bearish",
+    ]
+    assert report.content.retained_event_count == 2
+    assert report.metadata["analyzed_event_count"] == 4
+    assert report.metadata["retained_event_count"] == 2
 
 
 def test_missing_model_generates_a_facts_only_report(tmp_path) -> None:

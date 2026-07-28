@@ -92,13 +92,17 @@ function targetText(target: NewsEventAnalysis["targets"][number]): string {
     : target.name;
 }
 
-function EventCard({ event }: { event: NewsEventAnalysis }) {
+function EventCard({ event, factsOnly }: { event: NewsEventAnalysis; factsOnly: boolean }) {
   const category = CATEGORY_CONFIG[event.category];
   const direction = DIRECTION_CONFIG[event.direction];
   const CategoryIcon = category.icon;
   const DirectionIcon = direction.icon;
+  const body = event.content?.trim() || event.summary;
+  const showAnalysis = !factsOnly
+    && Boolean(event.content?.trim())
+    && event.summary.trim() !== body.trim();
   return (
-    <article className="news-event-card" data-direction={event.direction}>
+    <article className="news-event-card" data-direction={factsOnly ? undefined : event.direction}>
       <header className="news-event-card-header">
         <span className="news-event-category">
           <CategoryIcon aria-hidden="true" size={15} />
@@ -113,30 +117,40 @@ function EventCard({ event }: { event: NewsEventAnalysis }) {
         <Database aria-hidden="true" size={14} />
         <span>{event.source_names.join(" · ")}</span>
       </div>
-      <p className="news-event-summary">{event.summary}</p>
+      <p className="news-event-content">{body}</p>
+      {showAnalysis ? (
+        <div className="news-event-analysis-block">
+          <span>影响解读</span>
+          <p className="news-event-analysis">{event.summary}</p>
+        </div>
+      ) : null}
       <div className="news-impact-targets">
         <span>影响对象</span>
         <div>
           {event.targets.map((target) => (
             <span key={`${target.kind}:${target.id}`} className="news-target" data-kind={target.kind} data-direction={event.direction}>
-              <DirectionIcon aria-hidden="true" size={14} />
-              <strong>{direction.label}</strong>
-              <span className="news-target-separator" aria-hidden="true">·</span>
               <small>{TARGET_LABELS[target.kind]}</small>
               <span className="news-target-separator" aria-hidden="true">·</span>
-              <span>{targetText(target)}</span>
+              <span className="news-target-name">{targetText(target)}</span>
+              {!factsOnly ? (
+                <>
+                  <span className="news-target-separator" aria-hidden="true">·</span>
+                  <DirectionIcon aria-hidden="true" size={14} />
+                  <strong>{direction.label}</strong>
+                </>
+              ) : null}
             </span>
           ))}
         </div>
       </div>
-      {event.strength || event.horizon ? (
+      {!factsOnly && (event.strength || event.horizon) ? (
         <dl className="news-impact-context">
           {event.strength ? <div><dt>影响强度</dt><dd>{STRENGTH_LABELS[event.strength]}</dd></div> : null}
           {event.horizon ? <div><dt>影响周期</dt><dd>{HORIZON_LABELS[event.horizon]}</dd></div> : null}
           <div><dt>证据事件</dt><dd>{event.evidence_event_ids.length} 条</dd></div>
         </dl>
       ) : null}
-      {event.caveat ? (
+      {!factsOnly && event.caveat ? (
         <p className="news-event-caveat"><ShieldAlert aria-hidden="true" size={15} />{event.caveat}</p>
       ) : null}
     </article>
@@ -145,6 +159,10 @@ function EventCard({ event }: { event: NewsEventAnalysis }) {
 
 export function NewsReport({ content, compact = false }: NewsReportProps) {
   const [activeGroup, setActiveGroup] = useState<NewsGroupFilter>("all");
+  const factsOnly = content.status === "facts_only";
+  const reportEvents = factsOnly
+    ? content.events
+    : content.events.filter((event) => event.direction === "bullish" || event.direction === "bearish");
   const visibleGroups = activeGroup === "all"
     ? NEWS_GROUPS
     : NEWS_GROUPS.filter((group) => group.id === activeGroup);
@@ -164,7 +182,7 @@ export function NewsReport({ content, compact = false }: NewsReportProps) {
         </div>
       ) : null}
 
-      {content.events.length > 0 ? (
+      {reportEvents.length > 0 ? (
         <nav className="news-group-tabs" role="tablist" aria-label="新闻分类">
           <button type="button" role="tab" aria-selected={activeGroup === "all"} onClick={() => setActiveGroup("all")}>全部</button>
           {NEWS_GROUPS.map((group) => (
@@ -173,10 +191,13 @@ export function NewsReport({ content, compact = false }: NewsReportProps) {
         </nav>
       ) : null}
 
-      {content.events.length === 0 ? (
-        <div className="news-report-empty"><Newspaper aria-hidden="true" size={24} /><span>当前新闻窗口没有可映射到投资对象的事件。</span></div>
+      {reportEvents.length === 0 ? (
+        <div className="news-report-empty">
+          <Newspaper aria-hidden="true" size={24} />
+          <span>{factsOnly ? "当前新闻窗口没有可映射到投资对象的事件。" : "当前新闻窗口没有明确看涨或看跌的有效事件。"}</span>
+        </div>
       ) : visibleGroups.map((group) => {
-        const events = content.events.filter((event) => group.categories.includes(event.category));
+        const events = reportEvents.filter((event) => group.categories.includes(event.category));
         if (events.length === 0 && activeGroup === "all") return null;
         const Icon = group.icon;
         return (
@@ -187,7 +208,7 @@ export function NewsReport({ content, compact = false }: NewsReportProps) {
             </header>
             {events.length > 0 ? (
               <div className="news-event-grid">
-                {events.map((event) => <EventCard key={event.event_id} event={event} />)}
+                {events.map((event) => <EventCard key={event.event_id} event={event} factsOnly={factsOnly} />)}
               </div>
             ) : <div className="news-group-empty">当前分类暂无有效新闻事件。</div>}
           </section>

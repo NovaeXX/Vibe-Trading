@@ -242,7 +242,7 @@ describe("MultibaggerPage", () => {
     expect(lastCssRule(".potential-ranking-page")).toContain("height: 0");
     expect(lastCssRule(".potential-ranking-page .method-note")).toContain("display: none");
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
-      "机会分",
+      "长线潜力分",
       "价格 / 涨跌",
       "操作建议",
     ]);

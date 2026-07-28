@@ -132,6 +132,8 @@ class StaticEnrichment:
             as_of=NOW,
             data={
                 security.qualified: RadarEnrichment(
+                    sector="通信设备",
+                    sector_strength=82,
                     catalyst=70,
                     catalyst_labels=("产业催化",),
                     risk=RiskInputs(risk_data_complete=True),
@@ -164,7 +166,9 @@ def test_multibagger_pipeline_limits_quick_and_deep_requests() -> None:
     assert ranking.deep_candidate_count == 2
     assert len(ranking.rows) == 2
     assert ranking.rows[0].rank_change == 3
-    assert ranking.score_version == "potential-v1.1.0"
+    assert ranking.score_version == "potential-v1.2.0"
+    assert all(row.sector == "通信设备" for row in ranking.rows)
+    assert all(row.dimension_scores["industry_space"] == 82 for row in ranking.rows)
 
 
 def test_multibagger_metadata_never_reports_a_future_source_timestamp() -> None:

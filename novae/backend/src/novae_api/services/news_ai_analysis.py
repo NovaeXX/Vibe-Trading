@@ -32,6 +32,7 @@ def _facts_only(
                 category=event.category,
                 published_at=event.published_at,
                 source_names=list(event.source_names),
+                content=event.summary,
                 summary=event.summary,
                 targets=list(event.targets),
                 direction=ImpactDirection.UNKNOWN,
@@ -179,6 +180,7 @@ class NewsImpactAnalyzer:
                         "category": source.category,
                         "published_at": source.published_at,
                         "source_names": list(source.source_names),
+                        "content": source.summary,
                         "targets": canonical_targets,
                     }
                 )

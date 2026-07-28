@@ -28,6 +28,7 @@ def analysis(
         category=category,
         published_at=NOW,
         source_names=["novae-news"],
+        content="这是完整的新闻事实正文，保留了原始事件细节。",
         summary="这是可追溯的新闻事实与影响摘要。",
         targets=[target],
         direction=direction,
@@ -80,6 +81,8 @@ def test_renderer_is_news_first_and_never_adds_market_quotes() -> None:
     assert "中芯国际" in markdown
     assert "看涨" in markdown
     assert "看跌" in markdown
+    assert "新闻正文：**这是完整的新闻事实正文" in markdown
+    assert "影响解读：**这是可追溯的新闻事实与影响摘要" in markdown
     assert "市场概览" not in markdown
     assert "主要指数" not in markdown
     assert "涨停" not in markdown
@@ -112,4 +115,6 @@ def test_facts_only_renderer_states_that_direction_is_not_complete() -> None:
     markdown = render_news_report(report)
 
     assert "事实已收集，方向尚未完成分析" in markdown
-    assert "无法判断" in markdown
+    assert "无法判断" not in markdown
+    assert "影响解读" not in markdown
+    assert "这是完整的新闻事实正文" in markdown

@@ -136,7 +136,7 @@ export function RadarPage({
       },
       {
         id: "score",
-        label: "机会分",
+        label: "短线机会分",
         width: 108,
         align: "right",
         sortValue: currentRankingScore,

@@ -523,6 +523,7 @@ export interface NewsEventAnalysis {
   category: NewsCategory;
   published_at: string;
   source_names: string[];
+  content?: string | null;
   summary: string;
   targets: ImpactTarget[];
   direction: ImpactDirection;

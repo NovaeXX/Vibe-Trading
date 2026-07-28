@@ -27,6 +27,10 @@ class RecordingNewsProvider:
             data=self.items,
         )
 
+    def ensure_translated(self, news_ids):
+        self.translated_ids = tuple(news_ids)
+        return ("一条翻译失败",)
+
 
 class FailingNewsProvider:
     def fetch_window(self, start: datetime, end: datetime):
@@ -74,3 +78,14 @@ def test_news_window_marks_old_or_unavailable_news_without_faking_freshness() ->
     assert unavailable.freshness is NewsFreshness.UNAVAILABLE
     assert unavailable.items == ()
     assert unavailable.warnings == ("NOVAE NEWS 暂时不可用: news service offline",)
+
+
+def test_news_window_delegates_selected_translation_ids() -> None:
+    now = datetime(2026, 7, 13, 10, 0, tzinfo=SHANGHAI)
+    provider = RecordingNewsProvider([make_item(now.astimezone(UTC))])
+    service = NewsWindowService(provider=provider)
+
+    warnings = service.translate_missing(["news-1", "news-1", "news-2"])
+
+    assert provider.translated_ids == ("news-1", "news-2")
+    assert warnings == ("一条翻译失败",)

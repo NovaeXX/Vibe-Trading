@@ -46,7 +46,7 @@ class ImpactTarget(ContractModel):
 class NewsEvent(ContractModel):
     event_id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=500)
-    summary: str = Field(min_length=1, max_length=2_000)
+    summary: str = Field(min_length=1)
     category: NewsCategory
     published_at: datetime
     important: bool = False
@@ -65,6 +65,7 @@ class NewsEventAnalysis(ContractModel):
     category: NewsCategory
     published_at: datetime
     source_names: list[str] = Field(min_length=1)
+    content: str | None = None
     summary: str = Field(min_length=1, max_length=2_000)
     targets: list[ImpactTarget] = Field(min_length=1)
     direction: ImpactDirection

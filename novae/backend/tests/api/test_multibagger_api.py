@@ -3,11 +3,19 @@ from datetime import date, datetime, timezone
 from fastapi.testclient import TestClient
 
 from novae_api.main import app
+from novae_api.api.routes.multibagger import create_multibagger_service
 from novae_api.models.common import CacheState, DataMeta, JobState, JobStatus, MarketPhase
 from novae_api.models.multibagger import PotentialRanking
+from novae_api.services.radar_enrichment import AStockRadarEnrichmentProvider
 
 
 NOW = datetime(2026, 7, 10, 7, 0, tzinfo=timezone.utc)
+
+
+def test_multibagger_uses_resilient_market_signal_enrichment() -> None:
+    service = create_multibagger_service()
+
+    assert isinstance(service._enrichment, AStockRadarEnrichmentProvider)
 
 
 def ranking() -> PotentialRanking:

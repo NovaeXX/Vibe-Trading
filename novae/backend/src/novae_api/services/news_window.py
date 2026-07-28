@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, time, timedelta, timezone
 from enum import Enum
 from zoneinfo import ZoneInfo
@@ -48,6 +48,17 @@ class NewsWindowService:
         self._calendar = calendar or ChinaTradingCalendar()
         self._stale_after = stale_after
         self._now = now or (lambda: datetime.now(timezone.utc))
+
+    def translate_missing(self, news_ids: Iterable[str]) -> tuple[str, ...]:
+        unique_ids = tuple(dict.fromkeys(
+            value.strip() for value in news_ids if value.strip()
+        ))
+        if not unique_ids:
+            return ()
+        translator = getattr(self._provider, "ensure_translated", None)
+        if not callable(translator):
+            return ("NOVAE NEWS 当前不支持按事件补译",)
+        return tuple(translator(unique_ids))
 
     def load(self, *, as_of: datetime | None = None) -> NewsWindowSnapshot:
         current = as_of or self._now()

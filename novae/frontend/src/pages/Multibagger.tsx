@@ -96,7 +96,7 @@ export function MultibaggerPage({
         ),
       },
       { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 240, sortValue: (row) => row.quote.pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
-      { id: "score", label: "机会分", width: 102, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
+      { id: "score", label: "长线潜力分", width: 112, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
       { id: "rsi_state", label: "RSI指标状态", width: 118, sortValue: (row) => row.technical?.rsi14 ?? null, render: (row) => rsiStateLabel(row.technical) },
       { id: "bull_confirmation", label: "多头确认", width: 110, sortValue: (row) => bullConfirmationSortValue(row.technical), render: (row) => bullConfirmationLabel(row.technical) },      { id: "confidence", label: "确信度", width: 92, align: "right", sortValue: (row) => row.confidence, render: (row) => row.confidence.toFixed(1) },
       { id: "stage", label: "成长阶段", width: 112, sortValue: (row) => row.growth_stage, render: (row) => <span className="growth-stage" data-stage={row.growth_stage}>{growthStageLabels[row.growth_stage]}</span> },

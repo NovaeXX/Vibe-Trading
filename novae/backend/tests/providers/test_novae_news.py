@@ -1,6 +1,9 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import threading
+import time
+
 import httpx
 import pytest
 
@@ -101,3 +104,46 @@ def test_novae_news_maps_upstream_failure_to_provider_error() -> None:
                 datetime(2026, 7, 10, 15, 0, tzinfo=SHANGHAI),
                 datetime(2026, 7, 13, 17, 0, tzinfo=SHANGHAI),
             )
+
+
+def test_novae_news_triggers_translation_for_selected_news_ids() -> None:
+    requested_ids: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_ids.append(request.url.params["id"])
+        if request.url.params["id"] == "failed":
+            return httpx.Response(200, json={"status": "fail"})
+        return httpx.Response(
+            200,
+            json={"status": "ok", "content_cn": "中文正文", "title_cn": "中文标题"},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = NovaeNewsProvider(client=client)
+        warnings = provider.ensure_translated(["news-1", "news-1", "failed"])
+
+    assert requested_ids == ["news-1", "failed"]
+    assert warnings == ("新闻 failed 翻译未完成",)
+
+
+def test_novae_news_limits_translation_concurrency() -> None:
+    active = 0
+    peak_active = 0
+    lock = threading.Lock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal active, peak_active
+        with lock:
+            active += 1
+            peak_active = max(peak_active, active)
+        time.sleep(0.03)
+        with lock:
+            active -= 1
+        return httpx.Response(200, json={"status": "ok"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = NovaeNewsProvider(client=client)
+        warnings = provider.ensure_translated([f"news-{index}" for index in range(8)])
+
+    assert warnings == ()
+    assert 2 <= peak_active <= 4

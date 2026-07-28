@@ -7,6 +7,8 @@ from novae_api.api.routes.jobs import get_ranking_job_service, is_job_authorized
 from novae_api.models.common import CacheState, JobState, JobStatus
 from novae_api.models.multibagger import PotentialRanking, PotentialReadResponse
 from novae_api.providers.astock.cninfo import CninfoProvider
+from novae_api.providers.astock.eastmoney import EastmoneyClient, EastmoneyMarketProvider
+from novae_api.providers.astock.eastmoney_signals import EastmoneySignalSnapshotProvider
 from novae_api.providers.astock.fundamentals import (
     MootdxFinancialProvider,
     SinaFinancialProvider,
@@ -16,13 +18,15 @@ from novae_api.providers.astock.history import (
     BaiduKlineProvider,
     MootdxKlineProvider,
 )
+from novae_api.providers.astock.router import AStockMarketRouter, AStockSignalRouter
+from novae_api.providers.astock.sina import SinaMarketProvider
+from novae_api.providers.astock.sina_signals import SinaSignalSnapshotProvider
 from novae_api.providers.astock.tencent import TencentQuoteProvider
-from novae_api.providers.astock.ths import ThsProvider
 from novae_api.services.eligibility import EligibilityPolicy
 from novae_api.services.fundamentals import FundamentalsService
 from novae_api.services.multibagger_service import SCORE_VERSION, MultibaggerService
 from novae_api.services.quote_cache import QuoteSnapshotCache
-from novae_api.services.radar_service import ThsRadarEnrichmentProvider
+from novae_api.services.radar_enrichment import AStockRadarEnrichmentProvider
 from novae_api.services.ranking_jobs import (
     JobAuthorizationRequired,
     RankingJobService,
@@ -35,6 +39,23 @@ router = APIRouter(tags=["potential"])
 
 
 def create_multibagger_service() -> MultibaggerService:
+    eastmoney = EastmoneyClient()
+    enrichment = AStockRadarEnrichmentProvider(
+        signals=AStockSignalRouter(
+            providers=[
+                EastmoneySignalSnapshotProvider(client=eastmoney),
+                SinaSignalSnapshotProvider(),
+            ]
+        ),
+        market=AStockMarketRouter(
+            board_providers=[
+                EastmoneyMarketProvider(client=eastmoney),
+                SinaMarketProvider(),
+            ],
+            sentiment_provider=EastmoneyMarketProvider(client=eastmoney),
+        ),
+        hot_reasons=None,
+    )
     universe = UniverseService(
         master_provider=CninfoProvider(),
         quote_cache=QuoteSnapshotCache(
@@ -54,7 +75,7 @@ def create_multibagger_service() -> MultibaggerService:
             [MootdxKlineProvider(), BaiduKlineProvider()],
             ttl_seconds=600,
         ),
-        enrichment=ThsRadarEnrichmentProvider(ThsProvider()),
+        enrichment=enrichment,
         candidate_limit=300,
         deep_limit=120,
         top_n=100,
@@ -141,7 +162,7 @@ def read_potential(
     ):
         latest_job = _start_internal_rebuild(request, jobs, latest_job)
         refresh_warning = (
-            "长线策略已升级，正在重算斐波那契趋势确认"
+            "长线策略已升级，正在重算行业景气与趋势确认"
             if version_outdated
             else "中长期榜单正在后台更新"
         )

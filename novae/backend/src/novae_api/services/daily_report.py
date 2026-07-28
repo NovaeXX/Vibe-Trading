@@ -9,6 +9,7 @@ from typing import Protocol
 from novae_api.models.news_report import (
     AnalysisStatus,
     DailyNewsReportContent,
+    ImpactDirection,
     NewsEvent,
     NewsImpactAnalysisResult,
 )
@@ -112,6 +113,24 @@ class DailyReportService:
             )
 
         warnings = list(window.warnings)
+        untranslated_ids = tuple(dict.fromkeys(
+            item.id
+            for item in sorted(
+                window.items,
+                key=lambda item: (item.important, item.published_at),
+                reverse=True,
+            )
+            if not item.has_localized_content
+        ))[: self._max_events]
+        translate_missing = getattr(self._news, "translate_missing", None)
+        if untranslated_ids and callable(translate_missing):
+            warnings.extend(translate_missing(untranslated_ids))
+            refreshed_window = self._news.load(as_of=generated_at)
+            if refreshed_window.freshness is NewsFreshness.FRESH:
+                window = refreshed_window
+                warnings.extend(window.warnings)
+            else:
+                warnings.append("补译后新闻窗口不可用，继续使用首次加载的新闻")
         stocks = self._load_stocks(warnings)
         source_events = build_news_events(window.items, stocks=stocks)
         report_events = self._select_material_events(source_events)
@@ -129,23 +148,36 @@ class DailyReportService:
                 warnings=("当前窗口没有能映射到投资对象的新闻事件",),
             )
         warnings.extend(analysis.warnings)
+        analyzed_event_count = len(analysis.events)
+        visible_events = (
+            tuple(
+                event
+                for event in analysis.events
+                if event.direction in {
+                    ImpactDirection.BULLISH,
+                    ImpactDirection.BEARISH,
+                }
+            )
+            if analysis.status is AnalysisStatus.COMPLETED
+            else analysis.events
+        )
         unique_warnings = list(dict.fromkeys(warnings))
         content = DailyNewsReportContent(
             generated_at=generated_at,
             window_start=window.start,
             window_end=window.end,
             source_news_count=len(window.items),
-            retained_event_count=len(analysis.events),
+            retained_event_count=len(visible_events),
             status=analysis.status,
-            events=list(analysis.events),
+            events=list(visible_events),
             warnings=unique_warnings,
         )
         news_fingerprint = self._window_fingerprint(window)
         content_hash = hashlib.sha256(
-            f"news-report-v2:{news_fingerprint}:{analysis.status.value}".encode("utf-8")
+            f"news-report-v3:{news_fingerprint}:{analysis.status.value}".encode("utf-8")
         ).hexdigest()
-        category_counts = Counter(event.category.value for event in analysis.events)
-        direction_counts = Counter(event.direction.value for event in analysis.events)
+        category_counts = Counter(event.category.value for event in visible_events)
+        direction_counts = Counter(event.direction.value for event in visible_events)
         metadata = {
             "window_start": window.start.isoformat(),
             "window_end": window.end.isoformat(),
@@ -153,7 +185,8 @@ class DailyReportService:
             "news_freshness": window.freshness.value,
             "source_news_count": len(window.items),
             "matched_event_count": len(source_events),
-            "retained_event_count": len(analysis.events),
+            "analyzed_event_count": analyzed_event_count,
+            "retained_event_count": len(visible_events),
             "analysis_status": analysis.status.value,
             "news_fingerprint": news_fingerprint,
             "category_counts": dict(category_counts),

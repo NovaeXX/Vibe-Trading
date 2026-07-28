@@ -348,7 +348,7 @@ describe("RadarPage", () => {
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
-      "机会分",
+      "短线机会分",
       "价格 / 涨跌",
       "操作建议",
     ]);

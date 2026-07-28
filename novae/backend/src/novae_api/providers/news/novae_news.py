@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
@@ -73,6 +75,35 @@ class NovaeNewsProvider:
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
+
+    def ensure_translated(self, news_ids: Iterable[str]) -> tuple[str, ...]:
+        unique_ids = tuple(dict.fromkeys(
+            value.strip() for value in news_ids if value.strip()
+        ))[:60]
+        if not unique_ids:
+            return ()
+
+        def translate(news_id: str) -> str | None:
+            try:
+                response = self._client.get(
+                    f"{self._base_url}/api/translate",
+                    params={"id": news_id},
+                    timeout=self._timeout,
+                )
+                response.raise_for_status()
+                payload = response.json()
+            except (httpx.HTTPError, ValueError) as error:
+                return f"新闻 {news_id} 翻译请求失败: {str(error)[:120]}"
+            if not isinstance(payload, dict) or payload.get("status") != "ok":
+                return f"新闻 {news_id} 翻译未完成"
+            return None
+
+        with ThreadPoolExecutor(
+            max_workers=min(4, len(unique_ids)),
+            thread_name_prefix="novae-news-translate",
+        ) as executor:
+            results = executor.map(translate, unique_ids)
+            return tuple(warning for warning in results if warning is not None)
 
     def fetch_window(
         self,

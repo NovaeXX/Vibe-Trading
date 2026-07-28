@@ -167,3 +167,31 @@ def test_irrelevant_news_without_investable_target_is_dropped() -> None:
     )
 
     assert events == ()
+
+
+def test_news_event_keeps_the_complete_source_body() -> None:
+    full_body = "中际旭创公告。" + "完整正文" * 900
+    events = build_news_events(
+        [item("long", full_body)],
+        stocks=[StockEntity(code="300308", name="中际旭创")],
+    )
+
+    assert len(events) == 1
+    assert events[0].summary == full_body
+    assert not events[0].summary.endswith("...")
+
+
+def test_chinese_title_does_not_mask_an_untranslated_english_body() -> None:
+    news = NewsItem(
+        id="partial",
+        title="HBM demand update",
+        title_cn="HBM需求更新",
+        content="HBM demand accelerated as AI server shipments expanded.",
+        published_at=NOW,
+        important=True,
+    )
+
+    events = build_news_events([news])
+
+    assert len(events) == 1
+    assert events[0].translated is False

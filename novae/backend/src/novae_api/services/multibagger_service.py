@@ -26,7 +26,7 @@ from novae_api.scoring.radar import calculate_technical, score_liquidity, score_
 from novae_api.services.radar_service import RadarEnrichment, RadarEnrichmentProvider
 from novae_api.services.trading_calendar import ChinaTradingCalendar
 
-SCORE_VERSION = "potential-v1.1.0"
+SCORE_VERSION = "potential-v1.2.0"
 METHOD_NOTE = "面向未来 6-24 个月的研究候选排序；缺失维度按 0 分处理，不构成收益承诺。"
 
 

@@ -1,7 +1,8 @@
-import hashlib
-import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
+import re
 from typing import Protocol
 
 from novae_api.providers.base import ProviderResult
@@ -64,6 +65,11 @@ class NewsItem:
         )
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
+    @property
+    def has_localized_content(self) -> bool:
+        body = self.content_cn or self.content or self.title_cn or self.title
+        return bool(re.search(r"[\u3400-\u9fff]", body))
+
 
 class NewsProvider(Protocol):
     def fetch_window(
@@ -71,3 +77,5 @@ class NewsProvider(Protocol):
         start: datetime,
         end: datetime,
     ) -> ProviderResult[list[NewsItem]]: ...
+
+    def ensure_translated(self, news_ids: Iterable[str]) -> tuple[str, ...]: ...

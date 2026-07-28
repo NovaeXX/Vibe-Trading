@@ -17,6 +17,7 @@ export const structuredReport: DailyNewsReportContent = {
       category: "company",
       published_at: "2026-07-15T03:20:00Z",
       source_names: ["NOVAE NEWS"],
+      content: "中际旭创表示，AI 数据中心客户需求继续增长，并上调高速光模块出货预期。",
       summary: "AI 数据中心需求增长，对高速光模块订单形成正向支撑。",
       targets: [
         {
@@ -39,6 +40,7 @@ export const structuredReport: DailyNewsReportContent = {
       category: "commodity",
       published_at: "2026-07-15T03:10:00Z",
       source_names: ["NOVAE NEWS", "Market Wire"],
+      content: "欧佩克公布新的供应安排后，布伦特原油价格走高，市场重新评估短期供应缺口。",
       summary: "供应收缩预期推动原油价格走强。",
       targets: [
         {
