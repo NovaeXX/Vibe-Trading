@@ -5,9 +5,9 @@
 ## 1. 一句话状态
 
 - NOVAE 已作为独立 A 股投研网页系统上线：<https://36.151.146.124/>。
-- 当前生产版本：`/opt/novae/releases/20260721-29ae620`，服务 `novae-api.service`，日报 timer 已启用。
-- 当前 Git 分支：`feature/mobile-decision-news-workspace`。
-- 移动端决策卡、自选持仓诊股、日报定时生成、产业去重和实时状态降级已完成代码与全量测试。
+- 当前生产版本：`/opt/novae/releases/20260729-cdf1146b`，服务 `novae-api.service`，日报 timer 已启用。
+- 当前 Git 分支：`feature/scoring-news-report-quality`。
+- 行业景气分、自选机会分统一、新闻正文与方向筛选已完成代码、全量测试和生产验收。
 - 旧 Berkshire/Vibe AI 投研系统暂停维护，活动产品代码只看 `novae/`。
 
 ## 2. 项目目标与范围
@@ -111,14 +111,16 @@ E:\AI\项目\berkshire
 
 ### 正在开发
 
-- 当前代码、全量回归、生产发布、接口冒烟和日报命令级验收已完成；仍需观察首个交易日 08:30 的真实自动生成结果。
+- 当前代码、全量回归、生产发布、接口冒烟和 08:30 日报验收已完成。
+- NOVAE News 翻译链已于 2026-08-02 修复阿里云 `FormatType` 参数，并为全失败批次增加 30-300 秒指数退避；生产最新 100 条新闻翻译缺失为 0。对应源码在 `E:\AI\项目\Tranding` 分支 `fix/novae-news-translation`，提交 `805a57f`、`6aa3609`。
+- 金元证券 QMT/miniQMT Level-2 接入暂缓，等待客户经理确认权限、客户端版本、行情范围与接口申请方式；确认前不得把免费 Level-1 数据描述为逐笔撤单数据。
 - 未跟踪的 `.tmp/`、`.pnpm-store/`、`novae/frontend/pnpm-lock.yaml`、`novae/frontend/pnpm-workspace.yaml` 是本地验收或误触 pnpm 生成物，不属于产品提交，不得误纳入发布。
 
 ### 下一步优先级
 
 1. **P0 交易时段巡检**：在盘前、盘中、午间、收盘后分别核对 `trade_date`、`as_of`、价格、涨跌幅、稳定评分、盘中时机和 30 秒刷新；发现问题先写回归测试再修复。
 2. **P0 数据真实性守门**：持续抽样与交易所/券商公开行情对照；上游失败时显示缓存时间或不可用，不得使用样例数据、随机值或无标签降级值。
-3. **P1 日报实盘验证**：确认 `novae-daily-report.timer` 在交易日 08:30 触发一次，页面进入不生成；核对 4 类筛选、新闻窗口、实体映射和历史版本。
+3. **P1 日报持续巡检**：确认 `novae-daily-report.timer` 每个交易日 08:30 只触发一次；抽查中文正文、4 类筛选、新闻窗口、实体映射和历史版本。
 4. **P1 跨设备自选**：若确实需要跨设备，再验证授权码登录、服务器同步和退出；匿名状态出现 `/watchlists` 401 是预期的本地回落，不是页面故障。
 5. **P2 性能**：当前 ECharts 日 K 为懒加载，但构建有约 586 KB 的独立 K 线 chunk 警告；只有实测影响加载时再拆包。
 6. **P2 Git 收口**：稳定运行一段时间后再决定是否合并到 `main`；不要未经确认删除当前功能分支。
@@ -197,6 +199,7 @@ E:\AI\项目\berkshire
 - 历史胜率目前经常显示“样本不足”，因为策略信号不足 30 个样本；这是正确行为，不得填默认胜率。
 - 匿名访问会收到服务器自选接口 401，前端自动转为本地自选；只有用户明确要求跨设备同步时才需要授权。
 - NOVAE News 的原始英文标题可能保留英文；中文摘要和影响结论由分析层输出。不要未经证据翻译或改写原始事实。
+- NOVAE News 当前可用翻译主通道是阿里云；DeepL 配额已满、百度通用余额不足、百度 AI 未授权、Worker 曾被限流。若再次缺译，先查 `news-web.service` 引擎计数和日志，不要在 NOVAE 日报层伪造译文。
 - K 线 chunk 体积有构建警告，但已懒加载，不阻塞市场总览首屏。
 - Codex 内置浏览器曾出现客户端闪退，后续视觉 QA 按根目录 `AGENTS.md`：先做不超过 10 秒健康检查，仅恢复一次；失败则用静态预览或外部浏览器，不反复长时间等待。
 - 生产公网是 IP HTTPS，证书由 `novae-ip-cert-renew.timer` 定时续期；不要因普通前端发布修改 Nginx 或证书。
@@ -237,20 +240,21 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 & "E:\AI\node.js\npm.cmd" --prefix novae/frontend run build
 ```
 
-最后一次完整验证结果：后端 `428 passed`；前端 `29` 个测试文件、`113 passed`；TypeScript 类型检查和生产构建成功。构建仅保留 ECharts 大 chunk 警告。
+最后一次完整验证结果：后端 `476 passed`；前端 `31` 个测试文件、`151 passed`；TypeScript 类型检查和生产构建成功。构建仅保留应用与 K 线 chunk 超过 500 KB 的警告。
 
 ### 生产环境
 
 - 地址：<https://36.151.146.124/>
 - SSH：`ssh -i "E:\AI\项目\miyao7.pem" root@36.151.146.124`，密钥别名 `miyao7`。
 - API：`127.0.0.1:8770`；数据库：`/var/lib/novae/novae.db`。
-- 当前发布：`/opt/novae/releases/20260721-29ae620`。
-- 上一个完整回滚点：`/opt/novae/releases/20260721-66304ae`。
+- 当前发布：`/opt/novae/releases/20260729-cdf1146b`。
+- 发布前先读取三个线上 symlink；上一个回滚点以 `/opt/novae/releases/` 的实际目录为准，不使用本文旧路径猜测。
 - 发布方式：前端在本机构建；只打包 `backend/src`、`backend/pyproject.toml`、`frontend/dist`、`deploy`；上传为新 release，原子切换 `backend/frontend/deploy` symlink，只重启 `novae-api.service`。
 
 ## 11. Git 交接信息
 
-- 当前分支：`feature/mobile-decision-news-workspace`。
+- 当前分支：`feature/scoring-news-report-quality`。
+- 当前核心提交：`cdf1146b`，统一评分并提升新闻日报质量；生产已指向该提交对应 release。
 - 本轮核心提交：
   - `83b8828`：稳定研究评分与交易区间。
   - `b1e1dfd`：连续盘中时机评分。
