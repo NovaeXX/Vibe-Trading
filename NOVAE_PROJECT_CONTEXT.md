@@ -5,9 +5,9 @@
 ## 1. 一句话状态
 
 - NOVAE 已作为独立 A 股投研网页系统上线：<https://36.151.146.124/>。
-- 当前生产版本：`/opt/novae/releases/20260729-cdf1146b`，服务 `novae-api.service`，日报 timer 已启用。
-- 当前 Git 分支：`feature/scoring-news-report-quality`。
-- 行业景气分、自选机会分统一、新闻正文与方向筛选已完成代码、全量测试和生产验收。
+- 当前生产版本：`/opt/novae/releases/20260804-4e55e92d`，服务 `novae-api.service`，日报 timer 与竞价运行时均已启用。
+- 当前 Git 分支：`feature/auction-board-strategy`。
+- 短线页已增加“趋势选股 / 竞价打板”双模式；竞价功能已完成代码、全量测试、生产发布和闭市接口验收，下一步是在交易时段做首个完整影子运行。
 - 旧 Berkshire/Vibe AI 投研系统暂停维护，活动产品代码只看 `novae/`。
 
 ## 2. 项目目标与范围
@@ -19,7 +19,7 @@
 ### 当前产品范围
 
 1. **市场总览**：全球宏观、全球产业、AI 产业链；支持全部/A 股/美股/韩股/日股筛选。
-2. **实时雷达**：A 股短周期候选，深度候选 300，只展示前 100；盘中 30 秒刷新。
+2. **短线**：包含 A 股趋势选股和竞价打板。趋势候选深度 300、展示前 100；竞价策略在关键阶段按 1-2 秒刷新服务器快照。
 3. **高倍潜力**：A 股 6-24 个月候选，深度财务 120，只展示前 100。
 4. **自选股**：浏览器本地优先；授权后可同步服务器。
 5. **每日日报**：从上个 A 股交易日收盘到当前，读取 NOVAE News，按新闻类别和影响对象分析看涨/看跌/中性/待判断，并保存历史版本。
@@ -91,6 +91,14 @@ E:\AI\项目\berkshire
 - 列表操作建议收敛为：可入场、等待机会、暂不参与、风险回避；盘中行情缺失、过期或无时间戳统一降为等待确认，不再把技术性“数据不足”当作用户操作建议。可入场需要连续两个不同时间点确认，风险阻断立即生效。
 - 个股详情提供建议买入区间、目标区间、止损位和风险收益比；当前状态与静态触发规则分开展示，不构成收益承诺。
 
+### 竞价打板
+
+- 短线页支持“趋势选股 / 竞价打板”Tab，浏览器记忆上次停留位置；桌面表格和移动卡片共用筛选、排序与个股详情能力。
+- 数据使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告，不提供或伪装精确逐笔撤单、未匹配买卖量等 Level-2 字段。
+- 服务端单运行时刷新：09:15-09:25 为 2 秒，09:25-09:35 为 1 秒，09:35-10:30 为 4 秒，其他盘中为 20 秒，闭市为 300 秒；连续失败按 1/2/5/10 秒退避。
+- 09:25 冻结正式信号，开盘后只更新执行状态、风险与结果；页面轮询读取内存快照，不直接访问免费上游。
+- 胜率只属于整个策略版本 `auction-board-v1.0.0`，不是个股胜率；至少 30 个执行样本且覆盖 10 个交易日才展示正式结果，并同时保留基线、T+1/T+3/T+5 和最大回撤。
+
 ### 高倍潜力
 
 - 面向 6-24 个月，深度财务 120，只展示前 100。
@@ -111,19 +119,19 @@ E:\AI\项目\berkshire
 
 ### 正在开发
 
-- 当前代码、全量回归、生产发布、接口冒烟和 08:30 日报验收已完成。
+- 当前代码、全量回归、生产发布、接口冒烟和 08:30 日报验收已完成；竞价运行时已在生产启用，闭市阶段接口无降级、无错误。
 - NOVAE News 翻译链已于 2026-08-02 修复阿里云 `FormatType` 参数，并为全失败批次增加 30-300 秒指数退避；生产最新 100 条新闻翻译缺失为 0。对应源码在 `E:\AI\项目\Tranding` 分支 `fix/novae-news-translation`，提交 `805a57f`、`6aa3609`。
 - 金元证券 QMT/miniQMT Level-2 接入暂缓，等待客户经理确认权限、客户端版本、行情范围与接口申请方式；确认前不得把免费 Level-1 数据描述为逐笔撤单数据。
 - 未跟踪的 `.tmp/`、`.pnpm-store/`、`novae/frontend/pnpm-lock.yaml`、`novae/frontend/pnpm-workspace.yaml` 是本地验收或误触 pnpm 生成物，不属于产品提交，不得误纳入发布。
 
 ### 下一步优先级
 
-1. **P0 交易时段巡检**：在盘前、盘中、午间、收盘后分别核对 `trade_date`、`as_of`、价格、涨跌幅、稳定评分、盘中时机和 30 秒刷新；发现问题先写回归测试再修复。
-2. **P0 数据真实性守门**：持续抽样与交易所/券商公开行情对照；上游失败时显示缓存时间或不可用，不得使用样例数据、随机值或无标签降级值。
-3. **P1 日报持续巡检**：确认 `novae-daily-report.timer` 每个交易日 08:30 只触发一次；抽查中文正文、4 类筛选、新闻窗口、实体映射和历史版本。
-4. **P1 跨设备自选**：若确实需要跨设备，再验证授权码登录、服务器同步和退出；匿名状态出现 `/watchlists` 401 是预期的本地回落，不是页面故障。
-5. **P2 性能**：当前 ECharts 日 K 为懒加载，但构建有约 586 KB 的独立 K 线 chunk 警告；只有实测影响加载时再拆包。
-6. **P2 Git 收口**：稳定运行一段时间后再决定是否合并到 `main`；不要未经确认删除当前功能分支。
+1. **P0 竞价影子运行**：在下一个交易日 09:15-10:30 核对候选刷新、09:25 正式信号冻结、09:30-09:35 执行事件、退避与数据时间戳；当天不据此自动下单，发现问题先补回归测试。
+2. **P0 交易时段巡检**：在盘前、盘中、午间、收盘后分别核对趋势榜的 `trade_date`、`as_of`、价格、涨跌幅、稳定评分、盘中时机和 30 秒刷新。
+3. **P0 数据真实性守门**：持续抽样与交易所/券商公开行情对照；上游失败时显示缓存时间或不可用，不得使用样例数据、随机值或无标签降级值。
+4. **P1 策略复盘**：按策略版本累计正式信号、执行覆盖率、基线和 T+1/T+3/T+5；不足 30 个执行样本或 10 个交易日不得显示胜率。
+5. **P1 日报持续巡检**：确认 `novae-daily-report.timer` 每个交易日 08:30 只触发一次；抽查中文正文、4 类筛选、新闻窗口、实体映射和历史版本。
+6. **P2 性能与 Git 收口**：K 线 chunk 只有实测影响首屏时再拆包；稳定运行后再决定是否合并到 `main`。
 
 ## 6. 关键技术与运行流程
 
@@ -179,6 +187,11 @@ E:\AI\项目\berkshire
 | `novae/backend/src/novae_api/services/radar_timing_state.py` | 入场状态连续确认、迟滞、过期和失效重置 |
 | `novae/backend/src/novae_api/scoring/confidence.py` | 确信度和历史胜率 |
 | `novae/backend/src/novae_api/scoring/risk_gate.py` | 风险闸门 |
+| `novae/backend/src/novae_api/scoring/auction_board.py` | 竞价五维评分、正式信号与风险门槛 |
+| `novae/backend/src/novae_api/services/auction_pipeline.py` | 竞价候选、板块、龙虎榜和公告证据装配 |
+| `novae/backend/src/novae_api/services/auction_runtime.py` | 竞价阶段、刷新节奏、退避和执行状态 |
+| `novae/backend/src/novae_api/services/auction_performance.py` | 整套竞价策略样本和历史表现 |
+| `novae/backend/src/novae_api/storage/auction_signals.py` | 竞价信号、执行事件和结果持久化 |
 | `novae/backend/src/novae_api/scoring/multibagger.py` | 高倍潜力算法 |
 | `novae/backend/src/novae_api/services/daily_report.py` | 新闻日报生成和版本保存 |
 | `novae/backend/src/novae_api/services/scheduled_daily_report.py` | 交易日、08:30 窗口、当日去重和运行中守卫 |
@@ -186,6 +199,7 @@ E:\AI\项目\berkshire
 | `novae/frontend/src/app/App.tsx` | 五个主页面入口 |
 | `novae/frontend/src/pages/MarketOverview.tsx` | 市场总览和跨市场筛选 |
 | `novae/frontend/src/pages/Radar.tsx` | 实时雷达 |
+| `novae/frontend/src/pages/AuctionBoard.tsx` | 竞价打板工作区、轮询、筛选和详情 |
 | `novae/frontend/src/pages/Multibagger.tsx` | 高倍潜力 |
 | `novae/frontend/src/pages/Watchlist.tsx` | 自选股 |
 | `novae/frontend/src/pages/DailyReport.tsx` | 每日日报与历史入口 |
@@ -197,6 +211,7 @@ E:\AI\项目\berkshire
 
 - 外部免费数据源会限流、断连或延迟；这是主要运营风险。修复时优先增强重试、备用源、时间戳和显式不可用状态，不要编造结果。
 - 历史胜率目前经常显示“样本不足”，因为策略信号不足 30 个样本；这是正确行为，不得填默认胜率。
+- 竞价功能首次在闭市后上线时 `rows=0` 是正常状态；正式候选只在交易日竞价阶段生成，必须完成下一交易日影子运行后才能判断真实数据完整性。
 - 匿名访问会收到服务器自选接口 401，前端自动转为本地自选；只有用户明确要求跨设备同步时才需要授权。
 - NOVAE News 的原始英文标题可能保留英文；中文摘要和影响结论由分析层输出。不要未经证据翻译或改写原始事实。
 - NOVAE News 当前可用翻译主通道是阿里云；DeepL 配额已满、百度通用余额不足、百度 AI 未授权、Worker 曾被限流。若再次缺译，先查 `news-web.service` 引擎计数和日志，不要在 NOVAE 日报层伪造译文。
@@ -240,22 +255,27 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 & "E:\AI\node.js\npm.cmd" --prefix novae/frontend run build
 ```
 
-最后一次完整验证结果：后端 `476 passed`；前端 `31` 个测试文件、`151 passed`；TypeScript 类型检查和生产构建成功。构建仅保留应用与 K 线 chunk 超过 500 KB 的警告。
+最后一次完整验证结果：后端 `522 passed`；前端 `34` 个测试文件、`166 passed`；TypeScript 类型检查和生产构建成功。构建仅保留应用与 K 线 chunk 超过 500 KB 的警告。
 
 ### 生产环境
 
 - 地址：<https://36.151.146.124/>
 - SSH：`ssh -i "E:\AI\项目\miyao7.pem" root@36.151.146.124`，密钥别名 `miyao7`。
 - API：`127.0.0.1:8770`；数据库：`/var/lib/novae/novae.db`。
-- 当前发布：`/opt/novae/releases/20260729-cdf1146b`。
+- 当前发布：`/opt/novae/releases/20260804-4e55e92d`；上一回滚点为 `/opt/novae/releases/20260729-cdf1146b`。
 - 发布前先读取三个线上 symlink；上一个回滚点以 `/opt/novae/releases/` 的实际目录为准，不使用本文旧路径猜测。
 - 发布方式：前端在本机构建；只打包 `backend/src`、`backend/pyproject.toml`、`frontend/dist`、`deploy`；上传为新 release，原子切换 `backend/frontend/deploy` symlink，只重启 `novae-api.service`。
 
 ## 11. Git 交接信息
 
-- 当前分支：`feature/scoring-news-report-quality`。
-- 当前核心提交：`cdf1146b`，统一评分并提升新闻日报质量；生产已指向该提交对应 release。
+- 当前分支：`feature/auction-board-strategy`。
+- 当前生产核心提交：`4e55e92d`；生产 release 包含截至该提交的竞价策略、运行时、API、页面与运维保护。
 - 本轮核心提交：
+  - `cbf9e184..039825da`：竞价策略规格、指标口径与实施计划。
+  - `408f476b..4034a666`：竞价合同、存储、候选、评分、执行、绩效与 API。
+  - `6794c0a9`：免费 Level-1 市场、板块、龙虎榜和公告证据装配。
+  - `a106379c`：短线双模式竞价工作区和桌面/移动端交互。
+  - `4e55e92d`：生产启用、Level-1 边界说明和轮询性能保护。
   - `83b8828`：稳定研究评分与交易区间。
   - `b1e1dfd`：连续盘中时机评分。
   - `2b01c60..6affff9`：入场状态迟滞、过期、指纹和失败失效。
@@ -291,5 +311,5 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
 - 涉及 UI/交互时调用 Product Design 插件，保持当前深绿荧光绿高密度风格并完成桌面、平板、移动端视觉回归；浏览器选择遵循根目录 `AGENTS.md` 的 10 秒健康检查规则。
 - 修改前先写或补回归测试，完成后运行后端全量测试、前端全量测试和生产构建；分阶段 commit，并按现有 NOVAE release/symlink 流程部署，只重启 novae-api.service。
 
-本次具体任务：<在这里填写新需求；若暂时没有，先执行 NOVAE_PROJECT_CONTEXT.md 的“下一步优先级”第 1 项交易时段数据巡检，并报告证据和发现。>
+本次具体任务：<在这里填写新需求；若暂时没有，优先执行 NOVAE_PROJECT_CONTEXT.md 的“P0 竞价影子运行”，核对 09:15 候选、09:25 冻结、09:30 执行和策略样本记录，并报告真实数据证据。>
 ```
