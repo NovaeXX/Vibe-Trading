@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from novae_api.api.routes.auth import is_request_authorized, router as auth_router
+from novae_api.api.routes.auction import router as auction_router
 from novae_api.api.routes.diagnosis import router as diagnosis_router
 from novae_api.api.routes.decisions import router as decisions_router
 from novae_api.api.routes.health import router as health_router
@@ -48,6 +49,7 @@ app = FastAPI(
 )
 app.state.job_authorizer = is_request_authorized
 app.include_router(auth_router, prefix=settings.api_prefix)
+app.include_router(auction_router, prefix=settings.api_prefix)
 app.include_router(diagnosis_router, prefix=settings.api_prefix)
 app.include_router(decisions_router, prefix=settings.api_prefix)
 app.include_router(health_router, prefix=settings.api_prefix)
