@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -143,6 +143,67 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_portfolio_positions_owner_updated
         ON portfolio_positions(owner_id, updated_at DESC)
+        """,
+    ),
+    7: (
+        """
+        CREATE TABLE auction_signals (
+            id TEXT PRIMARY KEY,
+            trade_date TEXT NOT NULL,
+            code TEXT NOT NULL,
+            exchange TEXT NOT NULL CHECK (exchange IN ('SH', 'SZ')),
+            name TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            score REAL NOT NULL CHECK (score >= 0 AND score <= 100),
+            formal_state TEXT NOT NULL CHECK (
+                formal_state IN (
+                    'triggered', 'confirm_open', 'weak', 'blocked',
+                    'untradeable', 'incomplete'
+                )
+            ),
+            breakdown_json TEXT NOT NULL,
+            final_auction_json TEXT NOT NULL,
+            risk_gate TEXT NOT NULL CHECK (risk_gate IN ('passed', 'caution', 'blocked')),
+            risk_flags_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            UNIQUE(trade_date, code, strategy_version)
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_signals_version_date
+        ON auction_signals(strategy_version, trade_date DESC, score DESC)
+        """,
+        """
+        CREATE TABLE auction_execution_events (
+            id TEXT PRIMARY KEY,
+            signal_id TEXT NOT NULL REFERENCES auction_signals(id) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (state IN ('allow', 'wait', 'cancel', 'untradeable')),
+            source_timestamp TEXT NOT NULL,
+            reference_price REAL CHECK (reference_price IS NULL OR reference_price > 0),
+            reason TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_execution_signal_time
+        ON auction_execution_events(signal_id, source_timestamp ASC)
+        """,
+        """
+        CREATE TABLE auction_outcomes (
+            signal_id TEXT PRIMARY KEY REFERENCES auction_signals(id) ON DELETE CASCADE,
+            executable INTEGER NOT NULL CHECK (executable IN (0, 1)),
+            exclusion_reason TEXT,
+            entry_timestamp TEXT,
+            entry_price REAL CHECK (entry_price IS NULL OR entry_price > 0),
+            return_1d REAL,
+            return_3d REAL,
+            return_5d REAL,
+            max_favorable_1d REAL,
+            max_adverse_1d REAL,
+            next_day_limit_up INTEGER CHECK (next_day_limit_up IS NULL OR next_day_limit_up IN (0, 1)),
+            completed_at TEXT NOT NULL
+        )
         """,
     ),
 }

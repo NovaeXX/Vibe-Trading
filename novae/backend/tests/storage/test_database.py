@@ -21,6 +21,9 @@ EXPECTED_TABLES = {
     "auth_sessions",
     "cache_meta",
     "portfolio_positions",
+    "auction_signals",
+    "auction_execution_events",
+    "auction_outcomes",
 }
 
 
