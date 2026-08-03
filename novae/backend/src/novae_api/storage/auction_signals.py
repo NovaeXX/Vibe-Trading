@@ -76,9 +76,29 @@ def _row_to_outcome(row: sqlite3.Row) -> AuctionOutcome:
             else None
         ),
         entry_price=float(row["entry_price"]) if row["entry_price"] is not None else None,
+        baseline_open_price=(
+            float(row["baseline_open_price"])
+            if row["baseline_open_price"] is not None
+            else None
+        ),
         return_1d=float(row["return_1d"]) if row["return_1d"] is not None else None,
         return_3d=float(row["return_3d"]) if row["return_3d"] is not None else None,
         return_5d=float(row["return_5d"]) if row["return_5d"] is not None else None,
+        baseline_return_1d=(
+            float(row["baseline_return_1d"])
+            if row["baseline_return_1d"] is not None
+            else None
+        ),
+        baseline_return_3d=(
+            float(row["baseline_return_3d"])
+            if row["baseline_return_3d"] is not None
+            else None
+        ),
+        baseline_return_5d=(
+            float(row["baseline_return_5d"])
+            if row["baseline_return_5d"] is not None
+            else None
+        ),
         max_favorable_1d=(
             float(row["max_favorable_1d"])
             if row["max_favorable_1d"] is not None
@@ -216,18 +236,24 @@ class AuctionSignalStore:
                 """
                 INSERT INTO auction_outcomes (
                     signal_id, executable, exclusion_reason, entry_timestamp,
-                    entry_price, return_1d, return_3d, return_5d,
+                    entry_price, baseline_open_price,
+                    return_1d, return_3d, return_5d,
+                    baseline_return_1d, baseline_return_3d, baseline_return_5d,
                     max_favorable_1d, max_adverse_1d, next_day_limit_up,
                     completed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(signal_id) DO UPDATE SET
                     executable = excluded.executable,
                     exclusion_reason = excluded.exclusion_reason,
                     entry_timestamp = excluded.entry_timestamp,
                     entry_price = excluded.entry_price,
+                    baseline_open_price = excluded.baseline_open_price,
                     return_1d = excluded.return_1d,
                     return_3d = excluded.return_3d,
                     return_5d = excluded.return_5d,
+                    baseline_return_1d = excluded.baseline_return_1d,
+                    baseline_return_3d = excluded.baseline_return_3d,
+                    baseline_return_5d = excluded.baseline_return_5d,
                     max_favorable_1d = excluded.max_favorable_1d,
                     max_adverse_1d = excluded.max_adverse_1d,
                     next_day_limit_up = excluded.next_day_limit_up,
@@ -241,9 +267,13 @@ class AuctionSignalStore:
                     if outcome.entry_timestamp is not None
                     else None,
                     outcome.entry_price,
+                    outcome.baseline_open_price,
                     outcome.return_1d,
                     outcome.return_3d,
                     outcome.return_5d,
+                    outcome.baseline_return_1d,
+                    outcome.baseline_return_3d,
+                    outcome.baseline_return_5d,
                     outcome.max_favorable_1d,
                     outcome.max_adverse_1d,
                     (

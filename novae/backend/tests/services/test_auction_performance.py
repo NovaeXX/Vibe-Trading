@@ -1,0 +1,119 @@
+from datetime import date, datetime, timedelta, timezone
+
+from novae_api.models.auction import (
+    AuctionFormalState,
+    AuctionOutcome,
+    AuctionScoreBreakdown,
+    AuctionSignal,
+    FinalAuctionSnapshot,
+)
+from novae_api.models.common import RiskGate
+from novae_api.services.auction_performance import AuctionPerformanceService
+
+
+def make_signal(index: int, *, version: str = "auction-board-v1.0.0") -> AuctionSignal:
+    trade_date = date(2026, 6, 1) + timedelta(days=index // 3)
+    code = f"{600000 + index:06d}"
+    return AuctionSignal(
+        id=f"signal-{version}-{index}",
+        trade_date=trade_date,
+        code=code,
+        exchange="SH",
+        name=f"样本{index}",
+        strategy_version=version,
+        score=76,
+        formal_state=AuctionFormalState.TRIGGERED,
+        breakdown=AuctionScoreBreakdown(
+            market_sentiment=15,
+            sector_strength=15,
+            previous_board=20,
+            final_auction=18,
+            popularity_fund=8,
+            total=76,
+        ),
+        final_auction=FinalAuctionSnapshot(
+            trade_date=trade_date,
+            source_timestamp=datetime.combine(
+                trade_date,
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            ),
+            price=10,
+            previous_close=9.5,
+            limit_up=10.45,
+            volume=1,
+            amount=1,
+            source="test",
+        ),
+        risk_gate=RiskGate.PASSED,
+        created_at=datetime.combine(trade_date, datetime.min.time(), tzinfo=timezone.utc),
+    )
+
+
+def make_outcome(signal_id: str, index: int) -> AuctionOutcome:
+    positive = index % 2 == 0
+    value = 2.0 if positive else -1.0
+    return AuctionOutcome(
+        signal_id=signal_id,
+        executable=True,
+        entry_timestamp=datetime(2026, 6, 1, 1, 31, tzinfo=timezone.utc),
+        entry_price=10,
+        baseline_open_price=9.9,
+        return_1d=value,
+        return_3d=value + 0.5,
+        return_5d=value + 1,
+        baseline_return_1d=value - 0.2,
+        baseline_return_3d=value + 0.3,
+        baseline_return_5d=value + 0.8,
+        max_favorable_1d=3,
+        max_adverse_1d=-2,
+        next_day_limit_up=positive,
+        completed_at=datetime(2026, 7, 1, tzinfo=timezone.utc),
+    )
+
+
+class StaticStore:
+    def __init__(self, count: int) -> None:
+        self.signals = [make_signal(index) for index in range(count)]
+        self.signals.append(make_signal(99, version="auction-board-v2.0.0"))
+        self.outcomes = {
+            item.id: make_outcome(item.id, index)
+            for index, item in enumerate(self.signals)
+        }
+
+    def list_signals(self, *, trade_date=None, strategy_version=None):
+        return [
+            item
+            for item in self.signals
+            if strategy_version is None or item.strategy_version == strategy_version
+        ]
+
+    def get_outcome(self, signal_id):
+        return self.outcomes.get(signal_id)
+
+    def list_execution_events(self, signal_id):
+        return []
+
+
+def test_win_rate_hidden_before_sample_threshold() -> None:
+    result = AuctionPerformanceService(StaticStore(29)).summarize(
+        "auction-board-v1.0.0"
+    )
+
+    assert result.execution_sample_count == 29
+    assert result.ready is False
+    assert result.win_rate_1d is None
+
+
+def test_performance_is_strategy_wide_and_version_isolated() -> None:
+    result = AuctionPerformanceService(StaticStore(30)).summarize(
+        "auction-board-v1.0.0"
+    )
+
+    assert result.strategy_version == "auction-board-v1.0.0"
+    assert result.execution_sample_count == 30
+    assert result.covered_trade_days == 10
+    assert result.ready is True
+    assert result.win_rate_1d == 50.0
+    assert result.daily_equal_weight_win_rate == 50.0
+    assert not hasattr(result, "symbol")

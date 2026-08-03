@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -205,5 +205,11 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             completed_at TEXT NOT NULL
         )
         """,
+    ),
+    8: (
+        "ALTER TABLE auction_outcomes ADD COLUMN baseline_open_price REAL",
+        "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_1d REAL",
+        "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_3d REAL",
+        "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_5d REAL",
     ),
 }

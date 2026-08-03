@@ -184,9 +184,13 @@ class AuctionOutcome(ContractModel):
     exclusion_reason: str | None = None
     entry_timestamp: datetime | None = None
     entry_price: float | None = Field(default=None, gt=0)
+    baseline_open_price: float | None = Field(default=None, gt=0)
     return_1d: float | None = None
     return_3d: float | None = None
     return_5d: float | None = None
+    baseline_return_1d: float | None = None
+    baseline_return_3d: float | None = None
+    baseline_return_5d: float | None = None
     max_favorable_1d: float | None = None
     max_adverse_1d: float | None = None
     next_day_limit_up: bool | None = None
@@ -203,3 +207,32 @@ class AuctionOutcome(ContractModel):
         if not self.executable and not self.exclusion_reason:
             raise ValueError("non-executable outcome requires exclusion reason")
         return self
+
+
+class AuctionPerformance(ContractModel):
+    strategy_version: str = Field(min_length=1)
+    formal_signal_count: int = Field(ge=0)
+    triggered_signal_count: int = Field(ge=0)
+    execution_sample_count: int = Field(ge=0)
+    baseline_sample_count: int = Field(ge=0)
+    covered_trade_days: int = Field(ge=0)
+    ready: bool
+    minimum_samples: int = Field(default=30, ge=1)
+    minimum_trade_days: int = Field(default=10, ge=1)
+    win_rate_1d: float | None = Field(default=None, ge=0, le=100)
+    win_rate_3d: float | None = Field(default=None, ge=0, le=100)
+    win_rate_5d: float | None = Field(default=None, ge=0, le=100)
+    baseline_win_rate_1d: float | None = Field(default=None, ge=0, le=100)
+    average_return_1d: float | None = None
+    median_return_1d: float | None = None
+    average_return_3d: float | None = None
+    average_return_5d: float | None = None
+    average_max_favorable_1d: float | None = None
+    average_max_adverse_1d: float | None = None
+    daily_equal_weight_win_rate: float | None = Field(default=None, ge=0, le=100)
+    next_day_limit_up_rate: float | None = Field(default=None, ge=0, le=100)
+    execution_coverage_pct: float | None = Field(default=None, ge=0, le=100)
+    cancel_count: int = Field(ge=0)
+    untradeable_count: int = Field(ge=0)
+    missed_opportunity_rate: float | None = Field(default=None, ge=0, le=100)
+    maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
