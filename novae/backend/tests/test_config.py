@@ -58,3 +58,22 @@ def test_global_market_credentials_are_optional_and_redacted(monkeypatch) -> Non
     assert "alpaca-private-id" not in dumped
     assert "alpaca-private-secret" not in dumped
     assert "jquants-private-key" not in dumped
+
+
+def test_auction_runtime_is_disabled_by_default_in_local_tests() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.auction_runtime_enabled is False
+    assert settings.auction_strategy_version == "auction-board-v1.0.0"
+    assert settings.auction_candidate_limit == 80
+
+
+def test_auction_candidate_limit_is_bounded(monkeypatch) -> None:
+    monkeypatch.setenv("NOVAE_AUCTION_CANDIDATE_LIMIT", "500")
+
+    try:
+        Settings(_env_file=None)
+    except ValueError as error:
+        assert "auction_candidate_limit" in str(error)
+    else:
+        raise AssertionError("candidate limit above 100 must be rejected")

@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     alpaca_api_key_id: SecretStr | None = None
     alpaca_api_secret_key: SecretStr | None = None
     jquants_api_key: SecretStr | None = None
+    auction_runtime_enabled: bool = False
+    auction_strategy_version: str = "auction-board-v1.0.0"
+    auction_candidate_limit: int = Field(default=80, ge=1, le=100)
 
     @field_validator("database_path", mode="before")
     @classmethod

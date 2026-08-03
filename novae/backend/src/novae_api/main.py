@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from novae_api.api.routes.auth import is_request_authorized, router as auth_router
@@ -15,14 +17,34 @@ from novae_api.api.routes.radar import router as radar_router
 from novae_api.api.routes.reports import router as reports_router
 from novae_api.api.routes.watchlists import router as watchlists_router
 from novae_api.config import get_settings
+from novae_api.services.auction_runtime import create_auction_runtime
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    runtime = getattr(application.state, "auction_runtime", None)
+    if settings.auction_runtime_enabled and runtime is None:
+        runtime = create_auction_runtime(
+            database_path=settings.database_path,
+            strategy_version=settings.auction_strategy_version,
+        )
+        application.state.auction_runtime = runtime
+    if runtime is not None and settings.auction_runtime_enabled:
+        runtime.start()
+    try:
+        yield
+    finally:
+        if runtime is not None and settings.auction_runtime_enabled:
+            runtime.stop()
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.version,
     docs_url=f"{settings.api_prefix}/docs",
     openapi_url=f"{settings.api_prefix}/openapi.json",
+    lifespan=lifespan,
 )
 app.state.job_authorizer = is_request_authorized
 app.include_router(auth_router, prefix=settings.api_prefix)
