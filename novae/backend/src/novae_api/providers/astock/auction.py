@@ -1,0 +1,96 @@
+from collections.abc import Sequence
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
+
+from novae_api.models.auction import FinalAuctionSnapshot
+from novae_api.providers.astock.symbols import AStockSymbol
+from novae_api.providers.base import ProviderError, ProviderResult, QuoteProvider
+
+SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+FINAL_WINDOW_START = time(9, 25)
+FINAL_WINDOW_END = time(9, 29, 59, 999999)
+
+
+class AuctionQuoteProvider:
+    name = "auction-quotes"
+
+    def __init__(self, *, quote_providers: Sequence[QuoteProvider]) -> None:
+        if not quote_providers:
+            raise ValueError("at least one auction quote provider is required")
+        self._quote_providers = tuple(quote_providers)
+
+    def fetch_final(
+        self,
+        symbols: list[AStockSymbol],
+        trade_date: date,
+    ) -> ProviderResult[dict[str, FinalAuctionSnapshot]]:
+        unresolved = {symbol.qualified: symbol for symbol in symbols}
+        snapshots: dict[str, FinalAuctionSnapshot] = {}
+        warnings: list[str] = []
+        source_names: list[str] = []
+        as_of_values: list[datetime] = []
+
+        for provider in self._quote_providers:
+            if not unresolved:
+                break
+            try:
+                result = provider.fetch_quotes(list(unresolved.values()))
+            except ProviderError as error:
+                warnings.append(f"{provider.name} final auction unavailable: {error}")
+                continue
+            source_names.append(result.source)
+            as_of_values.append(result.as_of)
+            warnings.extend(result.warnings)
+            for qualified, quote in result.data.items():
+                if qualified not in unresolved:
+                    continue
+                timestamp = quote.timestamp
+                if timestamp is None or not self._in_final_window(timestamp, trade_date):
+                    warnings.append(
+                        f"{qualified} outside final auction window: "
+                        f"{timestamp.isoformat() if timestamp else 'missing timestamp'}"
+                    )
+                    continue
+                required = {
+                    "price": quote.price,
+                    "previous_close": quote.previous_close,
+                    "limit_up": quote.limit_up,
+                    "volume": quote.volume,
+                    "amount": quote.amount,
+                }
+                missing = [key for key, value in required.items() if value is None]
+                if missing:
+                    warnings.append(
+                        f"{qualified} missing final auction fields: {', '.join(missing)}"
+                    )
+                    continue
+                snapshots[qualified] = FinalAuctionSnapshot(
+                    trade_date=trade_date,
+                    source_timestamp=timestamp,
+                    price=quote.price,
+                    previous_close=quote.previous_close,
+                    limit_up=quote.limit_up,
+                    volume=quote.volume,
+                    amount=quote.amount,
+                    source=result.source,
+                )
+                unresolved.pop(qualified, None)
+
+        if unresolved:
+            warnings.append(
+                "unresolved final auction quotes: " + ", ".join(sorted(unresolved))
+            )
+        return ProviderResult(
+            source="+".join(dict.fromkeys(source_names)) or self.name,
+            as_of=max(as_of_values) if as_of_values else datetime.now(timezone.utc),
+            data=snapshots,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+
+    @staticmethod
+    def _in_final_window(timestamp: datetime, trade_date: date) -> bool:
+        local = timestamp.astimezone(SHANGHAI_TZ)
+        return (
+            local.date() == trade_date
+            and FINAL_WINDOW_START <= local.time() <= FINAL_WINDOW_END
+        )

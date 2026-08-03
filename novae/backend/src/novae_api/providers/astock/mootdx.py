@@ -1,8 +1,10 @@
 import socket
 from collections.abc import Callable, Sequence
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from novae_api.models.auction import TradePrint
 from novae_api.models.market import Quote
 from novae_api.providers.astock.symbols import AStockSymbol, Exchange
 from novae_api.providers.base import ProviderResult, SourceUnavailable
@@ -18,6 +20,7 @@ TDX_SERVERS: tuple[tuple[str, int], ...] = (
     ("202.108.253.130", 7709),
     ("124.160.88.183", 7709),
 )
+SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 
 
 def probe_server(ip: str, port: int, *, timeout: float = 0.5) -> bool:
@@ -187,3 +190,71 @@ class MootdxQuoteProvider:
             data=quotes,
             warnings=tuple(warnings),
         )
+
+    def fetch_transactions(
+        self,
+        symbol: AStockSymbol,
+        trade_date: date,
+    ) -> ProviderResult[list[TradePrint]]:
+        if symbol.exchange not in {Exchange.SHANGHAI, Exchange.SHENZHEN}:
+            raise SourceUnavailable("mootdx has no transactions for this symbol")
+        try:
+            raw = self._get_client().transaction(
+                symbol=symbol.code,
+                date=trade_date.strftime("%Y%m%d"),
+            )
+        except Exception as error:
+            self._client = None
+            raise SourceUnavailable(
+                f"mootdx transaction request failed: {error}"
+            ) from error
+
+        directions = {0: "buy", 1: "sell", 2: "neutral"}
+        trades: list[TradePrint] = []
+        for row in _records(raw):
+            price = _number(row.get("price"))
+            volume = _number(_first_value(row, ("vol", "volume")))
+            timestamp = self._trade_timestamp(trade_date, row.get("time"))
+            if price is None or price <= 0 or volume is None or volume <= 0 or timestamp is None:
+                continue
+            direction_value = _number(row.get("buyorsell"))
+            direction = directions.get(
+                int(direction_value) if direction_value is not None else -1,
+                "unknown",
+            )
+            trades.append(
+                TradePrint(
+                    symbol=symbol.qualified,
+                    timestamp=timestamp,
+                    price=price,
+                    volume=volume,
+                    direction=direction,
+                )
+            )
+        as_of = max((trade.timestamp for trade in trades), default=datetime.now(timezone.utc))
+        return ProviderResult(
+            source=self.name,
+            as_of=as_of,
+            data=trades,
+            warnings=("mootdx returned no transaction prints",) if not trades else (),
+        )
+
+    @staticmethod
+    def _trade_timestamp(trade_date: date, value) -> datetime | None:
+        if value in (None, ""):
+            return None
+        raw = str(value).split(".", 1)[0].replace(":", "").zfill(6)
+        if len(raw) != 6 or not raw.isdigit():
+            return None
+        try:
+            return datetime(
+                trade_date.year,
+                trade_date.month,
+                trade_date.day,
+                int(raw[:2]),
+                int(raw[2:4]),
+                int(raw[4:]),
+                tzinfo=SHANGHAI_TZ,
+            )
+        except ValueError:
+            return None
