@@ -8,6 +8,7 @@ export interface MobileRankingLayout<Row> {
   primaryColumnIds: readonly [string, string, string];
   variant?: "default" | "portfolio";
   secondaryColumnId?: string;
+  secondaryColumnIds?: readonly string[];
   alert?: {
     columnId: string;
     isVisible: (row: Row) => boolean;
@@ -112,9 +113,17 @@ const variant = mobileLayout?.variant ?? "default";
       : fallback.slice(0, 3);
     return {
       primary,
-      secondary: mobileLayout?.secondaryColumnId
-        ? columnById.get(mobileLayout.secondaryColumnId)
-        : fallback[3],
+      secondary: mobileLayout?.secondaryColumnIds
+        ? mobileLayout.secondaryColumnIds
+            .map((id) => columnById.get(id))
+            .filter((column): column is RankingColumn<Row> => Boolean(column))
+        : mobileLayout?.secondaryColumnId
+          ? [columnById.get(mobileLayout.secondaryColumnId)].filter(
+              (column): column is RankingColumn<Row> => Boolean(column),
+            )
+          : fallback[3]
+            ? [fallback[3]]
+            : [],
       alert: mobileLayout?.alert
         ? columnById.get(mobileLayout.alert.columnId)
         : undefined,
@@ -207,16 +216,16 @@ const variant = mobileLayout?.variant ?? "default";
                         </div>
                       ))}
                     </dl>
-                    {resolvedLayout.secondary || showAlert ? (
+                    {resolvedLayout.secondary.length || showAlert ? (
                       <div className="mobile-ranking-meta">
-                        {resolvedLayout.secondary ? (
-                          <span data-mobile-field={resolvedLayout.secondary.id}>
-                            <small>{resolvedLayout.secondary.label}</small>
+                        {resolvedLayout.secondary.map((column) => (
+                          <span data-mobile-field={column.id} key={column.id}>
+                            <small>{column.label}</small>
                             <span className="mobile-ranking-meta-value">
-                              {resolvedLayout.secondary.render(row)}
+                              {column.render(row)}
                             </span>
                           </span>
-                        ) : null}
+                        ))}
                         {showAlert && resolvedLayout.alert ? (
                           <span
                             className="mobile-ranking-alert"

@@ -347,6 +347,148 @@ export interface RadarRankingPayload {
   rows: RadarRow[];
 }
 
+export type AuctionFormalState =
+  | "triggered"
+  | "confirm_open"
+  | "weak"
+  | "blocked"
+  | "untradeable"
+  | "incomplete";
+
+export type AuctionExecutionState = "allow" | "wait" | "cancel" | "untradeable";
+export type AuctionMarketPhase =
+  | "auction_preview"
+  | "auction_final"
+  | "open_execution"
+  | "intraday"
+  | "closed";
+
+export interface FinalAuctionSnapshot {
+  trade_date: string;
+  source_timestamp: string;
+  price: number;
+  previous_close: number;
+  limit_up: number;
+  volume: number;
+  amount: number;
+  source: string;
+}
+
+export interface AuctionScoreBreakdown {
+  market_sentiment: number | null;
+  sector_strength: number | null;
+  previous_board: number | null;
+  final_auction: number | null;
+  popularity_fund: number | null;
+  total: number;
+  inputs: Record<string, unknown>;
+  missing_reasons: Record<string, string>;
+}
+
+export interface AuctionSignal {
+  id: string;
+  trade_date: string;
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  strategy_version: string;
+  score: number;
+  formal_state: AuctionFormalState;
+  breakdown: AuctionScoreBreakdown;
+  final_auction: FinalAuctionSnapshot | null;
+  risk_gate: RiskGate;
+  risk_flags: string[];
+  created_at: string;
+}
+
+export interface AuctionRow {
+  signal: AuctionSignal;
+  execution_state: AuctionExecutionState | null;
+  execution_reason: string | null;
+  quote: MarketQuote | null;
+}
+
+export interface AuctionRankingData {
+  strategy_version: string;
+  phase: AuctionMarketPhase;
+  rows: AuctionRow[];
+  warnings: string[];
+}
+
+export interface AuctionRankingPayload {
+  data: AuctionRankingData;
+  updated_at: string | null;
+  phase: AuctionMarketPhase;
+  recommended_poll_ms: number;
+  degraded: boolean;
+  last_error: string | null;
+}
+
+export interface AuctionExecutionEvent {
+  id: string;
+  signal_id: string;
+  state: AuctionExecutionState;
+  source_timestamp: string;
+  reference_price: number | null;
+  reason: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AuctionOutcome {
+  signal_id: string;
+  executable: boolean;
+  exclusion_reason: string | null;
+  entry_timestamp: string | null;
+  entry_price: number | null;
+  baseline_open_price: number | null;
+  return_1d: number | null;
+  return_3d: number | null;
+  return_5d: number | null;
+  baseline_return_1d: number | null;
+  baseline_return_3d: number | null;
+  baseline_return_5d: number | null;
+  max_favorable_1d: number | null;
+  max_adverse_1d: number | null;
+  next_day_limit_up: boolean | null;
+  completed_at: string;
+}
+
+export interface AuctionDetailPayload {
+  signal: AuctionSignal;
+  execution_events: AuctionExecutionEvent[];
+  outcome: AuctionOutcome | null;
+}
+
+export interface AuctionPerformancePayload {
+  strategy_version: string;
+  formal_signal_count: number;
+  triggered_signal_count: number;
+  execution_sample_count: number;
+  baseline_sample_count: number;
+  covered_trade_days: number;
+  ready: boolean;
+  minimum_samples: number;
+  minimum_trade_days: number;
+  win_rate_1d: number | null;
+  win_rate_3d: number | null;
+  win_rate_5d: number | null;
+  baseline_win_rate_1d: number | null;
+  average_return_1d: number | null;
+  median_return_1d: number | null;
+  average_return_3d: number | null;
+  average_return_5d: number | null;
+  average_max_favorable_1d: number | null;
+  average_max_adverse_1d: number | null;
+  daily_equal_weight_win_rate: number | null;
+  next_day_limit_up_rate: number | null;
+  execution_coverage_pct: number | null;
+  cancel_count: number;
+  untradeable_count: number;
+  missed_opportunity_rate: number | null;
+  maximum_drawdown_pct: number | null;
+}
+
 export interface Announcement {
   id: string;
   code: string;
@@ -716,6 +858,15 @@ export interface ApiRequest {
 
 export type RadarLoader = (request?: ApiRequest) => Promise<RadarReadResponse>;
 export type PotentialLoader = (request?: ApiRequest) => Promise<PotentialReadResponse>;
+export type AuctionLoader = (request?: ApiRequest) => Promise<AuctionRankingPayload>;
+export type AuctionPerformanceLoader = (
+  request?: ApiRequest,
+) => Promise<AuctionPerformancePayload>;
+export type AuctionDetailLoader = (
+  code: string,
+  request?: ApiRequest,
+) => Promise<AuctionDetailPayload>;
+export type AuctionRefreshLoader = () => Promise<AuctionRankingPayload>;
 export type LiveQuoteLoader = (
   symbols: string[],
   request?: ApiRequest,
@@ -831,6 +982,68 @@ export async function getGlobalIndustry(
 
 export function getRadarRanking(request: ApiRequest = {}): Promise<RadarReadResponse> {
   return readJson("/api/novae/v1/radar", "实时雷达请求失败", request);
+}
+
+function normalizeAuctionRanking(
+  payload: Partial<AuctionRankingPayload> & {
+    data?: Partial<AuctionRankingData> | null;
+  },
+): AuctionRankingPayload {
+  const phase = payload.phase ?? payload.data?.phase ?? "closed";
+  return {
+    data: {
+      strategy_version: payload.data?.strategy_version ?? "",
+      phase,
+      rows: Array.isArray(payload.data?.rows) ? payload.data.rows : [],
+      warnings: Array.isArray(payload.data?.warnings) ? payload.data.warnings : [],
+    },
+    updated_at: payload.updated_at ?? null,
+    phase,
+    recommended_poll_ms: Math.max(1_000, payload.recommended_poll_ms ?? 1_000),
+    degraded: payload.degraded ?? false,
+    last_error: payload.last_error ?? null,
+  };
+}
+
+export async function getAuctionRanking(
+  request: ApiRequest = {},
+): Promise<AuctionRankingPayload> {
+  const payload = await readJson<Partial<AuctionRankingPayload>>(
+    "/api/novae/v1/radar/auction",
+    "竞价策略请求失败",
+    request,
+  );
+  return normalizeAuctionRanking(payload);
+}
+
+export function getAuctionPerformance(
+  request: ApiRequest = {},
+): Promise<AuctionPerformancePayload> {
+  return readJson(
+    "/api/novae/v1/radar/auction/performance",
+    "竞价策略表现请求失败",
+    request,
+  );
+}
+
+export function getAuctionDetail(
+  code: string,
+  request: ApiRequest = {},
+): Promise<AuctionDetailPayload> {
+  return readJson(
+    `/api/novae/v1/radar/auction/${encodeURIComponent(code)}`,
+    "竞价策略详情请求失败",
+    request,
+  );
+}
+
+export async function refreshAuction(): Promise<AuctionRankingPayload> {
+  const payload = await writeJson<Partial<AuctionRankingPayload>>(
+    "/api/novae/v1/radar/auction/refresh",
+    "POST",
+    "竞价策略刷新失败",
+  );
+  return normalizeAuctionRanking(payload);
 }
 
 export function getPotentialRanking(

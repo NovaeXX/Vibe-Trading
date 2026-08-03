@@ -1,5 +1,5 @@
 import { ExternalLink, FileText, LoaderCircle, RefreshCw, TriangleAlert, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   getAnnouncementContent,
@@ -53,8 +53,12 @@ function historicalRate(value: number | null | undefined) {
 }
 
 const dimensionLabels: Record<string, string> = {
+  market_sentiment: "市场情绪",
   momentum: "价格与成交动量",
   sector_strength: "板块强度",
+  previous_board: "昨日板型",
+  final_auction: "最终竞价",
+  popularity_fund: "人气资金",
   fund_flow: "主力资金",
   trend_structure: "趋势结构",
   historical_performance: "历史信号表现",
@@ -82,6 +86,12 @@ export interface PendingStockDetail {
   onRetry?: () => void;
 }
 
+export interface StockDrawerStrategyContext {
+  tabLabel: string;
+  summary: ReactNode;
+  panel: ReactNode;
+}
+
 interface StockDrawerProps {
   row: StockDetailRow | null;
   pending?: PendingStockDetail | null;
@@ -91,6 +101,7 @@ interface StockDrawerProps {
   loadAnnouncement?: AnnouncementLoader;
   loadStockAnnouncements?: StockAnnouncementsLoader;
   diagnose?: DiagnosisLoader;
+  strategyContext?: StockDrawerStrategyContext;
 }
 
 interface AnnouncementReadState {
@@ -303,8 +314,10 @@ export function StockDrawer({
   loadAnnouncement = getAnnouncementContent,
   loadStockAnnouncements = getStockAnnouncements,
   diagnose,
+  strategyContext,
 }: StockDrawerProps) {
-  const [activeTab, setActiveTab] = useState<"chart" | "score" | "diagnosis" | "risk" | "announcements">("chart");
+  const hasStrategyContext = Boolean(strategyContext);
+  const [activeTab, setActiveTab] = useState<"strategy" | "chart" | "score" | "diagnosis" | "risk" | "announcements">(hasStrategyContext ? "strategy" : "chart");
   const [kline, setKline] = useState<KlineSeries | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -314,10 +327,14 @@ export function StockDrawer({
   const [companyAnnouncementsLoading, setCompanyAnnouncementsLoading] = useState(false);
   const [companyAnnouncementsError, setCompanyAnnouncementsError] = useState<string | null>(null);
   const [companyAnnouncementsCode, setCompanyAnnouncementsCode] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!row) return;
-    setActiveTab("chart");
+    setActiveTab(hasStrategyContext ? "strategy" : "chart");
     setKline(null);
     setError(null);
     setAnnouncementReads({});
@@ -346,7 +363,7 @@ export function StockDrawer({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [loadKline, row?.code]);
+  }, [hasStrategyContext, loadKline, row?.code]);
 
   useEffect(() => {
     if (
@@ -378,13 +395,38 @@ export function StockDrawer({
   }, [activeTab, companyAnnouncementsCode, loadStockAnnouncements, row]);
 
   useEffect(() => {
-    if (!row) return;
+    if (!row && !pending) return;
+    const previousFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    closeButtonRef.current?.focus();
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      const focusable = Array.from(drawerRef.current.querySelectorAll<HTMLElement>(
+        "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])",
+      ));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [onClose, row]);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      previousFocus?.focus();
+    };
+  }, [pending?.code, row?.code]);
 
   const readAnnouncement = async (announcementId: string) => {
     setAnnouncementReads((current) => ({
@@ -418,13 +460,13 @@ export function StockDrawer({
           aria-label="关闭股票详情"
           onClick={onClose}
         />
-        <aside className="stock-drawer" role="dialog" aria-modal="true" aria-labelledby="stock-drawer-pending-title">
+        <aside ref={drawerRef} className="stock-drawer" role="dialog" aria-modal="true" aria-labelledby="stock-drawer-pending-title">
           <header className="stock-drawer-header">
             <div>
               <span>{pending.exchange} · {pending.code}</span>
               <h2 id="stock-drawer-pending-title">{pending.name}</h2>
             </div>
-            <button className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" onClick={onClose}>
+            <button ref={closeButtonRef} className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" autoFocus onClick={onClose}>
               <X aria-hidden="true" size={18} />
             </button>
           </header>
@@ -494,7 +536,7 @@ export function StockDrawer({
         aria-label="关闭股票详情"
         onClick={onClose}
       />
-      <aside className="stock-drawer" role="dialog" aria-modal="true" aria-labelledby="stock-drawer-title">
+      <aside ref={drawerRef} className="stock-drawer" role="dialog" aria-modal="true" aria-labelledby="stock-drawer-title">
         <header className="stock-drawer-header">
           <div>
             <span>{row.exchange} · {row.code}</span>
@@ -505,20 +547,21 @@ export function StockDrawer({
             <span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span>
           </div>
           <WatchButton stock={watchableStock} source={isPotential ? "potential" : "radar"} />
-          <button className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" onClick={onClose}>
+          <button ref={closeButtonRef} className="icon-button" type="button" aria-label="关闭股票详情" title="关闭" autoFocus onClick={onClose}>
             <X aria-hidden="true" size={18} />
           </button>
         </header>
 
-        <div className="drawer-summary-strip">
+        {strategyContext ? strategyContext.summary : <div className="drawer-summary-strip">
           <div><span>{isPotential ? "潜力评分" : "当前机会分"}</span><strong>{displayScore?.toFixed(2) ?? "--"}</strong></div>
           {isRadar ? <div><span>基础价值分</span><strong>{row.opportunity?.base_value_score.toFixed(2) ?? row.score.toFixed(2)}</strong></div> : null}
           <div><span>确信度</span><strong>{row.confidence.toFixed(1)}</strong></div>
           {isPotential ? <div><span>总市值</span><strong>{formatMarketCap(quote.market_cap)}</strong></div> : null}
           <div><span>风险</span><strong data-risk={row.risk_gate}>{riskLabels[row.risk_gate]}</strong></div>
-        </div>
+        </div>}
 
         <div className="drawer-tabs" role="tablist" aria-label="股票详情视图">
+          {strategyContext ? <button type="button" role="tab" aria-selected={activeTab === "strategy"} onClick={() => setActiveTab("strategy")}>{strategyContext.tabLabel}</button> : null}
           <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>日K线</button>
           <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button>
           <button type="button" role="tab" aria-selected={activeTab === "diagnosis"} onClick={() => setActiveTab("diagnosis")}>五维诊股</button>
@@ -527,6 +570,7 @@ export function StockDrawer({
         </div>
 
         <div className="stock-drawer-body">
+          {activeTab === "strategy" ? strategyContext?.panel : null}
           {activeTab === "chart" ? (
             <section className="drawer-chart-panel" aria-label="日K线">
               {loading ? <div className="drawer-loading" role="status">正在读取真实 K 线...</div> : null}
@@ -548,7 +592,7 @@ export function StockDrawer({
                   </Suspense>
                 </KlineChartBoundary>
               ) : null}
-              {isPotential ? (
+              {strategyContext ? null : isPotential ? (
                 <>
                   <TechnicalStrategy
                     technical={row.technical}

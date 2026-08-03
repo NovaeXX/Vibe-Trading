@@ -204,6 +204,33 @@ afterEach(() => {
 });
 
 describe("RadarPage", () => {
+  it("switches between trend and auction modes and remembers the selection", async () => {
+    const user = userEvent.setup();
+    render(
+      <RadarPage
+        loadRanking={vi.fn().mockResolvedValue(response)}
+        loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
+        loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
+        loadAuction={vi.fn().mockResolvedValue({
+          data: { strategy_version: "auction-board-v1.0.0", phase: "closed", rows: [], warnings: [] },
+          updated_at: null,
+          phase: "closed",
+          recommended_poll_ms: 300000,
+          degraded: false,
+          last_error: null,
+        })}
+        pollIntervalMs={600000}
+      />,
+    );
+
+    const tabs = screen.getByRole("tablist", { name: "短线策略模式" });
+    expect(within(tabs).getByRole("tab", { name: "趋势选股" })).toHaveAttribute("aria-selected", "true");
+    await user.click(within(tabs).getByRole("tab", { name: "竞价打板" }));
+
+    expect(await screen.findByRole("heading", { name: "竞价打板" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("novae.radar.mode.v1")).toBe("auction");
+  });
+
   it("keeps one decision score in the desktop table and moves secondary evidence to detail", async () => {
     render(
       <RadarPage

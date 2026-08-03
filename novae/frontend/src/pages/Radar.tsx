@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Cat, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { FilterBar } from "../components/ranking/FilterBar";
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
@@ -10,8 +10,13 @@ import { StockDrawer } from "../components/stock/StockDrawer";
 import { WatchButton } from "../components/watchlist/WatchButton";
 import { useRankingFeed } from "../hooks/useRankingFeed";
 import { useRankingPreferences } from "../hooks/useRankingPreferences";
+import { useRadarMode, type RadarMode } from "../hooks/useRadarMode";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
 import {
+  type AuctionDetailLoader,
+  type AuctionLoader,
+  type AuctionPerformanceLoader,
+  type AuctionRefreshLoader,
   getLiveQuotes,
   getRadarRanking,
   getSparklines,
@@ -33,6 +38,7 @@ import {
   modeForPhase,
 } from "../lib/ranking";
 import type { RadarBoardFilter } from "./MarketOverview";
+import { AuctionBoardPage } from "./AuctionBoard";
 
 const radarMobileLayout: MobileRankingLayout<RadarRow> = {
   primaryColumnIds: ["score", "price", "entry"],
@@ -48,6 +54,14 @@ interface RadarPageProps {
   loadKline?: KlineLoader;
   onOpenSettings?: () => void;
   pollIntervalMs?: number;
+  loadAuction?: AuctionLoader;
+  loadAuctionPerformance?: AuctionPerformanceLoader;
+  loadAuctionDetail?: AuctionDetailLoader;
+  refreshAuction?: AuctionRefreshLoader;
+}
+
+interface TrendRadarPageProps extends RadarPageProps {
+  modeTabs: ReactNode;
 }
 
 const NO_QUOTE_CODES: string[] = [];
@@ -61,7 +75,7 @@ function rankChange(row: RadarRow) {
   );
 }
 
-export function RadarPage({
+function TrendRadarPage({
   boardFilter = null,
   onClearBoardFilter,
   loadRanking = getRadarRanking,
@@ -70,7 +84,8 @@ export function RadarPage({
   loadKline,
   onOpenSettings,
   pollIntervalMs = 30_000,
-}: RadarPageProps) {
+  modeTabs,
+}: TrendRadarPageProps) {
   const feed = useRankingFeed<RadarRow, RadarRankingPayload>(
     loadRanking,
     pollIntervalMs,
@@ -198,6 +213,7 @@ export function RadarPage({
         onOpenSettings={onOpenSettings}
       />
       <main className="workspace-content ranking-page">
+        {modeTabs}
         <header className="ranking-heading">
           <div><p>短周期 · 未来 1-5 个交易日</p><h1>实时雷达</h1></div>
           <dl className="ranking-stats">
@@ -252,4 +268,61 @@ export function RadarPage({
       <StockDrawer row={selectedRow} liveQuote={selectedRow?.quote} onClose={() => setSelected(null)} loadKline={loadKline} />
     </>
   );
+}
+
+function RadarModeTabs({ mode, onChange }: { mode: RadarMode; onChange: (mode: RadarMode) => void }) {
+  const tabs: Array<{ value: RadarMode; label: string }> = [
+    { value: "trend", label: "趋势选股" },
+    { value: "auction", label: "竞价打板" },
+  ];
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex = index;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    onChange(tabs[nextIndex].value);
+    const target = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[nextIndex];
+    target?.focus();
+  };
+  return (
+    <div className="radar-mode-tabs" role="tablist" aria-label="短线策略模式">
+      {tabs.map((tab, index) => (
+        <button
+          id={`radar-mode-${tab.value}`}
+          type="button"
+          role="tab"
+          aria-selected={mode === tab.value}
+          tabIndex={mode === tab.value ? 0 : -1}
+          onClick={() => onChange(tab.value)}
+          onKeyDown={(event) => handleKeyDown(event, index)}
+          key={tab.value}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function RadarPage(props: RadarPageProps) {
+  const { mode, setMode } = useRadarMode();
+  const modeTabs = <RadarModeTabs mode={mode} onChange={setMode} />;
+
+  if (mode === "auction") {
+    return (
+      <AuctionBoardPage
+        modeTabs={modeTabs}
+        loadAuction={props.loadAuction}
+        loadPerformance={props.loadAuctionPerformance}
+        loadDetail={props.loadAuctionDetail}
+        loadKline={props.loadKline}
+        refreshAuction={props.refreshAuction}
+        onOpenSettings={props.onOpenSettings}
+      />
+    );
+  }
+  return <TrendRadarPage {...props} modeTabs={modeTabs} />;
 }

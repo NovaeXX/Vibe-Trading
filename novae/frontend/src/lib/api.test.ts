@@ -4,8 +4,12 @@ import {
   createPortfolioPosition,
   deletePortfolioPosition,
   diagnoseStock,
+  getAuctionDetail,
+  getAuctionPerformance,
+  getAuctionRanking,
   getPortfolioPositions,
   getStockKline,
+  refreshAuction,
   updatePortfolioPosition,
 } from "./api";
 
@@ -93,5 +97,67 @@ describe("portfolio and diagnosis APIs", () => {
       "/api/novae/v1/stocks/600001/diagnosis?force_refresh=true",
       expect.objectContaining({ method: "POST", credentials: "same-origin" }),
     );
+  });
+});
+
+describe("auction strategy APIs", () => {
+  it("reads cached ranking, performance, and detail endpoints", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({}),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getAuctionRanking();
+    await getAuctionPerformance();
+    await getAuctionDetail("600001");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/novae/v1/radar/auction",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/novae/v1/radar/auction/performance",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "/api/novae/v1/radar/auction/600001",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
+
+  it("uses an authenticated POST only for an explicit refresh", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({}),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await refreshAuction();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/novae/v1/radar/auction/refresh",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" }),
+    );
+  });
+
+  it("normalizes an empty runtime snapshot before it reaches the page", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({ data: {}, recommended_poll_ms: 200 }),
+    }));
+
+    const result = await getAuctionRanking();
+
+    expect(result.data.rows).toEqual([]);
+    expect(result.data.warnings).toEqual([]);
+    expect(result.phase).toBe("closed");
+    expect(result.recommended_poll_ms).toBe(1000);
   });
 });
