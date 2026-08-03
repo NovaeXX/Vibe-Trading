@@ -30,6 +30,7 @@ async def lifespan(application: FastAPI):
         runtime = create_auction_runtime(
             database_path=settings.database_path,
             strategy_version=settings.auction_strategy_version,
+            candidate_limit=settings.auction_candidate_limit,
         )
         application.state.auction_runtime = runtime
     if runtime is not None and settings.auction_runtime_enabled:
@@ -37,8 +38,9 @@ async def lifespan(application: FastAPI):
     try:
         yield
     finally:
-        if runtime is not None and settings.auction_runtime_enabled:
-            runtime.stop()
+        active_runtime = getattr(application.state, "auction_runtime", runtime)
+        if active_runtime is not None:
+            active_runtime.stop()
 
 app = FastAPI(
     title=settings.app_name,

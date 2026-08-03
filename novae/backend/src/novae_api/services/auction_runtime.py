@@ -128,6 +128,7 @@ class AuctionExecutionRefresher:
         strategy_version: str,
         now: Callable[[], datetime] | None = None,
         id_factory: Callable[[], str],
+        prepare_signals: Callable[[], object] | None = None,
     ) -> None:
         self._store = store
         self._quotes = quote_provider
@@ -135,11 +136,17 @@ class AuctionExecutionRefresher:
         self._strategy_version = strategy_version
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._id_factory = id_factory
+        self._prepare_signals = prepare_signals
 
     def __call__(self) -> dict[str, Any]:
         now = self._now()
         local = now.astimezone(SHANGHAI_TZ)
         phase = phase_for(now)
+        if (
+            phase is AuctionMarketPhase.AUCTION_FINAL
+            and self._prepare_signals is not None
+        ):
+            self._prepare_signals()
         signals = self._store.list_signals(
             trade_date=local.date(),
             strategy_version=self._strategy_version,
@@ -240,10 +247,13 @@ class AuctionRuntime:
         refresh: Callable[[], dict[str, Any]],
         now: Callable[[], datetime] | None = None,
         cadence: AdaptiveAuctionCadence | None = None,
+        close: Callable[[], None] | None = None,
     ) -> None:
         self._refresh = refresh
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._cadence = cadence or AdaptiveAuctionCadence()
+        self._close = close
+        self._closed = False
         self._stop = Event()
         self._thread: Thread | None = None
         self._lock = RLock()
@@ -306,12 +316,14 @@ class AuctionRuntime:
 
     def stop(self, *, timeout: float = 2.0) -> None:
         thread = self._thread
-        if thread is None:
-            return
-        self._stop.set()
-        if thread is not current_thread():
-            thread.join(timeout=timeout)
-        self._thread = None
+        if thread is not None:
+            self._stop.set()
+            if thread is not current_thread():
+                thread.join(timeout=timeout)
+            self._thread = None
+        if self._close is not None and not self._closed:
+            self._close()
+            self._closed = True
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -323,11 +335,115 @@ def create_auction_runtime(
     *,
     database_path,
     strategy_version: str,
+    candidate_limit: int = 80,
 ) -> AuctionRuntime:
+    from novae_api.providers.astock.auction import AuctionQuoteProvider
+    from novae_api.providers.astock.cninfo import CninfoProvider
+    from novae_api.providers.astock.eastmoney import (
+        EastmoneyClient,
+        EastmoneyMarketProvider,
+    )
+    from novae_api.providers.astock.eastmoney_signals import (
+        EastmoneyRiskSnapshotProvider,
+        EastmoneySignalSnapshotProvider,
+    )
+    from novae_api.providers.astock.limit_pool import EastmoneyLimitPoolProvider
+    from novae_api.providers.astock.router import (
+        AStockMarketRouter,
+        AStockSignalRouter,
+    )
+    from novae_api.providers.astock.sina import SinaMarketProvider
+    from novae_api.providers.astock.sina_signals import SinaSignalSnapshotProvider
+    from novae_api.providers.astock.ths import ThsProvider
+    from novae_api.services.announcement_content import (
+        AnnouncementContentService,
+        AnnouncementService,
+    )
+    from novae_api.services.auction_pipeline import AuctionSignalPipeline
+    from novae_api.services.auction_signal import AuctionSignalService
+    from novae_api.services.auction_universe import AuctionUniverseService
+    from novae_api.services.radar_enrichment import (
+        AStockAnnouncementRiskEnrichmentProvider,
+        AStockRadarRiskEnrichmentProvider,
+    )
+    from novae_api.services.trading_calendar import ChinaTradingCalendar
+
     database = Database(database_path)
     database.initialize()
     store = AuctionSignalStore(database)
+    eastmoney_client = EastmoneyClient()
+    tencent = TencentQuoteProvider()
+    ths = ThsProvider()
     transactions = MootdxQuoteProvider()
+    eastmoney_market = EastmoneyMarketProvider(client=eastmoney_client)
+    market = AStockMarketRouter(
+        board_providers=[eastmoney_market, SinaMarketProvider()],
+        sentiment_provider=eastmoney_market,
+    )
+    signal_router = AStockSignalRouter(
+        providers=[
+            EastmoneySignalSnapshotProvider(client=eastmoney_client),
+            SinaSignalSnapshotProvider(),
+        ]
+    )
+    announcements = AnnouncementService(
+        provider=CninfoProvider(),
+        content=AnnouncementContentService(
+            cache_dir=database.path.parent / "announcements"
+        ),
+    )
+    risks = AStockRadarRiskEnrichmentProvider(
+        snapshots=EastmoneyRiskSnapshotProvider(client=eastmoney_client),
+        announcements=AStockAnnouncementRiskEnrichmentProvider(
+            announcements=announcements,
+            max_full_text=30,
+        ),
+        signals=None,
+    )
+    pipeline = AuctionSignalPipeline(
+        store=store,
+        universe=AuctionUniverseService(
+            pool_provider=EastmoneyLimitPoolProvider(client=eastmoney_client),
+            hot_reason_provider=ths,
+            candidate_limit=min(candidate_limit, 80),
+        ),
+        final_quotes=AuctionQuoteProvider(
+            quote_providers=[tencent, MootdxQuoteProvider()]
+        ),
+        market=market,
+        signals=signal_router,
+        risks=risks,
+        signal_service=AuctionSignalService(
+            store=store,
+            strategy_version=strategy_version,
+        ),
+        strategy_version=strategy_version,
+    )
+    calendar = ChinaTradingCalendar()
+
+    def prepare_signals() -> None:
+        now = datetime.now(timezone.utc)
+        moment = calendar.inspect(now)
+        previous_moment = calendar.inspect(
+            datetime.combine(
+                moment.previous_trade_date,
+                time(12, 0),
+                tzinfo=SHANGHAI_TZ,
+            )
+        )
+        pipeline.freeze(
+            trade_date=now.astimezone(SHANGHAI_TZ).date(),
+            previous_trade_date=moment.previous_trade_date,
+            prior_trade_date=previous_moment.previous_trade_date,
+        )
+
+    def close() -> None:
+        for resource in (tencent, ths, announcements, eastmoney_client):
+            try:
+                resource.close()
+            except Exception:
+                continue
+
     refresher = AuctionExecutionRefresher(
         store=store,
         quote_provider=AStockRouter(
@@ -340,5 +456,6 @@ def create_auction_runtime(
         transaction_provider=transactions,
         strategy_version=strategy_version,
         id_factory=lambda: uuid4().hex,
+        prepare_signals=prepare_signals,
     )
-    return AuctionRuntime(refresh=refresher)
+    return AuctionRuntime(refresh=refresher, close=close)

@@ -86,6 +86,7 @@ class AuctionCandidate(ContractModel):
     sources: list[str] = Field(min_length=1)
     industry: str | None = None
     reason: str | None = None
+    hot_rank: int | None = Field(default=None, ge=1)
     previous_limit_days: int | None = Field(default=None, ge=0)
     first_seal: str | None = None
     seal_fund: float | None = Field(default=None, ge=0)

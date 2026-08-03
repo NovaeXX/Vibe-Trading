@@ -144,6 +144,8 @@ class BoardSnapshot(ContractModel):
     down_count: int | None = Field(default=None, ge=0)
     leader: str | None = None
     leader_pct: float | None = None
+    main_net_inflow: float | None = None
+    main_net_ratio: float | None = None
 
 
 class MarketSentiment(ContractModel):

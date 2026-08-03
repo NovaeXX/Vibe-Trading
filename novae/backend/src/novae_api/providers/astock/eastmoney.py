@@ -389,7 +389,7 @@ class EastmoneyMarketProvider:
                 "invt": "2",
                 "fid": "f3",
                 "fs": f"m:90+t:{board_type}+f:!50",
-                "fields": "f3,f12,f14,f104,f105,f136,f140",
+                "fields": "f3,f12,f14,f62,f104,f105,f136,f140,f184",
             },
         )
         data = payload.get("data")
@@ -416,6 +416,8 @@ class EastmoneyMarketProvider:
                     down_count=_integer(raw.get("f105")),
                     leader=str(raw.get("f140") or "").strip() or None,
                     leader_pct=_number(raw.get("f136")),
+                    main_net_inflow=_number(raw.get("f62")),
+                    main_net_ratio=_number(raw.get("f184")),
                 )
             )
             if len(rows) >= limit:

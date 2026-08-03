@@ -22,6 +22,7 @@ def get_auction_runtime(request: Request) -> AuctionRuntime:
         runtime = create_auction_runtime(
             database_path=settings.database_path,
             strategy_version=settings.auction_strategy_version,
+            candidate_limit=settings.auction_candidate_limit,
         )
         request.app.state.auction_runtime = runtime
     return runtime

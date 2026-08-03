@@ -48,7 +48,7 @@ class AuctionUniverseService:
                     continue
                 self._merge_pool_item(candidates, item, source)
 
-        for hot in hot_reasons:
+        for hot_rank, hot in enumerate(hot_reasons, start=1):
             qualified = f"{hot.code}.{hot.exchange}"
             if qualified in excluded:
                 continue
@@ -58,6 +58,7 @@ class AuctionUniverseService:
                     update={
                         "sources": list(dict.fromkeys((*existing.sources, "hot_reason"))),
                         "reason": hot.reason or existing.reason,
+                        "hot_rank": existing.hot_rank or hot_rank,
                     }
                 )
                 continue
@@ -74,6 +75,7 @@ class AuctionUniverseService:
                 priority=len(candidates),
                 sources=["hot_reason"],
                 reason=hot.reason,
+                hot_rank=hot_rank,
                 amount=hot.amount,
                 turnover=hot.turnover,
             )
