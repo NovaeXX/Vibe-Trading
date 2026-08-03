@@ -62,4 +62,30 @@ journalctl -u novae-daily-report.service -n 50 --no-pager
 
 页面进入只读取最新日报，不会自动消耗 Codex；除 08:30 定时任务外，仅用户点击“生成最新日报”时才会生成。
 
+## 竞价打板运行与边界
+
+短线页的“竞价打板”使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告等公开数据。系统不会把 Level-1 数据描述为逐笔成交、精确撤单或未匹配买卖量；这些能力只有后续接入合规的券商 Level-2 后才能启用。
+
+- 09:15-09:25 每 2 秒刷新候选，09:25-09:35 每 1 秒刷新，09:35-10:30 每 4 秒刷新，其他盘中每 20 秒刷新，闭市后每 300 秒检查一次。
+- 连续失败时按 1/2/5/10 秒退避，恢复稳定后逐级回到当前交易阶段的刷新频率。
+- 09:25 形成并冻结正式信号；开盘后的成交状态、风险提示和结果继续更新，但不会倒改正式信号。
+- 浏览器轮询只读取 FastAPI 内存快照，不直接请求外部数据源；只有授权后的手动刷新会触发服务端立即更新。
+- 胜率只统计整个 `auction-board-v1.0.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且有 30 个执行样本后才展示正式胜率。
+
+生产环境必须显式配置：
+
+```bash
+NOVAE_AUCTION_RUNTIME_ENABLED=true
+NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.0.0
+NOVAE_AUCTION_CANDIDATE_LIMIT=80
+```
+
+首次启用或升级竞价表结构前，先备份 `/var/lib/novae/novae.db`。发布后检查：
+
+```bash
+curl -fsS http://127.0.0.1:8770/api/novae/v1/radar/auction
+curl -fsS http://127.0.0.1:8770/api/novae/v1/radar/auction/performance
+journalctl -u novae-api.service -n 100 --no-pager
+```
+
 IP 证书要求 Certbot 5.4 或更高版本。服务器使用 `/opt/novae/certbot-ip` 独立虚拟环境，避免影响系统 Certbot；首次签发使用 webroot `/var/www/html`，续期成功后由 Certbot deploy hook 重载 Nginx。
