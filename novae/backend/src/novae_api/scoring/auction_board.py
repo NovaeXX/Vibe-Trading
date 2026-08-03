@@ -1,0 +1,262 @@
+from dataclasses import dataclass
+from datetime import datetime
+
+from novae_api.models.auction import (
+    AuctionCandidate,
+    AuctionFormalState,
+    AuctionScoreBreakdown,
+    FinalAuctionSnapshot,
+)
+from novae_api.models.common import RiskGate
+
+
+@dataclass(frozen=True, slots=True)
+class AuctionScoreInput:
+    candidate: AuctionCandidate
+    final_auction: FinalAuctionSnapshot | None
+    advancement_rate: float | None
+    break_rate: float | None
+    max_streak: int | None
+    limit_up_count: int | None
+    limit_down_count: int | None
+    sector_return_pct: float | None
+    market_median_pct: float | None
+    sector_main_net_ratio: float | None
+    theme_limit_count: int | None
+    sector_leader_rank: int | None
+    reason_strength: float | None
+    yesterday_amount: float | None
+    float_shares: float | None
+    sector_change_pct: float | None
+    hot_rank: int | None
+    hot_rank_change: int | None
+    recent_main_net_ratio: float | None
+    institutional_net: float | None
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return min(high, max(low, value))
+
+
+def _scale(value: float, low: float, high: float, points: float) -> float:
+    if high <= low:
+        raise ValueError("score range must increase")
+    return _clamp((value - low) / (high - low), 0, 1) * points
+
+
+def _first_seal_score(value: str) -> float:
+    try:
+        moment = datetime.strptime(value, "%H:%M:%S").time()
+    except ValueError:
+        return 0
+    if moment <= datetime.strptime("09:35:00", "%H:%M:%S").time():
+        return 5
+    if moment <= datetime.strptime("10:00:00", "%H:%M:%S").time():
+        return 4
+    if moment <= datetime.strptime("11:30:00", "%H:%M:%S").time():
+        return 3
+    if moment <= datetime.strptime("14:00:00", "%H:%M:%S").time():
+        return 2
+    return 1
+
+
+def _auction_change_score(value: float) -> float:
+    if value <= 0:
+        return 0
+    if value < 2:
+        return 3 + value
+    if value <= 5:
+        return 8
+    if value <= 7:
+        return 8 - (value - 5)
+    if value < 9.8:
+        return max(1, 6 - (value - 7) * 1.5)
+    return 0
+
+
+def _market_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    required = (
+        value.advancement_rate,
+        value.break_rate,
+        value.max_streak,
+        value.limit_up_count,
+        value.limit_down_count,
+    )
+    if any(item is None for item in required):
+        return None, "市场情绪字段不完整"
+    balance_total = value.limit_up_count + value.limit_down_count
+    balance = value.limit_up_count / balance_total if balance_total else 0
+    score = (
+        _scale(value.advancement_rate, 10, 50, 6)
+        + (1 - _clamp(value.break_rate / 60, 0, 1)) * 6
+        + _scale(value.max_streak, 1, 5, 4)
+        + balance * 4
+    )
+    return round(score, 4), None
+
+
+def _sector_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    required = (
+        value.sector_return_pct,
+        value.market_median_pct,
+        value.sector_main_net_ratio,
+        value.theme_limit_count,
+        value.sector_leader_rank,
+    )
+    if any(item is None for item in required):
+        return None, "板块强度字段不完整"
+    relative = value.sector_return_pct - value.market_median_pct
+    leader_points = {1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0)
+    score = (
+        _scale(relative, 0, 5, 6)
+        + _scale(value.sector_main_net_ratio, -2, 5, 6)
+        + _scale(value.theme_limit_count, 0, 5, 5)
+        + leader_points
+    )
+    return round(score, 4), None
+
+
+def _previous_board_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    candidate = value.candidate
+    required = (
+        candidate.previous_limit_days,
+        candidate.first_seal,
+        candidate.seal_fund,
+        candidate.break_times,
+        candidate.float_cap,
+        value.reason_strength,
+    )
+    if any(item is None for item in required) or candidate.float_cap == 0:
+        return None, "昨日板型字段不完整"
+    seal_ratio = candidate.seal_fund / candidate.float_cap
+    score = (
+        _scale(candidate.previous_limit_days, 0, 5, 6)
+        + _first_seal_score(candidate.first_seal)
+        + (1 - _clamp(candidate.break_times / 4, 0, 1)) * 5
+        + _scale(seal_ratio, 0, 0.05, 5)
+        + _clamp(value.reason_strength, 0, 1) * 4
+    )
+    return round(score, 4), None
+
+
+def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    snapshot = value.final_auction
+    if snapshot is None:
+        return None, "缺少最终竞价快照"
+    if (
+        value.yesterday_amount in (None, 0)
+        or value.float_shares in (None, 0)
+        or value.sector_change_pct is None
+    ):
+        return None, "最终竞价比较字段不完整"
+    change_pct = (snapshot.price / snapshot.previous_close - 1) * 100
+    amount_ratio = snapshot.amount / value.yesterday_amount
+    volume_ratio = snapshot.volume / value.float_shares
+    relative = change_pct - value.sector_change_pct
+    score = (
+        _auction_change_score(change_pct)
+        + _scale(amount_ratio, 0, 0.1, 7)
+        + _scale(volume_ratio, 0, 0.02, 5)
+        + _scale(relative, -1, 3, 5)
+    )
+    return round(score, 4), None
+
+
+def _popularity_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    required = (
+        value.hot_rank,
+        value.hot_rank_change,
+        value.recent_main_net_ratio,
+        value.institutional_net,
+    )
+    if any(item is None for item in required):
+        return None, "人气与资金字段不完整"
+    rank_points = _scale(101 - value.hot_rank, 1, 100, 3.2)
+    change_points = _scale(value.hot_rank_change, -10, 10, 0.8)
+    institutional_points = 3 if value.institutional_net > 0 else 1.5 if value.institutional_net == 0 else 0
+    score = (
+        min(4, rank_points + change_points)
+        + _scale(value.recent_main_net_ratio, -2, 5, 3)
+        + institutional_points
+    )
+    return round(score, 4), None
+
+
+def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
+    dimensions = {
+        "market_sentiment": _market_score(value),
+        "sector_strength": _sector_score(value),
+        "previous_board": _previous_board_score(value),
+        "final_auction": _final_auction_score(value),
+        "popularity_fund": _popularity_score(value),
+    }
+    scores = {name: result[0] for name, result in dimensions.items()}
+    missing = {
+        name: result[1]
+        for name, result in dimensions.items()
+        if result[0] is None and result[1] is not None
+    }
+    return AuctionScoreBreakdown(
+        **scores,
+        total=round(sum(score or 0 for score in scores.values()), 4),
+        inputs={
+            "candidate": value.candidate.model_dump(mode="json"),
+            "final_auction": (
+                value.final_auction.model_dump(mode="json")
+                if value.final_auction is not None
+                else None
+            ),
+            "advancement_rate": value.advancement_rate,
+            "break_rate": value.break_rate,
+            "max_streak": value.max_streak,
+            "limit_up_count": value.limit_up_count,
+            "limit_down_count": value.limit_down_count,
+            "sector_return_pct": value.sector_return_pct,
+            "market_median_pct": value.market_median_pct,
+            "sector_main_net_ratio": value.sector_main_net_ratio,
+            "theme_limit_count": value.theme_limit_count,
+            "sector_leader_rank": value.sector_leader_rank,
+            "reason_strength": value.reason_strength,
+            "yesterday_amount": value.yesterday_amount,
+            "float_shares": value.float_shares,
+            "sector_change_pct": value.sector_change_pct,
+            "hot_rank": value.hot_rank,
+            "hot_rank_change": value.hot_rank_change,
+            "recent_main_net_ratio": value.recent_main_net_ratio,
+            "institutional_net": value.institutional_net,
+        },
+        missing_reasons=missing,
+    )
+
+
+def classify_formal_state(
+    breakdown: AuctionScoreBreakdown,
+    *,
+    risk_gate: RiskGate,
+    complete: bool,
+    tradeable: bool = True,
+) -> AuctionFormalState:
+    if risk_gate is RiskGate.BLOCKED:
+        return AuctionFormalState.BLOCKED
+    if not tradeable:
+        return AuctionFormalState.UNTRADEABLE
+    dimensions = (
+        breakdown.market_sentiment,
+        breakdown.sector_strength,
+        breakdown.previous_board,
+        breakdown.final_auction,
+        breakdown.popularity_fund,
+    )
+    if not complete or any(value is None for value in dimensions):
+        return AuctionFormalState.INCOMPLETE
+    if (
+        risk_gate is RiskGate.PASSED
+        and breakdown.total >= 72
+        and breakdown.final_auction >= 17
+        and breakdown.market_sentiment >= 10
+        and breakdown.sector_strength >= 11
+    ):
+        return AuctionFormalState.TRIGGERED
+    if breakdown.total >= 62:
+        return AuctionFormalState.CONFIRM_OPEN
+    return AuctionFormalState.WEAK

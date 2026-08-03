@@ -114,11 +114,11 @@ class FinalAuctionSnapshot(ContractModel):
 
 
 class AuctionScoreBreakdown(ContractModel):
-    market_sentiment: float = Field(ge=0, le=20)
-    sector_strength: float = Field(ge=0, le=20)
-    previous_board: float = Field(ge=0, le=25)
-    final_auction: float = Field(ge=0, le=25)
-    popularity_fund: float = Field(ge=0, le=10)
+    market_sentiment: float | None = Field(default=None, ge=0, le=20)
+    sector_strength: float | None = Field(default=None, ge=0, le=20)
+    previous_board: float | None = Field(default=None, ge=0, le=25)
+    final_auction: float | None = Field(default=None, ge=0, le=25)
+    popularity_fund: float | None = Field(default=None, ge=0, le=10)
     total: float = Field(ge=0, le=100)
     inputs: dict[str, Any] = Field(default_factory=dict)
     missing_reasons: dict[str, str] = Field(default_factory=dict)
@@ -126,11 +126,11 @@ class AuctionScoreBreakdown(ContractModel):
     @model_validator(mode="after")
     def validate_total(self) -> "AuctionScoreBreakdown":
         component_sum = (
-            self.market_sentiment
-            + self.sector_strength
-            + self.previous_board
-            + self.final_auction
-            + self.popularity_fund
+            (self.market_sentiment or 0)
+            + (self.sector_strength or 0)
+            + (self.previous_board or 0)
+            + (self.final_auction or 0)
+            + (self.popularity_fund or 0)
         )
         if abs(component_sum - self.total) > 1e-6:
             raise ValueError("auction score total must equal component sum")
@@ -146,7 +146,7 @@ class AuctionSignal(ContractModel):
     score: float = Field(ge=0, le=100)
     formal_state: AuctionFormalState
     breakdown: AuctionScoreBreakdown
-    final_auction: FinalAuctionSnapshot
+    final_auction: FinalAuctionSnapshot | None
     risk_gate: RiskGate
     risk_flags: list[str] = Field(default_factory=list)
     created_at: datetime
@@ -155,7 +155,10 @@ class AuctionSignal(ContractModel):
 
     @model_validator(mode="after")
     def validate_snapshot_consistency(self) -> "AuctionSignal":
-        if self.trade_date != self.final_auction.trade_date:
+        if self.final_auction is None:
+            if self.formal_state is not AuctionFormalState.INCOMPLETE:
+                raise ValueError("only incomplete signal may omit final auction snapshot")
+        elif self.trade_date != self.final_auction.trade_date:
             raise ValueError("signal and final auction trade date must match")
         if abs(self.score - self.breakdown.total) > 1e-6:
             raise ValueError("signal score must equal breakdown total")

@@ -81,3 +81,32 @@ def test_auction_signal_preserves_strategy_version_and_final_snapshot() -> None:
 
     assert signal.strategy_version == "auction-board-v1.0.0"
     assert signal.final_auction.amount == 12_500_000
+
+
+def test_incomplete_signal_may_keep_final_snapshot_missing() -> None:
+    signal = AuctionSignal(
+        id="signal-incomplete",
+        trade_date=date(2026, 8, 3),
+        code="600000",
+        exchange="SH",
+        name="浦发银行",
+        strategy_version="auction-board-v1.0.0",
+        score=55,
+        formal_state=AuctionFormalState.INCOMPLETE,
+        breakdown=AuctionScoreBreakdown(
+            market_sentiment=15,
+            sector_strength=14,
+            previous_board=18,
+            final_auction=None,
+            popularity_fund=8,
+            total=55,
+            inputs={},
+            missing_reasons={"final_auction": "缺少最终竞价快照"},
+        ),
+        final_auction=None,
+        risk_gate=RiskGate.PASSED,
+        risk_flags=[],
+        created_at=datetime(2026, 8, 3, 1, 25, 1, tzinfo=timezone.utc),
+    )
+
+    assert signal.final_auction is None

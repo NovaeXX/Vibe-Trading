@@ -26,6 +26,7 @@ def _json(value) -> str:
 
 
 def _row_to_signal(row: sqlite3.Row) -> AuctionSignal:
+    final_auction_payload = json.loads(row["final_auction_json"])
     return AuctionSignal(
         id=row["id"],
         trade_date=date.fromisoformat(row["trade_date"]),
@@ -36,7 +37,11 @@ def _row_to_signal(row: sqlite3.Row) -> AuctionSignal:
         score=float(row["score"]),
         formal_state=AuctionFormalState(row["formal_state"]),
         breakdown=AuctionScoreBreakdown.model_validate(json.loads(row["breakdown_json"])),
-        final_auction=FinalAuctionSnapshot.model_validate(json.loads(row["final_auction_json"])),
+        final_auction=(
+            FinalAuctionSnapshot.model_validate(final_auction_payload)
+            if final_auction_payload is not None
+            else None
+        ),
         risk_gate=RiskGate(row["risk_gate"]),
         risk_flags=json.loads(row["risk_flags_json"]),
         created_at=datetime.fromisoformat(row["created_at"]),
@@ -118,7 +123,11 @@ class AuctionSignalStore:
                     signal.score,
                     signal.formal_state.value,
                     _json(signal.breakdown.model_dump(mode="json")),
-                    _json(signal.final_auction.model_dump(mode="json")),
+                    _json(
+                        signal.final_auction.model_dump(mode="json")
+                        if signal.final_auction is not None
+                        else None
+                    ),
                     signal.risk_gate.value,
                     _json(signal.risk_flags),
                     _storage_time(signal.created_at),
