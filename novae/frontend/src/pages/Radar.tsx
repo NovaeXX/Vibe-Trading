@@ -43,6 +43,7 @@ import { AuctionBoardPage } from "./AuctionBoard";
 const radarMobileLayout: MobileRankingLayout<RadarRow> = {
   primaryColumnIds: ["score", "price", "entry"],
   secondaryColumnId: "sector",
+  mobileLabels: { score: "短线分" },
 };
 
 interface RadarPageProps {

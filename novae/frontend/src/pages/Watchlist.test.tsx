@@ -335,7 +335,7 @@ describe("WatchlistPage", () => {
 
     const firstCard = (await screen.findAllByTestId("mobile-ranking-row"))[0];
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
-      "当前机会分",
+      "机会分",
       "价格 / 涨跌",
       "操作建议",
     ]);

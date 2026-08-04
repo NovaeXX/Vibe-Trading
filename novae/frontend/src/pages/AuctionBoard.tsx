@@ -649,11 +649,15 @@ function auctionDecisionSnapshot(row: AuctionTableRow): DecisionSnapshot {
 const formalAuctionMobileLayout: MobileRankingLayout<AuctionTableRow> = {
   primaryColumnIds: ["score", "auction_change", "execution"],
   secondaryColumnIds: ["sector", "streak", "pattern"],
+  variant: "auction",
+  mobileLabels: { score: "打板分" },
 };
 
 const observationAuctionMobileLayout: MobileRankingLayout<AuctionObservationTableRow> = {
   primaryColumnIds: ["score", "quote", "risk"],
   secondaryColumnIds: ["sector", "streak", "pattern"],
+  variant: "auction",
+  mobileLabels: { score: "打板分" },
 };
 
 export interface AuctionBoardPageProps {

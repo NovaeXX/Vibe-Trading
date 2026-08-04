@@ -6,7 +6,8 @@ import type { RankingColumn, RankingSort } from "./RankingTable";
 
 export interface MobileRankingLayout<Row> {
   primaryColumnIds: readonly [string, string, string];
-  variant?: "default" | "portfolio";
+  variant?: "default" | "auction" | "portfolio";
+  mobileLabels?: Readonly<Partial<Record<string, string>>>;
   secondaryColumnId?: string;
   secondaryColumnIds?: readonly string[];
   alert?: {
@@ -72,8 +73,27 @@ const preferredMobileColumns = [
 ];
 
 const MOBILE_RANKING_GEOMETRY = {
-  default: { rowHeight: 148, cardHeight: 140 },
-  portfolio: { rowHeight: 208, cardHeight: 200 },
+  default: {
+    rowHeight: 156,
+    cardHeight: 148,
+    headingHeight: 36,
+    primaryHeight: 42,
+    metaHeight: 36,
+  },
+  auction: {
+    rowHeight: 172,
+    cardHeight: 164,
+    headingHeight: 36,
+    primaryHeight: 42,
+    metaHeight: 52,
+  },
+  portfolio: {
+    rowHeight: 208,
+    cardHeight: 200,
+    headingHeight: 36,
+    primaryHeight: 42,
+    metaHeight: 88,
+  },
 } as const;
 
 export function MobileRankingList<Row extends { code: string }>({
@@ -91,11 +111,20 @@ export function MobileRankingList<Row extends { code: string }>({
 }: MobileRankingListProps<Row>) {
   const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
-const variant = mobileLayout?.variant ?? "default";
-  const { rowHeight, cardHeight } = MOBILE_RANKING_GEOMETRY[variant];
+  const variant = mobileLayout?.variant ?? "default";
+  const {
+    rowHeight,
+    cardHeight,
+    headingHeight,
+    primaryHeight,
+    metaHeight,
+  } = MOBILE_RANKING_GEOMETRY[variant];
   const mobileRankingGeometry = {
     "--mobile-ranking-row-height": `${rowHeight}px`,
     "--mobile-ranking-card-height": `${cardHeight}px`,
+    "--mobile-ranking-heading-height": `${headingHeight}px`,
+    "--mobile-ranking-primary-height": `${primaryHeight}px`,
+    "--mobile-ranking-meta-height": `${metaHeight}px`,
   } as CSSProperties;
   const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
   const sortableColumns = columns.filter((column) => column.sortValue);
@@ -211,7 +240,7 @@ const variant = mobileLayout?.variant ?? "default";
                     <dl className="mobile-ranking-primary">
                       {resolvedLayout.primary.map((column) => (
                         <div data-mobile-field={column.id} key={column.id}>
-                          <dt>{column.label}</dt>
+                          <dt>{mobileLayout?.mobileLabels?.[column.id] ?? column.label}</dt>
                           <dd>{column.render(row)}</dd>
                         </div>
                       ))}
@@ -220,7 +249,7 @@ const variant = mobileLayout?.variant ?? "default";
                       <div className="mobile-ranking-meta">
                         {resolvedLayout.secondary.map((column) => (
                           <span data-mobile-field={column.id} key={column.id}>
-                            <small>{column.label}</small>
+                            <small>{mobileLayout?.mobileLabels?.[column.id] ?? column.label}</small>
                             <span className="mobile-ranking-meta-value">
                               {column.render(row)}
                             </span>

@@ -29,6 +29,7 @@ import { bullConfirmationLabel, bullConfirmationSortValue, growthStageLabels, ma
 const multibaggerMobileLayout: MobileRankingLayout<PotentialRow> = {
   primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "growth",
+  mobileLabels: { score: "长线分" },
 };
 
 function potentialAction(row: PotentialRow) {

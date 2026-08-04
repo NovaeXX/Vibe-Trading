@@ -219,6 +219,8 @@ describe("AuctionBoardPage", () => {
     );
 
     const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    expect(card.closest(".mobile-ranking-list")).toHaveAttribute("data-variant", "auction");
+    expect(within(card).getByText("打板分")).toBeInTheDocument();
     expect(within(card).getByText("竞价先锋")).toBeInTheDocument();
     expect(within(card).getByText("78.50")).toBeInTheDocument();
     expect(within(card).getByText("执行条件已确认")).toBeInTheDocument();

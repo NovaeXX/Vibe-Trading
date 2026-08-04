@@ -97,6 +97,7 @@ interface WatchlistRow {
 const watchlistMobileLayout: MobileRankingLayout<WatchlistRow> = {
   primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "sector",
+  mobileLabels: { score: "机会分" },
 };
 
 const portfolioMobileLayout: MobileRankingLayout<WatchlistRow> = {
@@ -107,6 +108,7 @@ const portfolioMobileLayout: MobileRankingLayout<WatchlistRow> = {
     isVisible: (row) => Boolean(row.position),
   },
   variant: "portfolio",
+  mobileLabels: { score: "机会分" },
 };
 
 type WatchlistView = "all" | "positions" | "watched";
