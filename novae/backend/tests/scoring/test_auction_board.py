@@ -104,6 +104,99 @@ def test_missing_final_snapshot_marks_dimension_missing() -> None:
     ) is AuctionFormalState.INCOMPLETE
 
 
+def test_real_final_auction_scores_without_sector_change() -> None:
+    result = score_auction_candidate(
+        replace(score_input(), sector_change_pct=None)
+    )
+
+    assert result.final_auction is not None
+    assert "final_auction" not in result.missing_reasons
+    assert result.coverage_pct < 100
+    assert result.auxiliary_missing_reasons["final_auction_relative"]
+
+
+def test_auxiliary_popularity_absence_does_not_make_formal_signal_incomplete() -> None:
+    result = score_auction_candidate(
+        replace(
+            score_input(),
+            hot_rank=None,
+            hot_rank_change=None,
+            recent_main_net_ratio=None,
+            institutional_net=None,
+        )
+    )
+
+    assert result.popularity_fund is None
+    assert result.coverage_pct < 100
+    assert classify_formal_state(
+        result,
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is not AuctionFormalState.INCOMPLETE
+
+
+def test_blocked_and_untradeable_precede_final_auction_completeness() -> None:
+    incomplete = score_auction_candidate(replace(score_input(), final_auction=None))
+
+    assert classify_formal_state(
+        incomplete,
+        risk_gate=RiskGate.BLOCKED,
+        complete=False,
+    ) is AuctionFormalState.BLOCKED
+    assert classify_formal_state(
+        incomplete,
+        risk_gate=RiskGate.PASSED,
+        complete=False,
+        tradeable=False,
+    ) is AuctionFormalState.UNTRADEABLE
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        ("yesterday_amount", None),
+        ("yesterday_amount", 0),
+        ("float_shares", None),
+        ("float_shares", 0),
+    ],
+)
+def test_missing_final_auction_comparison_bases_are_critical(
+    field: str,
+    replacement: float | None,
+) -> None:
+    result = score_auction_candidate(
+        replace(score_input(), **{field: replacement})
+    )
+
+    assert result.final_auction is None
+    assert "final_auction" in result.critical_missing_reasons
+    assert classify_formal_state(
+        result,
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is AuctionFormalState.INCOMPLETE
+
+
+def test_missing_auxiliary_sector_does_not_raise_or_trigger() -> None:
+    result = score_auction_candidate(
+        replace(
+            score_input(),
+            sector_return_pct=None,
+            market_median_pct=None,
+            sector_main_net_ratio=None,
+            theme_limit_count=None,
+            sector_leader_rank=None,
+        )
+    )
+
+    assert result.sector_strength is None
+    assert classify_formal_state(
+        result,
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is not AuctionFormalState.TRIGGERED
+
+
 def test_risk_gate_precedes_high_score() -> None:
     result = score_auction_candidate(score_input())
 

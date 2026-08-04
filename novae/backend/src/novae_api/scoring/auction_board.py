@@ -143,21 +143,26 @@ def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | 
     snapshot = value.final_auction
     if snapshot is None:
         return None, "缺少最终竞价快照"
-    if (
-        value.yesterday_amount in (None, 0)
-        or value.float_shares in (None, 0)
-        or value.sector_change_pct is None
-    ):
-        return None, "最终竞价比较字段不完整"
+    if snapshot.previous_close <= 0:
+        return None, "最终竞价昨收无效"
+    if value.yesterday_amount is None or value.yesterday_amount <= 0:
+        return None, "缺少昨日成交额"
+    if value.float_shares is None or value.float_shares <= 0:
+        return None, "缺少流通股本"
     change_pct = (snapshot.price / snapshot.previous_close - 1) * 100
     amount_ratio = snapshot.amount / value.yesterday_amount
     volume_ratio = snapshot.volume / value.float_shares
-    relative = change_pct - value.sector_change_pct
-    score = (
-        _auction_change_score(change_pct)
-        + _scale(amount_ratio, 0, 0.1, 7)
-        + _scale(volume_ratio, 0, 0.02, 5)
-        + _scale(relative, -1, 3, 5)
+    components = [
+        (_auction_change_score(change_pct), 8),
+        (_scale(amount_ratio, 0, 0.1, 7), 7),
+        (_scale(volume_ratio, 0, 0.02, 5), 5),
+    ]
+    if value.sector_change_pct is not None:
+        components.append(
+            (_scale(change_pct - value.sector_change_pct, -1, 3, 5), 5)
+        )
+    score = sum(points for points, _ in components) * 25 / sum(
+        weight for _, weight in components
     )
     return round(score, 4), None
 
@@ -191,11 +196,34 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
         "popularity_fund": _popularity_score(value),
     }
     scores = {name: result[0] for name, result in dimensions.items()}
-    missing = {
+    critical_missing = {
         name: result[1]
         for name, result in dimensions.items()
-        if result[0] is None and result[1] is not None
+        if name == "final_auction" and result[0] is None and result[1] is not None
     }
+    auxiliary_missing = {
+        name: result[1]
+        for name, result in dimensions.items()
+        if name != "final_auction" and result[0] is None and result[1] is not None
+    }
+    if value.sector_change_pct is None and scores["final_auction"] is not None:
+        auxiliary_missing["final_auction_relative"] = "缺少板块竞价涨幅"
+
+    coverage = sum(
+        weight
+        for name, weight in (
+            ("market_sentiment", 20),
+            ("sector_strength", 20),
+            ("previous_board", 25),
+            ("popularity_fund", 10),
+        )
+        if scores[name] is not None
+    )
+    if scores["final_auction"] is not None:
+        coverage += 20
+        if value.sector_change_pct is not None:
+            coverage += 5
+    missing = {**critical_missing, **auxiliary_missing}
     return AuctionScoreBreakdown(
         **scores,
         total=round(sum(score or 0 for score in scores.values()), 4),
@@ -226,6 +254,9 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
             "institutional_net": value.institutional_net,
         },
         missing_reasons=missing,
+        coverage_pct=float(coverage),
+        critical_missing_reasons=critical_missing,
+        auxiliary_missing_reasons=auxiliary_missing,
     )
 
 
@@ -240,20 +271,20 @@ def classify_formal_state(
         return AuctionFormalState.BLOCKED
     if not tradeable:
         return AuctionFormalState.UNTRADEABLE
-    dimensions = (
-        breakdown.market_sentiment,
-        breakdown.sector_strength,
-        breakdown.previous_board,
-        breakdown.final_auction,
-        breakdown.popularity_fund,
-    )
-    if not complete or any(value is None for value in dimensions):
+    if (
+        not complete
+        or breakdown.final_auction is None
+        or breakdown.critical_missing_reasons
+    ):
         return AuctionFormalState.INCOMPLETE
     if (
         risk_gate is RiskGate.PASSED
         and breakdown.total >= 72
+        and breakdown.final_auction is not None
         and breakdown.final_auction >= 17
+        and breakdown.market_sentiment is not None
         and breakdown.market_sentiment >= 10
+        and breakdown.sector_strength is not None
         and breakdown.sector_strength >= 11
     ):
         return AuctionFormalState.TRIGGERED

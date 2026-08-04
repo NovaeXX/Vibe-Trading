@@ -174,6 +174,9 @@ class AuctionScoreBreakdown(ContractModel):
     total: float = Field(ge=0, le=100)
     inputs: dict[str, Any] = Field(default_factory=dict)
     missing_reasons: dict[str, str] = Field(default_factory=dict)
+    coverage_pct: float = Field(default=100, ge=0, le=100)
+    critical_missing_reasons: dict[str, str] = Field(default_factory=dict)
+    auxiliary_missing_reasons: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_total(self) -> "AuctionScoreBreakdown":

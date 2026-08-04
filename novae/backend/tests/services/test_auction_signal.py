@@ -125,3 +125,29 @@ def test_signal_service_persists_incomplete_candidate_without_fake_snapshot(tmp_
 
     assert frozen.formal_state is AuctionFormalState.INCOMPLETE
     assert frozen.final_auction is None
+
+
+def test_signal_service_preserves_valid_final_score_when_auxiliary_evidence_is_missing(
+    tmp_path,
+) -> None:
+    signals = service(
+        tmp_path,
+        now=datetime(2026, 8, 3, 1, 25, 1, tzinfo=timezone.utc),
+    )
+    partial = replace(
+        score_input(),
+        sector_change_pct=None,
+        hot_rank=None,
+        hot_rank_change=None,
+        recent_main_net_ratio=None,
+        institutional_net=None,
+    )
+
+    frozen = signals.freeze_trade_date(
+        date(2026, 8, 3),
+        [AuctionSignalContext(score_input=partial, risk_gate=RiskGate.PASSED)],
+    )[0]
+
+    assert frozen.breakdown.final_auction is not None
+    assert frozen.breakdown.coverage_pct < 100
+    assert frozen.formal_state is not AuctionFormalState.INCOMPLETE
