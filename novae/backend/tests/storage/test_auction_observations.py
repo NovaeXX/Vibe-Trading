@@ -94,6 +94,23 @@ def test_list_for_date_orders_core_then_score_then_code(tmp_path) -> None:
     assert [row.candidate.code for row in rows] == ["600000", "600001", "600002"]
 
 
+def test_find_latest_for_code_uses_newest_target_trade_date(tmp_path) -> None:
+    store = observation_store(tmp_path)
+    older = observation(code="600001")
+    newest = older.model_copy(
+        update={
+            "id": "observation-600001-newest",
+            "target_trade_date": date(2026, 8, 6),
+            "updated_at": datetime(2026, 8, 5, 9, tzinfo=timezone.utc),
+        }
+    )
+    store.upsert_many([older, newest])
+
+    result = store.find_latest_for_code("600001", "auction-board-v1.1.0")
+
+    assert result == newest
+
+
 def test_upsert_updates_the_current_observation_fields(tmp_path) -> None:
     store = observation_store(tmp_path)
     first = observation()

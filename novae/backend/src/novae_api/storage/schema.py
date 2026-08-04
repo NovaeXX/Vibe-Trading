@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -239,6 +239,17 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_auction_observations_date_version_tier_score
         ON auction_observations(target_trade_date, strategy_version, tier, score DESC, code ASC)
+        """,
+    ),
+    10: (
+        """
+        CREATE INDEX ix_auction_observations_code_strategy_latest
+        ON auction_observations(
+            code,
+            strategy_version,
+            target_trade_date DESC,
+            updated_at DESC
+        )
         """,
     ),
 }

@@ -182,12 +182,26 @@ def test_schema_migrates_version_eight_without_changing_auction_signals(tmp_path
         observation_table = connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auction_observations'"
         ).fetchone()
+        observation_lookup_index = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'ix_auction_observations_code_strategy_latest'"
+        ).fetchone()
+        query_plan = connection.execute(
+            "EXPLAIN QUERY PLAN "
+            "SELECT * FROM auction_observations "
+            "WHERE code = '600000' AND strategy_version = 'auction-board-v1.1.0' "
+            "ORDER BY target_trade_date DESC, updated_at DESC LIMIT 1"
+        ).fetchall()
         signal = connection.execute(
             "SELECT id, score FROM auction_signals WHERE id = 'signal-1'"
         ).fetchone()
 
-    assert version == "9"
+    assert version == "10"
     assert observation_table is not None
+    assert observation_lookup_index is not None
+    assert "ix_auction_observations_code_strategy_latest" in " ".join(
+        row[3] for row in query_plan
+    )
     assert dict(signal) == {"id": "signal-1", "score": 74.0}
 
 

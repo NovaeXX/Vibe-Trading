@@ -121,3 +121,21 @@ class AuctionObservationStore:
                 (target_trade_date.isoformat(), strategy_version),
             ).fetchall()
         return [_row_to_observation(row) for row in rows]
+
+    def find_latest_for_code(
+        self,
+        code: str,
+        strategy_version: str,
+    ) -> AuctionObservation | None:
+        """Return the newest persisted observation for a code and strategy."""
+        with self._database.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT * FROM auction_observations
+                WHERE code = ? AND strategy_version = ?
+                ORDER BY target_trade_date DESC, updated_at DESC
+                LIMIT 1
+                """,
+                (code, strategy_version),
+            ).fetchone()
+        return _row_to_observation(row) if row is not None else None
