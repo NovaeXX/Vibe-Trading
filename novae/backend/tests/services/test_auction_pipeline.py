@@ -50,6 +50,11 @@ class Universe:
         )
 
 
+class ProviderThatMustNotRun:
+    def build(self, trade_date):
+        raise AssertionError("persisted observation candidates must bypass universe build")
+
+
 class FinalQuotes:
     def fetch_final(self, symbols, trade_date):
         return ProviderResult(
@@ -213,3 +218,44 @@ def test_pipeline_reuses_frozen_signals_without_provider_calls(tmp_path) -> None
     )
 
     assert universe.calls == 1
+
+
+def test_pipeline_freezes_the_persisted_observation_universe(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionSignalStore(database)
+    pipeline = AuctionSignalPipeline(
+        store=store,
+        universe=ProviderThatMustNotRun(),
+        final_quotes=FinalQuotes(),
+        market=Market(),
+        signals=Signals(),
+        risks=Risks(),
+        signal_service=AuctionSignalService(
+            store=store,
+            strategy_version="auction-board-v1.1.0",
+            now=lambda: NOW,
+            id_factory=lambda: "observation-signal-1",
+        ),
+        strategy_version="auction-board-v1.1.0",
+    )
+    observed = [
+        Universe()
+        .build(date(2026, 7, 31))
+        .data[0]
+        .model_copy(update={"sources": ["observation_pool"]})
+    ]
+
+    signals = pipeline.freeze(
+        trade_date=date(2026, 8, 3),
+        previous_trade_date=date(2026, 7, 31),
+        prior_trade_date=date(2026, 7, 30),
+        candidates=observed,
+    )
+
+    assert [signal.code for signal in signals] == ["600000"]
+    assert signals[0].breakdown.sector_strength is not None
+    assert signals[0].final_auction is not None
+    assert signals[0].breakdown.inputs["candidate"]["sources"] == [
+        "observation_pool"
+    ]
