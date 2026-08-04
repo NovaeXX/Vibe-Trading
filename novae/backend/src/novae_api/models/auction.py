@@ -101,6 +101,57 @@ class AuctionCandidate(ContractModel):
         return f"{self.code}.{self.exchange}"
 
 
+class AuctionObservationTier(str, Enum):
+    CORE = "core"
+    RESERVE = "reserve"
+
+
+class AuctionDragonTigerState(str, Enum):
+    VERIFIED_NOT_LISTED = "verified_not_listed"
+    VERIFIED_LISTED = "verified_listed"
+    UNVERIFIED = "unverified"
+
+
+class AuctionObservationBreakdown(ContractModel):
+    board_acceptance: float | None = Field(default=None, ge=0, le=30)
+    sector_theme: float | None = Field(default=None, ge=0, le=25)
+    popularity_fund: float | None = Field(default=None, ge=0, le=20)
+    market_sentiment: float | None = Field(default=None, ge=0, le=15)
+    dragon_tiger_adjustment: float = Field(default=0, ge=-10, le=10)
+    total: float = Field(ge=0, le=100)
+    coverage_pct: float = Field(ge=0, le=100)
+    missing_reasons: dict[str, str] = Field(default_factory=dict)
+
+
+class AuctionObservation(ContractModel):
+    id: str
+    target_trade_date: date
+    source_trade_date: date
+    strategy_version: str
+    candidate: AuctionCandidate
+    score: float = Field(ge=0, le=100)
+    tier: AuctionObservationTier
+    breakdown: AuctionObservationBreakdown
+    risk_gate: RiskGate
+    risk_flags: list[str] = Field(default_factory=list)
+    dragon_tiger_state: AuctionDragonTigerState
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+    _validate_timestamps = field_validator("created_at", "updated_at")(require_timezone)
+
+    @model_validator(mode="after")
+    def validate_score_and_tier(self) -> "AuctionObservation":
+        if abs(self.score - self.breakdown.total) > 1e-6:
+            raise ValueError("observation score must equal breakdown total")
+        if self.tier is AuctionObservationTier.CORE and self.score < 72:
+            raise ValueError("core observation tier requires score of at least 72")
+        if self.tier is AuctionObservationTier.RESERVE and not 58 <= self.score < 72:
+            raise ValueError("reserve observation tier requires score from 58 to 71.99")
+        return self
+
+
 class FinalAuctionSnapshot(ContractModel):
     trade_date: date
     source_timestamp: datetime

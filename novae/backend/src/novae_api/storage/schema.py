@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -211,5 +211,34 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_1d REAL",
         "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_3d REAL",
         "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_5d REAL",
+    ),
+    9: (
+        """
+        CREATE TABLE auction_observations (
+            id TEXT NOT NULL,
+            target_trade_date TEXT NOT NULL,
+            source_trade_date TEXT NOT NULL,
+            code TEXT NOT NULL,
+            exchange TEXT NOT NULL CHECK (exchange IN ('SH', 'SZ')),
+            strategy_version TEXT NOT NULL,
+            candidate_json TEXT NOT NULL,
+            score REAL NOT NULL CHECK (score >= 0 AND score <= 100),
+            tier TEXT NOT NULL CHECK (tier IN ('core', 'reserve')),
+            breakdown_json TEXT NOT NULL,
+            risk_gate TEXT NOT NULL CHECK (risk_gate IN ('passed', 'caution', 'blocked')),
+            risk_flags_json TEXT NOT NULL DEFAULT '[]',
+            dragon_tiger_state TEXT NOT NULL CHECK (
+                dragon_tiger_state IN ('verified_not_listed', 'verified_listed', 'unverified')
+            ),
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (target_trade_date, code, strategy_version)
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_observations_date_version_tier_score
+        ON auction_observations(target_trade_date, strategy_version, tier, score DESC, code ASC)
+        """,
     ),
 }

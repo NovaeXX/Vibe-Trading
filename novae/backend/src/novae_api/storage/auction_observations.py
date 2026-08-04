@@ -1,0 +1,123 @@
+import json
+import sqlite3
+from datetime import date, datetime, timezone
+
+from novae_api.models.auction import (
+    AuctionDragonTigerState,
+    AuctionObservation,
+    AuctionObservationBreakdown,
+    AuctionObservationTier,
+)
+from novae_api.models.common import RiskGate
+from novae_api.storage.database import Database
+
+
+def _json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _storage_time(value: datetime) -> str:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("auction datetime must include timezone")
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _row_to_observation(row: sqlite3.Row) -> AuctionObservation:
+    return AuctionObservation(
+        id=row["id"],
+        target_trade_date=date.fromisoformat(row["target_trade_date"]),
+        source_trade_date=date.fromisoformat(row["source_trade_date"]),
+        strategy_version=row["strategy_version"],
+        candidate=json.loads(row["candidate_json"]),
+        score=float(row["score"]),
+        tier=AuctionObservationTier(row["tier"]),
+        breakdown=AuctionObservationBreakdown.model_validate(json.loads(row["breakdown_json"])),
+        risk_gate=RiskGate(row["risk_gate"]),
+        risk_flags=json.loads(row["risk_flags_json"]),
+        dragon_tiger_state=AuctionDragonTigerState(row["dragon_tiger_state"]),
+        evidence=json.loads(row["evidence_json"]),
+        created_at=datetime.fromisoformat(row["created_at"]),
+        updated_at=datetime.fromisoformat(row["updated_at"]),
+    )
+
+
+class AuctionObservationStore:
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    def upsert_many(self, rows: list[AuctionObservation]) -> list[AuctionObservation]:
+        stored: list[AuctionObservation] = []
+        with self._database.transaction(immediate=True) as connection:
+            for observation in rows:
+                normalized_breakdown = observation.breakdown.model_copy(
+                    update={"total": observation.score}
+                )
+                connection.execute(
+                    """
+                    INSERT INTO auction_observations (
+                        id, target_trade_date, source_trade_date, code, exchange,
+                        strategy_version, candidate_json, score, tier, breakdown_json,
+                        risk_gate, risk_flags_json, dragon_tiger_state, evidence_json,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(target_trade_date, code, strategy_version) DO UPDATE SET
+                        source_trade_date = excluded.source_trade_date,
+                        exchange = excluded.exchange,
+                        candidate_json = excluded.candidate_json,
+                        score = excluded.score,
+                        tier = excluded.tier,
+                        breakdown_json = excluded.breakdown_json,
+                        risk_gate = excluded.risk_gate,
+                        risk_flags_json = excluded.risk_flags_json,
+                        dragon_tiger_state = excluded.dragon_tiger_state,
+                        evidence_json = excluded.evidence_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        observation.id,
+                        observation.target_trade_date.isoformat(),
+                        observation.source_trade_date.isoformat(),
+                        observation.candidate.code,
+                        observation.candidate.exchange,
+                        observation.strategy_version,
+                        _json(observation.candidate.model_dump(mode="json")),
+                        observation.score,
+                        observation.tier.value,
+                        _json(normalized_breakdown.model_dump(mode="json")),
+                        observation.risk_gate.value,
+                        _json(observation.risk_flags),
+                        observation.dragon_tiger_state.value,
+                        _json(observation.evidence),
+                        _storage_time(observation.created_at),
+                        _storage_time(observation.updated_at),
+                    ),
+                )
+                row = connection.execute(
+                    """
+                    SELECT * FROM auction_observations
+                    WHERE target_trade_date = ? AND code = ? AND strategy_version = ?
+                    """,
+                    (
+                        observation.target_trade_date.isoformat(),
+                        observation.candidate.code,
+                        observation.strategy_version,
+                    ),
+                ).fetchone()
+                stored.append(_row_to_observation(row))
+        return stored
+
+    def list_for_date(
+        self,
+        target_trade_date: date,
+        strategy_version: str,
+    ) -> list[AuctionObservation]:
+        with self._database.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM auction_observations
+                WHERE target_trade_date = ? AND strategy_version = ?
+                ORDER BY CASE tier WHEN 'core' THEN 0 ELSE 1 END, score DESC, code ASC
+                """,
+                (target_trade_date.isoformat(), strategy_version),
+            ).fetchall()
+        return [_row_to_observation(row) for row in rows]

@@ -24,6 +24,7 @@ EXPECTED_TABLES = {
     "auction_signals",
     "auction_execution_events",
     "auction_outcomes",
+    "auction_observations",
 }
 
 
@@ -145,6 +146,49 @@ def test_schema_migration_is_idempotent_and_enforces_foreign_keys(tmp_path) -> N
         "quantity",
         "average_cost",
     } <= portfolio_columns
+
+
+def test_schema_migrates_version_eight_without_changing_auction_signals(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    with database.transaction(immediate=True) as connection:
+        connection.execute(SCHEMA_META_STATEMENT)
+        for version in range(1, 9):
+            for statement in MIGRATIONS[version]:
+                connection.execute(statement)
+        connection.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '8')"
+        )
+        connection.execute(
+            """
+            INSERT INTO auction_signals (
+                id, trade_date, code, exchange, name, strategy_version,
+                score, formal_state, breakdown_json, final_auction_json,
+                risk_gate, risk_flags_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "signal-1", "2026-08-04", "600000", "SH", "SPDB",
+                "auction-board-v1.0.0", 74, "triggered", "{}", "null",
+                "passed", "[]", "2026-08-04T08:00:00+00:00",
+            ),
+        )
+
+    database.initialize()
+
+    with database.connection() as connection:
+        version = connection.execute(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+        ).fetchone()[0]
+        observation_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auction_observations'"
+        ).fetchone()
+        signal = connection.execute(
+            "SELECT id, score FROM auction_signals WHERE id = 'signal-1'"
+        ).fetchone()
+
+    assert version == "9"
+    assert observation_table is not None
+    assert dict(signal) == {"id": "signal-1", "score": 74.0}
 
 
 def test_schema_migrates_a_share_watchlist_items_to_market_symbol(tmp_path) -> None:
