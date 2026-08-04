@@ -3,7 +3,6 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
 from novae_api.api.routes.auction import router
 from novae_api.models.auction import (
     AuctionCandidate,
@@ -19,7 +18,6 @@ from novae_api.services.auction_runtime import (
     AuctionRuntime,
     AuctionRuntimeSnapshot,
 )
-
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -138,7 +136,9 @@ def build_client(
     runtime = FakeRuntime()
     application.state.auction_runtime = runtime
     application.state.auction_signal_store = FakeStore()
-    application.state.auction_observation_store = observation_store or FakeObservationStore()
+    application.state.auction_observation_store = (
+        observation_store or FakeObservationStore()
+    )
     application.state.auction_performance_service = FakePerformance()
     application.state.job_authorizer = lambda request: authorized
     return TestClient(application), runtime
@@ -192,7 +192,7 @@ def test_initial_snapshot_uses_complete_safe_observation_contract() -> None:
     }
 
 
-def test_degraded_cross_phase_snapshot_hides_stale_formal_rows() -> None:
+def test_degraded_cross_phase_snapshot_preserves_rows_and_marks_origin() -> None:
     moments = iter(
         (
             datetime(2026, 8, 5, 9, 25, tzinfo=SHANGHAI),
@@ -233,11 +233,82 @@ def test_degraded_cross_phase_snapshot_hides_stale_formal_rows() -> None:
     body = response.json()
     assert body["phase"] == "closed"
     assert body["data"]["phase"] == "closed"
-    assert body["data"]["view_mode"] == "observation"
-    assert body["data"]["target_trade_date"] is None
+    assert body["data"]["view_mode"] == "formal"
+    assert body["data"]["target_trade_date"] == "2026-08-05"
     assert body["data"]["observation_rows"] == []
-    assert body["data"]["rows"] == []
+    assert body["data"]["rows"] == [{"signal": {"code": "600001"}}]
+    assert body["data"]["stale_from_phase"] == "auction_final"
+    assert body["degraded"] is True
+    assert body["updated_at"] == "2026-08-05T09:25:00+08:00"
+    assert body["last_error"] == "upstream unavailable"
+    assert any("auction_final" in warning for warning in body["data"]["warnings"])
     assert runtime.snapshot().data["rows"] == [{"signal": {"code": "600001"}}]
+
+
+def test_degraded_same_phase_snapshot_preserves_rows_without_stale_marker() -> None:
+    moments = iter(
+        (
+            datetime(2026, 8, 5, 9, 25, tzinfo=SHANGHAI),
+            datetime(2026, 8, 5, 9, 26, tzinfo=SHANGHAI),
+        )
+    )
+    refreshes = iter(
+        (
+            {
+                "strategy_version": "auction-board-v1.1.0",
+                "phase": "auction_final",
+                "view_mode": "formal",
+                "target_trade_date": "2026-08-05",
+                "observation_rows": [],
+                "rows": [{"signal": {"code": "600001"}}],
+                "warnings": [],
+            },
+            RuntimeError("upstream unavailable"),
+        )
+    )
+
+    def refresh():
+        result = next(refreshes)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    runtime = AuctionRuntime(refresh=refresh, now=lambda: next(moments))
+    first = runtime.refresh_once()
+    runtime.refresh_once()
+    client = build_runtime_client(runtime)
+
+    response = client.get("/api/novae/v1/radar/auction")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["phase"] == "auction_final"
+    assert body["data"]["phase"] == "auction_final"
+    assert body["data"]["rows"] == [{"signal": {"code": "600001"}}]
+    assert "stale_from_phase" not in body["data"]
+    assert body["updated_at"] == first.updated_at.isoformat()
+    assert body["degraded"] is True
+
+
+def test_degraded_without_cached_snapshot_returns_safe_empty_stage() -> None:
+    runtime = AuctionRuntime(
+        refresh=lambda: (_ for _ in ()).throw(RuntimeError("upstream unavailable")),
+        now=lambda: datetime(2026, 8, 5, 15, 1, tzinfo=SHANGHAI),
+    )
+    runtime.refresh_once()
+    client = build_runtime_client(runtime)
+
+    response = client.get("/api/novae/v1/radar/auction")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["phase"] == "closed"
+    assert body["data"]["phase"] == "closed"
+    assert body["data"]["rows"] == []
+    assert body["data"]["observation_rows"] == []
+    assert "stale_from_phase" not in body["data"]
+    assert body["updated_at"] is None
+    assert body["degraded"] is True
 
 
 def test_performance_returns_strategy_level_sample_progress() -> None:

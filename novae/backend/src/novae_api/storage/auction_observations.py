@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from datetime import date, datetime, timezone
+from typing import Any
 
 from novae_api.models.auction import (
     AuctionDragonTigerState,
@@ -12,7 +13,7 @@ from novae_api.models.common import RiskGate
 from novae_api.storage.database import Database
 
 
-def _json(value) -> str:
+def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -31,7 +32,9 @@ def _row_to_observation(row: sqlite3.Row) -> AuctionObservation:
         candidate=json.loads(row["candidate_json"]),
         score=float(row["score"]),
         tier=AuctionObservationTier(row["tier"]),
-        breakdown=AuctionObservationBreakdown.model_validate(json.loads(row["breakdown_json"])),
+        breakdown=AuctionObservationBreakdown.model_validate(
+            json.loads(row["breakdown_json"])
+        ),
         risk_gate=RiskGate(row["risk_gate"]),
         risk_flags=json.loads(row["risk_flags_json"]),
         dragon_tiger_state=AuctionDragonTigerState(row["dragon_tiger_state"]),
@@ -42,10 +45,27 @@ def _row_to_observation(row: sqlite3.Row) -> AuctionObservation:
 
 
 class AuctionObservationStore:
+    """Persist and query next-session auction observation candidates."""
+
     def __init__(self, database: Database) -> None:
+        """Initialize the store.
+
+        Args:
+            database: Initialized NOVAE SQLite database wrapper.
+        """
+
         self._database = database
 
     def upsert_many(self, rows: list[AuctionObservation]) -> list[AuctionObservation]:
+        """Persist observation rows using their date, code, and strategy identity.
+
+        Args:
+            rows: Observation rows to insert or update atomically.
+
+        Returns:
+            The normalized rows read back from storage.
+        """
+
         stored: list[AuctionObservation] = []
         with self._database.transaction(immediate=True) as connection:
             for observation in rows:
@@ -111,6 +131,16 @@ class AuctionObservationStore:
         target_trade_date: date,
         strategy_version: str,
     ) -> list[AuctionObservation]:
+        """List a strategy's observation pool for one target trading date.
+
+        Args:
+            target_trade_date: Trading date for which the pool was prepared.
+            strategy_version: Strategy identifier used to isolate result versions.
+
+        Returns:
+            Core rows followed by reserve rows, each ordered by descending score.
+        """
+
         with self._database.connection() as connection:
             rows = connection.execute(
                 """
@@ -127,7 +157,15 @@ class AuctionObservationStore:
         code: str,
         strategy_version: str,
     ) -> AuctionObservation | None:
-        """Return the newest persisted observation for a code and strategy."""
+        """Return the newest persisted observation for a code and strategy.
+
+        Args:
+            code: Six-digit A-share security code.
+            strategy_version: Strategy identifier used to isolate result versions.
+
+        Returns:
+            The newest matching observation, or ``None`` when no row exists.
+        """
         with self._database.connection() as connection:
             row = connection.execute(
                 """

@@ -113,3 +113,15 @@ final result: passed
 - [P3] 大 chunk 拆分应以真实网络性能数据为依据，不在本次竞价观察池改造中扩大范围。
 
 final result: passed
+
+## 2026-08-05 审查修复复验
+
+- 静态预览：`http://127.0.0.1:4175/?view=radar`，本地只读竞价观察池数据，不写入生产环境。
+- 首次 `390 x 844` 复验发现“龙虎榜结论”在第三列换行并挤压结论值，证据：`.superpowers/sdd/2026-08-04-auction-observation-pool-recovery/screenshots/11-review-fix-auction-390x844.png`。
+- 移动端标签收口为“龙虎榜”后重新验收，证据：`12-review-fix-auction-390x844.png`、`13-review-fix-auction-320x800.png`、`14-review-fix-auction-430x932.png`。
+- `320 / 390 / 430px` 下均满足 `documentElement.scrollWidth === innerWidth`；竞价虚拟行与卡片高度均为 `172px`，卡片无内容溢出。
+- 观察分、昨日板型、龙虎榜三列单行展示；题材、连板、风险提示完整可见；长股票名优先省略，代码和收藏按钮不越界。
+- 后端全量 `589 passed`；前端全量 `188 passed`；TypeScript 与 Vite 生产构建通过，仅保留既有大 chunk 提示。
+- 内置浏览器连接、刷新和三档批量截图均正常，本轮未出现客户端闪退。
+
+final review result: passed

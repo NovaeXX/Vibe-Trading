@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from statistics import median
-from typing import Callable
+from typing import Any, Callable, TypeVar
 from uuid import uuid4
 
 from novae_api.models.auction import (
@@ -16,6 +16,7 @@ from novae_api.models.auction import (
 from novae_api.models.market import BoardKind, BoardSnapshot, MarketSentiment
 from novae_api.models.signals import SignalSnapshot
 from novae_api.models.universe import StockMaster
+from novae_api.providers.astock.router import AStockMarketRouter, AStockSignalRouter
 from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.providers.base import ProviderError, ProviderResult
 from novae_api.scoring.auction_observation import (
@@ -24,16 +25,20 @@ from novae_api.scoring.auction_observation import (
     score_auction_observation,
 )
 from novae_api.scoring.risk_gate import RiskInputs, assess_risk
-from novae_api.services.radar_enrichment import RadarEnrichment
+from novae_api.services.auction_universe import AuctionUniverseService
+from novae_api.services.radar_enrichment import RadarEnrichment, RiskEnrichmentProvider
 from novae_api.services.sector_resolver import resolve_sector
 from novae_api.storage.auction_observations import AuctionObservationStore
 
-
 CORE_LIMIT = 20
 RESERVE_LIMIT = 30
+_DataT = TypeVar("_DataT")
 
 
-def _provider_evidence(result: ProviderResult | None, error: ProviderError | None) -> dict:
+def _provider_evidence(
+    result: ProviderResult[Any] | None,
+    error: ProviderError | None,
+) -> dict[str, Any]:
     if result is None:
         return {
             "source": None,
@@ -49,7 +54,9 @@ def _provider_evidence(result: ProviderResult | None, error: ProviderError | Non
     }
 
 
-def _safe(call: Callable[[], ProviderResult]) -> tuple[ProviderResult | None, ProviderError | None]:
+def _safe(
+    call: Callable[[], ProviderResult[_DataT]],
+) -> tuple[ProviderResult[_DataT] | None, ProviderError | None]:
     try:
         return call(), None
     except ProviderError as error:
@@ -72,14 +79,27 @@ class AuctionObservationService:
         self,
         *,
         store: AuctionObservationStore,
-        universe,
-        market,
-        signals,
-        risks,
+        universe: AuctionUniverseService,
+        market: AStockMarketRouter,
+        signals: AStockSignalRouter,
+        risks: RiskEnrichmentProvider,
         strategy_version: str,
         now: Callable[[], datetime] | None = None,
         id_factory: Callable[[AuctionCandidate], str] | None = None,
     ) -> None:
+        """Initialize the closed-market observation builder.
+
+        Args:
+            store: Persistence store for immutable-by-date observation rows.
+            universe: Candidate universe builder for the source trading date.
+            market: Provider router for sector and market sentiment evidence.
+            signals: Provider router for stock popularity and fund-flow evidence.
+            risks: Provider for announcements, risk gates, and dragon-tiger data.
+            strategy_version: Stable strategy identifier stored with each row.
+            now: Optional timezone-aware clock used for persistence timestamps.
+            id_factory: Optional deterministic identifier factory for tests.
+        """
+
         self._store = store
         self._universe = universe
         self._market = market
@@ -94,7 +114,18 @@ class AuctionObservationService:
         target_trade_date: date,
         source_trade_date: date,
     ) -> list[AuctionObservation]:
-        """Return the saved pool, or construct it once from closed-market evidence."""
+        """Return the saved pool or build it once from closed-market evidence.
+
+        Args:
+            target_trade_date: Trading date for which the observation pool applies.
+            source_trade_date: Closed trading date supplying candidate evidence.
+
+        Returns:
+            Persisted core and reserve observation rows for the target date.
+
+        Raises:
+            ProviderError: If the required candidate universe cannot be loaded.
+        """
         existing = self._store.list_for_date(
             target_trade_date,
             self._strategy_version,
@@ -185,7 +216,9 @@ class AuctionObservationService:
                 candidate=candidate,
                 board_pct=board.pct if board is not None else None,
                 market_median_pct=market_median,
-                board_main_net_ratio=(board.main_net_ratio if board is not None else None),
+                board_main_net_ratio=(
+                    board.main_net_ratio if board is not None else None
+                ),
                 theme_limit_count=(
                     theme_counts.get(board.code) if board is not None else None
                 ),
@@ -196,7 +229,9 @@ class AuctionObservationService:
                 advancement_rate=_advancement_rate(sentiment),
                 break_rate=sentiment.break_rate if sentiment is not None else None,
                 max_streak=sentiment.max_streak if sentiment is not None else None,
-                limit_up_count=sentiment.limit_up_count if sentiment is not None else None,
+                limit_up_count=(
+                    sentiment.limit_up_count if sentiment is not None else None
+                ),
                 limit_down_count=(
                     sentiment.limit_down_count if sentiment is not None else None
                 ),

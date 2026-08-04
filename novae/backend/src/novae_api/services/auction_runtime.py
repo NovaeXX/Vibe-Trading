@@ -1,9 +1,10 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timezone
 from enum import Enum
+from pathlib import Path
 from threading import Event, RLock, Thread, current_thread
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -13,12 +14,14 @@ from novae_api.models.auction import (
     AuctionFormalState,
     AuctionObservation,
     AuctionSignal,
+    TradePrint,
 )
-from novae_api.providers.astock.symbols import normalize_symbol
+from novae_api.models.market import Quote
 from novae_api.providers.astock.mootdx import MootdxQuoteProvider
 from novae_api.providers.astock.router import AStockRouter
+from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
 from novae_api.providers.astock.tencent import TencentQuoteProvider
-from novae_api.providers.base import ProviderError
+from novae_api.providers.base import ProviderError, ProviderResult
 from novae_api.services.auction_execution import (
     AuctionExecutionDecision,
     evaluate_execution,
@@ -31,7 +34,6 @@ from novae_api.services.trading_calendar import (
 from novae_api.storage.auction_observations import AuctionObservationStore
 from novae_api.storage.auction_signals import AuctionSignalStore
 from novae_api.storage.database import Database
-
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 
@@ -62,11 +64,62 @@ BASE_INTERVALS: dict[AuctionMarketPhase, float] = {
 BACKOFF_STEPS = (1.0, 2.0, 5.0, 10.0)
 
 
+class _AuctionObservationBuilder(Protocol):
+    """Build a persisted observation pool for a target trading date."""
+
+    def ensure(
+        self,
+        target_trade_date: date,
+        source_trade_date: date,
+    ) -> list[AuctionObservation]:
+        """Return or build the observation pool for the target date."""
+
+        ...
+
+
+class _AuctionQuoteReader(Protocol):
+    """Read quote snapshots required by the auction runtime."""
+
+    def fetch_quotes(
+        self,
+        symbols: Sequence[AStockSymbol],
+    ) -> ProviderResult[dict[str, Quote]]:
+        """Fetch the latest quote for each requested symbol."""
+
+        ...
+
+
+class _AuctionTransactionReader(Protocol):
+    """Read transaction prints required by open-execution checks."""
+
+    def fetch_transactions(
+        self,
+        symbol: AStockSymbol,
+        trade_date: date,
+    ) -> ProviderResult[list[TradePrint]]:
+        """Fetch transaction prints for one security and trading date."""
+
+        ...
+
+
 def phase_for(
     moment: datetime,
     *,
     calendar: ChinaTradingCalendar | None = None,
 ) -> AuctionMarketPhase:
+    """Resolve the runtime refresh phase for a timezone-aware moment.
+
+    Args:
+        moment: Timestamp to classify.
+        calendar: Optional China trading calendar for holiday detection.
+
+    Returns:
+        The refresh phase controlling cadence and execution behavior.
+
+    Raises:
+        ValueError: If ``moment`` is timezone naive.
+    """
+
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise ValueError("market phase clock must include timezone")
     local = moment.astimezone(SHANGHAI_TZ)
@@ -92,7 +145,18 @@ def view_mode_for(
     moment: datetime,
     session_dates: AuctionSessionDates,
 ) -> AuctionViewMode:
-    """Map session time to the user-facing auction view, independently of cadence."""
+    """Map session time to the user-facing view independently of cadence.
+
+    Args:
+        moment: Timestamp to classify.
+        session_dates: Resolved source and target trading-session dates.
+
+    Returns:
+        Observation, preview, or formal presentation mode.
+
+    Raises:
+        ValueError: If ``moment`` is timezone naive.
+    """
 
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise ValueError("auction view clock must include timezone")
@@ -108,23 +172,42 @@ def view_mode_for(
 
 
 class AdaptiveAuctionCadence:
+    """Adjust refresh cadence after failures and sustained recovery."""
+
     def __init__(self) -> None:
+        """Initialize cadence counters at the healthy base interval."""
+
         self._failure_count = 0
         self._success_count = 0
         self._backoff_index = 0
 
     @property
     def backoff_seconds(self) -> float:
+        """Return the active provider backoff floor in seconds."""
+
         return BACKOFF_STEPS[self._backoff_index]
 
     @property
     def degraded(self) -> bool:
+        """Return whether recent failures place the runtime in degraded mode."""
+
         return self._failure_count >= 3 or self._backoff_index > 0
 
     def interval_for(self, phase: AuctionMarketPhase) -> float:
+        """Return the larger of phase cadence and provider backoff.
+
+        Args:
+            phase: Current market phase.
+
+        Returns:
+            Refresh interval in seconds.
+        """
+
         return max(BASE_INTERVALS[phase], self.backoff_seconds)
 
     def record_failure(self) -> float:
+        """Record one provider failure and return the updated backoff floor."""
+
         self._failure_count += 1
         self._success_count = 0
         if self._failure_count >= 5:
@@ -136,6 +219,8 @@ class AdaptiveAuctionCadence:
         return self.backoff_seconds
 
     def record_success(self) -> float:
+        """Record one success and return the gradually recovered backoff floor."""
+
         self._failure_count = 0
         if self._backoff_index == 0:
             self._success_count = 0
@@ -158,24 +243,41 @@ class AuctionRuntimeSnapshot:
 
 
 class AuctionExecutionRefresher:
+    """Build one stage-aware snapshot from persisted strategy evidence."""
+
     def __init__(
         self,
         *,
         store: AuctionSignalStore,
         observation_store: AuctionObservationStore | None = None,
-        observation_service=None,
-        quote_provider,
-        transaction_provider,
+        observation_service: _AuctionObservationBuilder | None = None,
+        quote_provider: _AuctionQuoteReader,
+        transaction_provider: _AuctionTransactionReader,
         strategy_version: str,
         now: Callable[[], datetime] | None = None,
         id_factory: Callable[[], str],
         calendar: ChinaTradingCalendar | None = None,
-        freeze_observations: Callable[
-            [AuctionSessionDates, Sequence[AuctionObservation]], object
-        ]
-        | None = None,
+        freeze_observations: (
+            Callable[[AuctionSessionDates, Sequence[AuctionObservation]], object] | None
+        ) = None,
         prepare_signals: Callable[[], object] | None = None,
     ) -> None:
+        """Initialize the stage-aware auction snapshot builder.
+
+        Args:
+            store: Formal signal and execution-event persistence.
+            observation_store: Optional closed-market observation persistence.
+            observation_service: Optional builder used when a pool is not persisted.
+            quote_provider: Quote reader for preview and formal rows.
+            transaction_provider: Transaction reader for opening execution checks.
+            strategy_version: Strategy identifier for all reads and writes.
+            now: Optional timezone-aware runtime clock.
+            id_factory: Identifier factory for execution events.
+            calendar: Optional China trading calendar.
+            freeze_observations: Optional callback that freezes observations as signals.
+            prepare_signals: Legacy fallback callback when no freeze callback exists.
+        """
+
         self._store = store
         self._observation_store = observation_store
         self._observation_service = observation_service
@@ -187,9 +289,15 @@ class AuctionExecutionRefresher:
         self._calendar = calendar or ChinaTradingCalendar()
         self._freeze_observations = freeze_observations
         self._prepare_signals = prepare_signals
-        self._frozen_targets: set = set()
+        self._frozen_targets: set[date] = set()
 
     def __call__(self) -> dict[str, Any]:
+        """Build the snapshot appropriate for the current market phase.
+
+        Returns:
+            Stage data containing observation, preview, or formal rows.
+        """
+
         now = self._now()
         session_dates = resolve_auction_session_dates(self._calendar, now)
         phase = phase_for(now, calendar=self._calendar)
@@ -309,7 +417,7 @@ class AuctionExecutionRefresher:
         self,
         *,
         phase: AuctionMarketPhase,
-        target_trade_date,
+        target_trade_date: date,
         signals: Sequence[AuctionSignal],
         now: datetime,
     ) -> dict[str, Any]:
@@ -325,8 +433,7 @@ class AuctionExecutionRefresher:
             }
 
         symbols = [
-            normalize_symbol(f"{signal.code}.{signal.exchange}")
-            for signal in signals
+            normalize_symbol(f"{signal.code}.{signal.exchange}") for signal in signals
         ]
         quote_result = self._quotes.fetch_quotes(symbols)
         rows: list[dict[str, Any]] = []
@@ -390,11 +497,11 @@ class AuctionExecutionRefresher:
                     "execution_reason": (
                         decision.reason
                         if decision is not None
-                        else latest.reason
-                        if latest is not None
-                        else None
+                        else latest.reason if latest is not None else None
                     ),
-                    "quote": quote.model_dump(mode="json") if quote is not None else None,
+                    "quote": (
+                        quote.model_dump(mode="json") if quote is not None else None
+                    ),
                 }
             )
         return {
@@ -409,6 +516,8 @@ class AuctionExecutionRefresher:
 
 
 class AuctionRuntime:
+    """Own the latest auction snapshot and background refresh loop."""
+
     def __init__(
         self,
         *,
@@ -418,6 +527,16 @@ class AuctionRuntime:
         calendar: ChinaTradingCalendar | None = None,
         close: Callable[[], None] | None = None,
     ) -> None:
+        """Initialize the runtime without starting its background thread.
+
+        Args:
+            refresh: Callable that builds one complete stage snapshot.
+            now: Optional timezone-aware clock.
+            cadence: Optional adaptive cadence state.
+            calendar: Optional China trading calendar.
+            close: Optional resource cleanup callback invoked once on stop.
+        """
+
         self._refresh = refresh
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._cadence = cadence or AdaptiveAuctionCadence()
@@ -438,13 +557,23 @@ class AuctionRuntime:
 
     @property
     def running(self) -> bool:
+        """Return whether the background refresh thread is alive."""
+
         return self._thread is not None and self._thread.is_alive()
 
     def snapshot(self) -> AuctionRuntimeSnapshot:
+        """Return the latest immutable runtime snapshot."""
+
         with self._lock:
             return self._snapshot
 
     def refresh_once(self) -> AuctionRuntimeSnapshot:
+        """Refresh once, preserving the last valid data on provider failure.
+
+        Returns:
+            The newly published success or degraded snapshot.
+        """
+
         now = self._now()
         phase = phase_for(now, calendar=self._calendar)
         try:
@@ -474,6 +603,8 @@ class AuctionRuntime:
             return self._snapshot
 
     def start(self) -> None:
+        """Start the daemon refresh thread when it is not already running."""
+
         if self.running:
             return
         self._stop.clear()
@@ -485,6 +616,12 @@ class AuctionRuntime:
         self._thread.start()
 
     def stop(self, *, timeout: float = 2.0) -> None:
+        """Stop the refresh thread and close owned provider resources.
+
+        Args:
+            timeout: Maximum seconds to wait for the worker thread.
+        """
+
         thread = self._thread
         if thread is not None:
             self._stop.set()
@@ -503,10 +640,21 @@ class AuctionRuntime:
 
 def create_auction_runtime(
     *,
-    database_path,
+    database_path: str | Path,
     strategy_version: str,
     candidate_limit: int = 80,
 ) -> AuctionRuntime:
+    """Create the production auction runtime and its provider graph.
+
+    Args:
+        database_path: SQLite database location.
+        strategy_version: Strategy identifier stored with observations and signals.
+        candidate_limit: Maximum candidate universe size, capped at eighty.
+
+    Returns:
+        A configured runtime that has not yet started its background thread.
+    """
+
     from novae_api.providers.astock.auction import AuctionQuoteProvider
     from novae_api.providers.astock.cninfo import CninfoProvider
     from novae_api.providers.astock.eastmoney import (
@@ -529,8 +677,8 @@ def create_auction_runtime(
         AnnouncementContentService,
         AnnouncementService,
     )
-    from novae_api.services.auction_pipeline import AuctionSignalPipeline
     from novae_api.services.auction_observation import AuctionObservationService
+    from novae_api.services.auction_pipeline import AuctionSignalPipeline
     from novae_api.services.auction_signal import AuctionSignalService
     from novae_api.services.auction_universe import AuctionUniverseService
     from novae_api.services.radar_enrichment import (

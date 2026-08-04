@@ -1,10 +1,12 @@
 from copy import deepcopy
 from datetime import date
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 
 from novae_api.api.routes.jobs import is_job_authorized
 from novae_api.config import get_settings
+from novae_api.models.auction import AuctionPerformance
 from novae_api.services.auction_performance import AuctionPerformanceService
 from novae_api.services.auction_runtime import (
     AuctionMarketPhase,
@@ -12,10 +14,9 @@ from novae_api.services.auction_runtime import (
     AuctionRuntimeSnapshot,
     create_auction_runtime,
 )
-from novae_api.storage.auction_signals import AuctionSignalStore
 from novae_api.storage.auction_observations import AuctionObservationStore
+from novae_api.storage.auction_signals import AuctionSignalStore
 from novae_api.storage.database import Database
-
 
 router = APIRouter(tags=["auction"])
 
@@ -76,7 +77,7 @@ def _empty_stage_data(
     *,
     phase: AuctionMarketPhase,
     strategy_version: str | None,
-) -> dict:
+) -> dict[str, Any]:
     return {
         "strategy_version": strategy_version or get_settings().auction_strategy_version,
         "phase": phase.value,
@@ -88,10 +89,11 @@ def _empty_stage_data(
     }
 
 
-def _snapshot_response(snapshot: AuctionRuntimeSnapshot) -> dict:
+def _snapshot_response(snapshot: AuctionRuntimeSnapshot) -> dict[str, Any]:
     phase = snapshot.phase.value
     data = deepcopy(snapshot.data)
-    if data.get("phase") != phase:
+    snapshot_phase = data.get("phase")
+    if snapshot_phase not in {item.value for item in AuctionMarketPhase}:
         data = _empty_stage_data(
             phase=snapshot.phase,
             strategy_version=data.get("strategy_version"),
@@ -99,11 +101,24 @@ def _snapshot_response(snapshot: AuctionRuntimeSnapshot) -> dict:
     else:
         data["phase"] = phase
         data.setdefault("strategy_version", get_settings().auction_strategy_version)
-        data.setdefault("view_mode", _view_mode_for_phase(snapshot.phase))
+        data.setdefault(
+            "view_mode",
+            _view_mode_for_phase(AuctionMarketPhase(snapshot_phase)),
+        )
         data.setdefault("target_trade_date", None)
         data["observation_rows"] = list(data.get("observation_rows") or [])
         data["rows"] = list(data.get("rows") or [])
         data["warnings"] = list(data.get("warnings") or [])
+        if snapshot_phase != phase:
+            data["stale_from_phase"] = snapshot_phase
+            data["warnings"].append(
+                "跨阶段旧快照："
+                f"当前阶段为 {phase}，数据来自 {snapshot_phase}；"
+                "请结合 updated_at 判断时效。"
+            )
+            data["warnings"] = list(dict.fromkeys(data["warnings"]))
+        else:
+            data.pop("stale_from_phase", None)
     return {
         "data": data,
         "updated_at": snapshot.updated_at,
@@ -128,7 +143,7 @@ def read_auction(
 def read_auction_performance(
     strategy_version: str | None = Query(default=None, min_length=1, max_length=80),
     service: AuctionPerformanceService = Depends(get_auction_performance_service),
-):
+) -> AuctionPerformance:
     version = strategy_version or get_settings().auction_strategy_version
     return service.summarize(version)
 

@@ -11,7 +11,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -21,7 +20,6 @@ import {
 
 import { AuctionPerformance } from "../components/auction/AuctionPerformance";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
-import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn, type RankingSort } from "../components/ranking/RankingTable";
 import { useMobileBreakpoint } from "../components/ranking/useMobileBreakpoint";
 import { StockDrawer } from "../components/stock/StockDrawer";
@@ -36,215 +34,36 @@ import {
   type AuctionExecutionState,
   type AuctionFormalState,
   type AuctionLoader,
-  type AuctionObservation,
   type AuctionObservationDetailLoader,
   type AuctionObservationDetailPayload,
   type AuctionObservationTier,
-  type AuctionObservationRow,
-  type AuctionMarketPhase,
   type AuctionPerformanceLoader,
   type AuctionRankingPayload,
   type AuctionRefreshLoader,
-  type AuctionRow,
   type AuctionViewMode,
-  type DataMeta,
   type DecisionSnapshot,
   type KlineLoader,
-  type MarketQuote,
   type RiskGate,
 } from "../lib/api";
 import { formatNumber, formatPct, movementClass } from "../lib/format";
-
-const formalStateLabels: Record<AuctionFormalState, string> = {
-  triggered: "正式触发",
-  confirm_open: "等待开盘确认",
-  weak: "强度不足",
-  blocked: "风险回避",
-  untradeable: "当前不可成交",
-  incomplete: "数据待完整",
-};
-
-const executionStateLabels: Record<AuctionExecutionState, string> = {
-  allow: "执行条件已确认",
-  wait: "等待确认",
-  cancel: "取消参与",
-  untradeable: "当前不可成交",
-};
-
-const auctionPhaseLabels: Record<AuctionMarketPhase, string> = {
-  auction_preview: "竞价预览",
-  auction_final: "正式信号",
-  open_execution: "开盘确认",
-  intraday: "盘中跟踪",
-  closed: "非执行窗口",
-};
-
-const auctionRiskLabels: Record<RiskGate, string> = {
-  passed: "已通过",
-  caution: "需谨慎",
-  blocked: "已阻断",
-};
-
-interface AuctionCandidateInput {
-  industry?: string | null;
-  previous_limit_days?: number | null;
-  board_stat?: string | null;
-  reason?: string | null;
-}
-
-interface AuctionTableRow extends AuctionRow {
-  kind: "formal";
-  rank: number;
-  code: string;
-  exchange: "SH" | "SZ";
-  name: string;
-  score: number;
-  quoteForDisplay: MarketQuote;
-  auctionChangePct: number | null;
-  auctionAmount: number | null;
-  sector: string | null;
-  streak: number | null;
-  previousPattern: string;
-}
-
-interface AuctionObservationTableRow {
-  kind: "observation" | "preview";
-  rank: number;
-  code: string;
-  exchange: "SH" | "SZ";
-  name: string;
-  score: number;
-  quoteForDisplay: MarketQuote;
-  sector: string | null;
-  streak: number | null;
-  previousPattern: string;
-  observation: AuctionObservation;
-}
-
-type AuctionDisplayRow = AuctionTableRow | AuctionObservationTableRow;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function candidateFor(row: AuctionRow): AuctionCandidateInput {
-  const candidate = row.signal.breakdown.inputs.candidate;
-  return isRecord(candidate) ? candidate as AuctionCandidateInput : {};
-}
-
-function fallbackQuote(row: AuctionRow): MarketQuote {
-  const auction = row.signal.final_auction;
-  return {
-    code: row.signal.code,
-    exchange: row.signal.exchange,
-    name: row.signal.name,
-    price: auction?.price ?? null,
-    pct: auction ? ((auction.price / auction.previous_close) - 1) * 100 : null,
-    volume: auction?.volume ?? null,
-    amount: auction?.amount ?? null,
-    turnover: null,
-    timestamp: auction?.source_timestamp ?? row.signal.created_at,
-  };
-}
-
-function toTableRows(rows: AuctionRow[]): AuctionTableRow[] {
-  return rows.map((row, index) => {
-    const candidate = candidateFor(row);
-    const auction = row.signal.final_auction;
-    return {
-      ...row,
-      kind: "formal",
-      rank: index + 1,
-      code: row.signal.code,
-      exchange: row.signal.exchange,
-      name: row.signal.name,
-      score: row.signal.score,
-      quoteForDisplay: row.quote ?? fallbackQuote(row),
-      auctionChangePct: auction
-        ? ((auction.price / auction.previous_close) - 1) * 100
-        : null,
-      auctionAmount: auction?.amount ?? null,
-      sector: candidate.industry ?? null,
-      streak: candidate.previous_limit_days ?? null,
-      previousPattern: candidate.board_stat ?? candidate.reason ?? "待补充",
-    };
-  });
-}
-
-function observationFallbackQuote(row: AuctionObservationRow): MarketQuote {
-  const candidate = row.observation.candidate;
-  return {
-    code: candidate.code,
-    exchange: candidate.exchange,
-    name: candidate.name,
-    price: null,
-    pct: null,
-    volume: null,
-    amount: null,
-    turnover: null,
-    timestamp: row.observation.updated_at,
-  };
-}
-
-function toObservationRows(
-  rows: AuctionObservationRow[],
-  kind: "observation" | "preview",
-): AuctionObservationTableRow[] {
-  return rows.map((row, index) => {
-    const candidate = row.observation.candidate;
-    return {
-      kind,
-      rank: index + 1,
-      code: candidate.code,
-      exchange: candidate.exchange,
-      name: candidate.name,
-      score: row.observation.score,
-      quoteForDisplay: row.quote ?? observationFallbackQuote(row),
-      sector: candidate.industry ?? null,
-      streak: candidate.previous_limit_days ?? null,
-      previousPattern: candidate.board_stat ?? candidate.reason ?? "待补充",
-      observation: row.observation,
-    };
-  });
-}
-
-function toMarketMeta(snapshot: AuctionRankingPayload | null): DataMeta | null {
-  if (!snapshot) return null;
-  const data = snapshot.data as Partial<AuctionRankingPayload["data"]>;
-  const rows = Array.isArray(data.rows) ? data.rows : [];
-  const warnings = Array.isArray(data.warnings) ? data.warnings : [];
-  const firstSignal = rows[0]?.signal;
-  const phase = snapshot.phase;
-  const asOf = snapshot.updated_at ?? firstSignal?.created_at;
-  if (!asOf) return null;
-  return {
-    source: "NOVAE竞价策略",
-    as_of: asOf,
-    trade_date: firstSignal?.trade_date ?? "--",
-    market_phase: phase === "auction_preview" || phase === "auction_final"
-      ? "pre_market"
-      : phase === "open_execution" || phase === "intraday"
-        ? "intraday"
-        : "after_close",
-    cache_state: snapshot.degraded ? "stale" : "fresh",
-    warnings,
-  };
-}
-
-function pollingDelay(snapshot: AuctionRankingPayload | null): number {
-  const recommendation = snapshot?.recommended_poll_ms;
-  return typeof recommendation === "number" && Number.isFinite(recommendation) && recommendation > 0
-    ? recommendation
-    : 1_000;
-}
-
-function pollingTierLabel(snapshot: AuctionRankingPayload | null): string {
-  if (!snapshot) return "--";
-  const milliseconds = pollingDelay(snapshot);
-  return milliseconds < 60_000
-    ? `${Math.round(milliseconds / 1_000)} 秒`
-    : `${Math.round(milliseconds / 60_000)} 分钟`;
-}
+import {
+  auctionPhaseLabels,
+  auctionRiskLabels,
+  closedObservationMobileLayout,
+  executionStateLabels,
+  formalAuctionMobileLayout,
+  formalStateLabels,
+  isLiveAuctionPhase,
+  pollingTierLabel,
+  previewObservationMobileLayout,
+  toAuctionMarketMeta,
+  toObservationRows,
+  toTableRows,
+  type AuctionDisplayRow,
+  type AuctionObservationTableRow,
+  type AuctionTableRow,
+} from "./auctionBoardModel";
+import { useAuctionSnapshot } from "./useAuctionSnapshot";
 
 function keepFocusInside(event: KeyboardEvent, container: HTMLElement | null) {
   if (event.key !== "Tab" || !container) return;
@@ -646,20 +465,6 @@ function auctionDecisionSnapshot(row: AuctionTableRow): DecisionSnapshot {
   };
 }
 
-const formalAuctionMobileLayout: MobileRankingLayout<AuctionTableRow> = {
-  primaryColumnIds: ["score", "auction_change", "execution"],
-  secondaryColumnIds: ["sector", "streak", "pattern"],
-  variant: "auction",
-  mobileLabels: { score: "打板分" },
-};
-
-const observationAuctionMobileLayout: MobileRankingLayout<AuctionObservationTableRow> = {
-  primaryColumnIds: ["score", "quote", "risk"],
-  secondaryColumnIds: ["sector", "streak", "pattern"],
-  variant: "auction",
-  mobileLabels: { score: "打板分" },
-};
-
 export interface AuctionBoardPageProps {
   modeTabs?: ReactNode;
   loadAuction?: AuctionLoader;
@@ -681,76 +486,12 @@ export function AuctionBoardPage({
   loadKline,
   onOpenSettings,
 }: AuctionBoardPageProps) {
-  const [snapshot, setSnapshot] = useState<AuctionRankingPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { snapshot, loading, refreshing, error, refreshSnapshot } = useAuctionSnapshot(loadAuction);
   const [filters, setFilters] = useState<AuctionFilters>(DEFAULT_AUCTION_FILTERS);
   const [sort, setSort] = useState<RankingSort | null>({ columnId: "score", direction: "desc" });
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<AuctionObservationTier>("core");
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
-  const snapshotRef = useRef<AuctionRankingPayload | null>(null);
-  const requestSequenceRef = useRef(0);
-  const refreshingRef = useRef(false);
-
-  const readSnapshot = useCallback(async (signal?: AbortSignal) => {
-    const requestSequence = ++requestSequenceRef.current;
-    const result = await loadAuction({ signal });
-    if (requestSequence !== requestSequenceRef.current) return null;
-    snapshotRef.current = result;
-    setSnapshot(result);
-    setError(result.last_error);
-    return result;
-  }, [loadAuction]);
-
-  useEffect(() => {
-    let disposed = false;
-    let timer: number | undefined;
-    let controller: AbortController | null = null;
-    const schedule = (delay: number) => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void poll(), delay);
-    };
-    const poll = async () => {
-      if (disposed) return;
-      if (document.visibilityState !== "visible") {
-        return;
-      }
-      if (refreshingRef.current) {
-        schedule(pollingDelay(snapshotRef.current));
-        return;
-      }
-      controller?.abort();
-      controller = new AbortController();
-      try {
-        const result = await readSnapshot(controller.signal);
-        if (!disposed) {
-          schedule(pollingDelay(result ?? snapshotRef.current));
-        }
-      } catch (caught) {
-        if (controller.signal.aborted || disposed) return;
-        setError(caught instanceof Error ? caught.message : "竞价策略请求失败");
-        schedule(pollingDelay(snapshotRef.current));
-      } finally {
-        if (!disposed) setLoading(false);
-      }
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        window.clearTimeout(timer);
-        void poll();
-      }
-    };
-    void poll();
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-      controller?.abort();
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [readSnapshot]);
 
   const allRows = useMemo(() => {
     const runtimeRows = snapshot?.data as Partial<AuctionRankingPayload["data"]> | undefined;
@@ -826,10 +567,15 @@ export function AuctionBoardPage({
         ...(viewMode === "preview" ? [
           { id: "quote", label: "当前报价", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.price, render: (row: AuctionDisplayRow) => formatNumber(row.quoteForDisplay.price) },
           { id: "quote_change", label: "预览涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
-        ] : []),
+        ] : [
+          { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
+          { id: "dragon_tiger", label: "龙虎榜结论", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? null : row.dragonTigerConclusion, render: (row: AuctionDisplayRow) => row.kind === "formal" ? "--" : row.dragonTigerConclusion },
+        ]),
         { id: "streak", label: "连板", width: 88, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.streak, render: (row: AuctionDisplayRow) => row.streak == null ? "--" : `${row.streak}板` },
         { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
-        { id: "pattern", label: "昨日形态", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
+        ...(viewMode === "preview" ? [
+          { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
+        ] : []),
         { id: "risk", label: "风险提示", width: 104, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.risk_gate : row.observation.risk_gate, render: (row: AuctionDisplayRow) => { const gate = row.kind === "formal" ? row.signal.risk_gate : row.observation.risk_gate; return <span className="auction-risk" data-risk={gate}>{auctionRiskLabels[gate]}</span>; } },
       ] satisfies RankingColumn<AuctionDisplayRow>[];
     }
@@ -854,22 +600,11 @@ export function AuctionBoardPage({
   );
 
   const handleRefresh = async () => {
-    refreshingRef.current = true;
-    setRefreshing(true);
-    try {
-      const result = await readSnapshot();
-      if (result === null) return;
-      setPerformanceRefreshKey((current) => current + 1);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "竞价策略刷新失败");
-    } finally {
-      refreshingRef.current = false;
-      setRefreshing(false);
-      setLoading(false);
-    }
+    const result = await refreshSnapshot();
+    if (result !== null) setPerformanceRefreshKey((current) => current + 1);
   };
 
-  const meta = toMarketMeta(snapshot);
+  const meta = toAuctionMarketMeta(snapshot);
   const selectedDecision = selected
     ? selected.kind === "formal"
       ? auctionDecisionSnapshot(selected)
@@ -882,12 +617,23 @@ export function AuctionBoardPage({
       : { eyebrow: "Level-1 决策 · 高风险轻仓 · 09:25 正式冻结", heading: "竞价打板", notice: null };
   const coreCount = allRows.filter((row) => row.kind !== "formal" && row.observation.tier === "core").length;
   const reserveCount = allRows.filter((row) => row.kind !== "formal" && row.observation.tier === "reserve").length;
-  const mobileLayout = (isObservationView ? observationAuctionMobileLayout : formalAuctionMobileLayout) as MobileRankingLayout<AuctionDisplayRow>;
+  const mobileLayout = viewMode === "observation"
+    ? closedObservationMobileLayout
+    : viewMode === "preview"
+      ? previewObservationMobileLayout
+      : formalAuctionMobileLayout;
+  const staleFromPhase = snapshot?.data.stale_from_phase;
+  const degradedMessage = staleFromPhase
+    ? [
+        `旧快照来自${auctionPhaseLabels[staleFromPhase]}阶段，请结合数据时间判断时效`,
+        error,
+      ].filter(Boolean).join("；")
+    : error ?? "部分竞价来源暂不可用，当前展示最近有效快照。";
   return (
     <>
       <MarketStatusBar
         meta={meta}
-        dataMode={snapshot && ["auction_preview", "auction_final", "open_execution", "intraday"].includes(snapshot.phase) ? "live" : "previous_close"}
+        dataMode={snapshot && isLiveAuctionPhase(snapshot.phase) ? "live" : "previous_close"}
         refreshing={refreshing}
         onRefresh={() => void handleRefresh()}
         onOpenSettings={onOpenSettings}
@@ -912,7 +658,7 @@ export function AuctionBoardPage({
         {!isObservationView ? <AuctionPerformance loadPerformance={loadPerformance} refreshKey={performanceRefreshKey} /> : null}
 
         {snapshot?.degraded || error ? (
-          <div className="auction-degraded" role="status"><ShieldAlert aria-hidden="true" size={16} /><span>{error ?? "部分竞价来源暂不可用，当前展示最近有效快照。"}</span></div>
+          <div className="auction-degraded" role="status"><ShieldAlert aria-hidden="true" size={16} /><span>{degradedMessage}</span></div>
         ) : null}
 
         {isObservationView ? (

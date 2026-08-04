@@ -8,6 +8,8 @@ from novae_api.models.auction import (
     FinalAuctionSnapshot,
 )
 from novae_api.models.common import RiskGate
+from novae_api.scoring.numeric import clamp as _clamp
+from novae_api.scoring.numeric import scale as _scale
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,16 +34,6 @@ class AuctionScoreInput:
     hot_rank_change: int | None
     recent_main_net_ratio: float | None
     institutional_net: float | None
-
-
-def _clamp(value: float, low: float, high: float) -> float:
-    return min(high, max(low, value))
-
-
-def _scale(value: float, low: float, high: float, points: float) -> float:
-    if high <= low:
-        raise ValueError("score range must increase")
-    return _clamp((value - low) / (high - low), 0, 1) * points
 
 
 def _first_seal_score(value: str) -> float:
@@ -158,11 +150,11 @@ def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | 
         (_scale(volume_ratio, 0, 0.02, 5), 5),
     ]
     if value.sector_change_pct is not None:
-        components.append(
-            (_scale(change_pct - value.sector_change_pct, -1, 3, 5), 5)
-        )
-    score = sum(points for points, _ in components) * 25 / sum(
-        weight for _, weight in components
+        components.append((_scale(change_pct - value.sector_change_pct, -1, 3, 5), 5))
+    score = (
+        sum(points for points, _ in components)
+        * 25
+        / sum(weight for _, weight in components)
     )
     return round(score, 4), None
 
@@ -178,7 +170,9 @@ def _popularity_score(value: AuctionScoreInput) -> tuple[float | None, str | Non
         return None, "人气与资金字段不完整"
     rank_points = _scale(101 - value.hot_rank, 1, 100, 3.2)
     change_points = _scale(value.hot_rank_change, -10, 10, 0.8)
-    institutional_points = 3 if value.institutional_net > 0 else 1.5 if value.institutional_net == 0 else 0
+    institutional_points = (
+        3 if value.institutional_net > 0 else 1.5 if value.institutional_net == 0 else 0
+    )
     score = (
         min(4, rank_points + change_points)
         + _scale(value.recent_main_net_ratio, -2, 5, 3)

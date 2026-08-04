@@ -240,6 +240,19 @@ describe("MobileRankingList", () => {
       "风险",
       "执行状态",
     ]);
+
+    const auctionPrimaryRule = cssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-primary');
+    expect(auctionPrimaryRule).toContain(
+      "grid-template-columns: minmax(42px, 0.65fr) minmax(70px, 1.05fr) minmax(84px, 1.3fr)",
+    );
+    expect(auctionPrimaryRule).toContain("column-gap: 24px");
+    expect(cssRule(".mobile-ranking-primary dt")).toContain("white-space: nowrap");
+
+    const fixedHorizontalSpace = (2 * 4) + (2 * 1) + (2 * 12) + 34;
+    const minimumPrimaryWidth = 42 + 70 + 84 + (2 * 24);
+    for (const viewportWidth of [320, 390, 430]) {
+      expect(minimumPrimaryWidth).toBeLessThanOrEqual(viewportWidth - fixedHorizontalSpace);
+    }
   });
 
   it("keeps long names truncatable and the watch action at a 44px touch target", async () => {

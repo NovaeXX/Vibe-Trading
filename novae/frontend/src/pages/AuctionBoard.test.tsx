@@ -249,6 +249,29 @@ describe("AuctionBoardPage", () => {
     expect(loadAuction).toHaveBeenCalledTimes(2);
   });
 
+  it("treats the early intraday window as live intraday market data", async () => {
+    const earlyIntradayRanking = {
+      ...ranking,
+      data: {
+        ...ranking.data,
+        phase: "early_intraday",
+      },
+      phase: "early_intraday",
+    } as unknown as AuctionRankingPayload;
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(earlyIntradayRanking)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect(await screen.findByText("竞价先锋")).toBeInTheDocument();
+    expect(screen.getByText("盘中实时")).toBeInTheDocument();
+    expect(screen.getByText("盘中")).toBeInTheDocument();
+    expect(screen.queryByText("已收盘")).not.toBeInTheDocument();
+  });
+
   it("waits for the server-recommended preview interval instead of forcing a one-second poll", async () => {
     vi.useFakeTimers();
     const previewSnapshot = {
@@ -293,6 +316,35 @@ describe("AuctionBoardPage", () => {
     expect(loadAuction).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(loadAuction).toHaveBeenCalledTimes(2);
+  });
+
+  it("identifies the source stage when showing a cross-stage stale snapshot", async () => {
+    const staleSnapshot = {
+      ...ranking,
+      data: {
+        ...ranking.data,
+        phase: "closed",
+        view_mode: "formal",
+        stale_from_phase: "auction_final",
+        warnings: ["跨阶段旧快照"],
+      },
+      phase: "closed",
+      degraded: true,
+      last_error: "上游暂不可用",
+    } as unknown as AuctionRankingPayload;
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(staleSnapshot)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    const noticeText = await screen.findByText(/旧快照来自正式信号阶段/);
+    const notice = noticeText.closest("[role='status']");
+    expect(notice).not.toBeNull();
+    expect(notice).toHaveTextContent("旧快照来自正式信号阶段");
+    expect(notice).toHaveTextContent("上游暂不可用");
   });
 
   it("keeps the degraded backoff when a polling timer overlaps a manual refresh", async () => {
@@ -393,7 +445,39 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByText("观察池，不是买入信号")).toBeInTheDocument();
     expect(screen.queryByText("正式触发")).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "最终竞价" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "当前报价" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "昨日板型" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "龙虎榜结论" })).toBeInTheDocument();
     expect(screen.getByText("观察先锋")).toBeInTheDocument();
+  });
+
+  it("uses observation score, yesterday pattern and dragon-tiger conclusion on closed mobile cards", async () => {
+    window.matchMedia = () => ({
+      matches: true,
+      media: "(max-width: 767px)",
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as MediaQueryList);
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking())}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    expect(within(card).getByText("观察分")).toBeInTheDocument();
+    expect(within(card).getByText("昨日板型")).toBeInTheDocument();
+    expect(within(card).getByText("龙虎榜")).toBeInTheDocument();
+    expect(within(card).queryByText("龙虎榜结论")).not.toBeInTheDocument();
+    expect(within(card).getByText("二连板")).toBeInTheDocument();
+    expect(within(card).getByText("未上榜")).toBeInTheDocument();
+    expect(within(card).queryByText("当前报价")).not.toBeInTheDocument();
   });
 
   it("shows preview quotes and routes observation rows to observation detail", async () => {
@@ -420,6 +504,32 @@ describe("AuctionBoardPage", () => {
     expect(await screen.findByText(/观察池详情/)).toBeInTheDocument();
     expect(loadObservationDetail).toHaveBeenCalledWith("600001", expect.any(Object));
     expect(loadDetail).not.toHaveBeenCalled();
+  });
+
+  it("keeps quote and preview change in the mobile preview card", async () => {
+    window.matchMedia = () => ({
+      matches: true,
+      media: "(max-width: 767px)",
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as MediaQueryList);
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking("preview"))}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    expect(within(card).getByText("当前报价")).toBeInTheDocument();
+    expect(within(card).getByText("预览涨跌")).toBeInTheDocument();
+    expect(within(card).getByText("12.16")).toBeInTheDocument();
+    expect(within(card).getByText("+3.05%")).toBeInTheDocument();
   });
 
   it("switches observation rows to preview rows when the next poll changes stage", async () => {

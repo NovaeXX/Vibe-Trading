@@ -278,6 +278,45 @@ describe("auction strategy APIs", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("preserves the backend early intraday phase instead of falling back to closed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        data: { phase: "early_intraday", view_mode: "formal" },
+        phase: "early_intraday",
+      }),
+    }));
+
+    const result = await getAuctionRanking();
+
+    expect(result.phase).toBe("early_intraday");
+    expect(result.data.phase).toBe("early_intraday");
+    expect(result.data.view_mode).toBe("formal");
+  });
+
+  it("preserves the source phase marker on a cross-stage degraded snapshot", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        data: {
+          phase: "closed",
+          view_mode: "formal",
+          stale_from_phase: "auction_final",
+          rows: [],
+        },
+        phase: "closed",
+        degraded: true,
+      }),
+    }));
+
+    const result = await getAuctionRanking();
+
+    expect(result.data.stale_from_phase).toBe("auction_final");
+    expect(result.degraded).toBe(true);
+  });
+
   it("models Task 4 coverage and missing-evidence fields for formal scores", () => {
     const breakdown: AuctionScoreBreakdown = {
       market_sentiment: 15,

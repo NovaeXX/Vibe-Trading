@@ -66,17 +66,19 @@ journalctl -u novae-daily-report.service -n 50 --no-pager
 
 短线页的“竞价打板”使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告等公开数据。系统不会把 Level-1 数据描述为逐笔成交、精确撤单或未匹配买卖量；这些能力只有后续接入合规的券商 Level-2 后才能启用。
 
+- 闭市后根据上一交易日证据生成下一交易日观察池；09:15-09:25 叠加实时行情形成竞价预览；09:25 冻结正式信号；09:30 后只更新执行状态，不倒改正式信号。
 - 09:15-09:25 每 2 秒刷新候选，09:25-09:35 每 1 秒刷新，09:35-10:30 每 4 秒刷新，其他盘中每 20 秒刷新，闭市后每 300 秒检查一次。
 - 连续失败时按 1/2/5/10 秒退避，恢复稳定后逐级回到当前交易阶段的刷新频率。
-- 09:25 形成并冻结正式信号；开盘后的成交状态、风险提示和结果继续更新，但不会倒改正式信号。
 - 浏览器轮询只读取 FastAPI 内存快照，不直接请求外部数据源；只有授权后的手动刷新会触发服务端立即更新。
-- 胜率只统计整个 `auction-board-v1.0.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且有 30 个执行样本后才展示正式胜率。
+- `GET /api/novae/v1/radar/auction` 返回当前阶段快照。上游异常时保留最后有效数据和原 `updated_at`；跨阶段旧快照通过 `data.stale_from_phase` 与 `data.warnings` 明示来源，且 `degraded=true`。
+- `GET /api/novae/v1/radar/auction/observations/{code}` 返回个股最近的竞价观察证据；`GET /api/novae/v1/radar/auction/performance` 返回策略级样本进度与胜率。
+- 胜率只统计整个 `auction-board-v1.1.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且有 30 个执行样本后才展示正式胜率。
 
 生产环境必须显式配置：
 
 ```bash
 NOVAE_AUCTION_RUNTIME_ENABLED=true
-NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.0.0
+NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.1.0
 NOVAE_AUCTION_CANDIDATE_LIMIT=80
 ```
 

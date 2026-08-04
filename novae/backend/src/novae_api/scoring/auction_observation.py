@@ -9,6 +9,8 @@ from novae_api.models.auction import (
     AuctionObservationBreakdown,
     AuctionObservationTier,
 )
+from novae_api.scoring.numeric import clamp as _clamp
+from novae_api.scoring.numeric import scale as _scale
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,16 +41,6 @@ DIMENSION_WEIGHTS = {
     "popularity_fund": 20.0,
     "market_sentiment": 15.0,
 }
-
-
-def _clamp(value: float, low: float, high: float) -> float:
-    return min(high, max(low, value))
-
-
-def _scale(value: float, low: float, high: float, points: float) -> float:
-    if high <= low:
-        raise ValueError("score range must increase")
-    return _clamp((value - low) / (high - low), 0, 1) * points
 
 
 def _first_seal_score(value: str) -> float | None:
@@ -170,7 +162,9 @@ def _market_sentiment(
     return round(score, 4), None
 
 
-def _dragon_tiger_adjustment(value: AuctionObservationScoreInput) -> tuple[float, str | None]:
+def _dragon_tiger_adjustment(
+    value: AuctionObservationScoreInput,
+) -> tuple[float, str | None]:
     if value.dragon_tiger_state is AuctionDragonTigerState.UNVERIFIED:
         return 0, "Dragon tiger source is unverified"
     if value.dragon_tiger_state is AuctionDragonTigerState.VERIFIED_NOT_LISTED:
@@ -189,7 +183,14 @@ def _dragon_tiger_adjustment(value: AuctionObservationScoreInput) -> tuple[float
 def score_auction_observation(
     value: AuctionObservationScoreInput,
 ) -> AuctionObservationBreakdown:
-    """Score one closed-market candidate without any final-auction data."""
+    """Score one closed-market candidate without final-auction data.
+
+    Args:
+        value: Candidate and closed-market evidence used by the observation model.
+
+    Returns:
+        The normalized dimension scores, coverage, and missing evidence reasons.
+    """
     dimensions = {
         "board_acceptance": _board_acceptance(value),
         "sector_theme": _sector_theme(value),
@@ -198,9 +199,7 @@ def score_auction_observation(
     }
     scores = {name: result[0] for name, result in dimensions.items()}
     missing_reasons = {
-        name: reason
-        for name, (_, reason) in dimensions.items()
-        if reason is not None
+        name: reason for name, (_, reason) in dimensions.items() if reason is not None
     }
     available_weight = sum(
         DIMENSION_WEIGHTS[name] for name, score in scores.items() if score is not None
@@ -228,7 +227,15 @@ def classify_observation_tier(
     *,
     core_eligible: bool,
 ) -> AuctionObservationTier | None:
-    """Classify a score while preserving the risk and evidence core gate."""
+    """Classify a score while preserving the risk and evidence core gate.
+
+    Args:
+        score: Normalized observation score from zero to one hundred.
+        core_eligible: Whether risk and evidence gates permit the core tier.
+
+    Returns:
+        The core or reserve tier, or ``None`` when the score is below the pool.
+    """
     if score >= 72 and core_eligible:
         return AuctionObservationTier.CORE
     if score >= 58:
