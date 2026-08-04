@@ -145,6 +145,7 @@ const observation: AuctionObservation = {
 
 function observationRanking(
   viewMode: "observation" | "preview" = "observation",
+  tier: "core" | "reserve" = "core",
 ): AuctionRankingPayload {
   return {
     ...ranking,
@@ -155,7 +156,7 @@ function observationRanking(
       view_mode: viewMode,
       target_trade_date: "2026-08-04",
       observation_rows: [{
-        observation,
+        observation: { ...observation, tier },
         quote: viewMode === "preview" ? {
           code: "600001",
           exchange: "SH",
@@ -451,6 +452,59 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByText("观察先锋")).toBeInTheDocument();
   });
 
+  it("opens the reserve pool when the first observation snapshot contains only reserve candidates", async () => {
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking("observation", "reserve"))}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect(await screen.findByText("观察先锋")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("keeps the core pool selected when the observation snapshot has core candidates", async () => {
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking("observation", "core"))}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect(await screen.findByText("观察先锋")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("does not retake the tier choice after the user selects core within the same snapshot stage", async () => {
+    vi.useFakeTimers();
+    const firstSnapshot = observationRanking("observation", "reserve");
+    const nextSnapshot = {
+      ...firstSnapshot,
+      updated_at: "2026-08-03T15:10:00+08:00",
+    };
+    const loadAuction = vi.fn()
+      .mockResolvedValueOnce(firstSnapshot)
+      .mockResolvedValueOnce(nextSnapshot);
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "核心池" }));
+    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("uses observation score, yesterday pattern and dragon-tiger conclusion on closed mobile cards", async () => {
     window.matchMedia = () => ({
       matches: true,
@@ -550,6 +604,27 @@ describe("AuctionBoardPage", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(screen.getByRole("heading", { name: "竞价预览" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "当前报价" })).toBeInTheDocument();
+  });
+
+  it("selects reserve when polling enters a new preview stage with only reserve candidates", async () => {
+    vi.useFakeTimers();
+    const loadAuction = vi.fn()
+      .mockResolvedValueOnce(observationRanking("observation", "core"))
+      .mockResolvedValueOnce(observationRanking("preview", "reserve"));
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(screen.getByRole("heading", { name: "竞价预览" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("观察先锋")).toBeInTheDocument();
   });
 
   it("keeps rendering while the runtime is building its first snapshot", async () => {

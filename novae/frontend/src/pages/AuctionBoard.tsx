@@ -491,6 +491,7 @@ export function AuctionBoardPage({
   const [sort, setSort] = useState<RankingSort | null>({ columnId: "score", direction: "desc" });
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<AuctionObservationTier>("core");
+  const autoSelectedTierStageRef = useRef<string | null>(null);
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
 
   const allRows = useMemo(() => {
@@ -506,6 +507,17 @@ export function AuctionBoardPage({
   }, [snapshot?.data]);
   const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
   const isObservationView = viewMode === "observation" || viewMode === "preview";
+
+  useEffect(() => {
+    if (!isObservationView || allRows.length === 0) return;
+    const stageKey = `${viewMode}:${snapshot?.data.target_trade_date ?? "unknown"}`;
+    if (autoSelectedTierStageRef.current === stageKey) return;
+    autoSelectedTierStageRef.current = stageKey;
+    const hasCoreCandidates = allRows.some(
+      (row) => row.kind !== "formal" && row.observation.tier === "core",
+    );
+    setSelectedTier(hasCoreCandidates ? "core" : "reserve");
+  }, [allRows, isObservationView, snapshot?.data.target_trade_date, viewMode]);
 
   const rows = useMemo(() => {
     const term = filters.query.trim().toLowerCase();
