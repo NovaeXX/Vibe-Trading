@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time, timezone
 from enum import Enum
@@ -11,6 +11,8 @@ from novae_api.models.auction import (
     AuctionExecutionEvent,
     AuctionExecutionState,
     AuctionFormalState,
+    AuctionObservation,
+    AuctionSignal,
 )
 from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.providers.astock.mootdx import MootdxQuoteProvider
@@ -21,6 +23,12 @@ from novae_api.services.auction_execution import (
     AuctionExecutionDecision,
     evaluate_execution,
 )
+from novae_api.services.trading_calendar import (
+    AuctionSessionDates,
+    ChinaTradingCalendar,
+    resolve_auction_session_dates,
+)
+from novae_api.storage.auction_observations import AuctionObservationStore
 from novae_api.storage.auction_signals import AuctionSignalStore
 from novae_api.storage.database import Database
 
@@ -37,6 +45,12 @@ class AuctionMarketPhase(str, Enum):
     CLOSED = "closed"
 
 
+class AuctionViewMode(str, Enum):
+    OBSERVATION = "observation"
+    PREVIEW = "preview"
+    FORMAL = "formal"
+
+
 BASE_INTERVALS: dict[AuctionMarketPhase, float] = {
     AuctionMarketPhase.AUCTION_PREVIEW: 2.0,
     AuctionMarketPhase.AUCTION_FINAL: 1.0,
@@ -48,10 +62,16 @@ BASE_INTERVALS: dict[AuctionMarketPhase, float] = {
 BACKOFF_STEPS = (1.0, 2.0, 5.0, 10.0)
 
 
-def phase_for(moment: datetime) -> AuctionMarketPhase:
+def phase_for(
+    moment: datetime,
+    *,
+    calendar: ChinaTradingCalendar | None = None,
+) -> AuctionMarketPhase:
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise ValueError("market phase clock must include timezone")
     local = moment.astimezone(SHANGHAI_TZ)
+    if calendar is not None and not calendar.is_trading_day(local.date()):
+        return AuctionMarketPhase.CLOSED
     if local.weekday() >= 5:
         return AuctionMarketPhase.CLOSED
     current = local.time()
@@ -63,9 +83,28 @@ def phase_for(moment: datetime) -> AuctionMarketPhase:
         return AuctionMarketPhase.OPEN_EXECUTION
     if time(9, 35) <= current < time(10, 30):
         return AuctionMarketPhase.EARLY_INTRADAY
-    if time(10, 30) <= current <= time(11, 30) or time(13, 0) <= current <= time(15, 0):
+    if time(10, 30) <= current <= time(11, 30) or time(13, 0) <= current < time(15, 0):
         return AuctionMarketPhase.INTRADAY
     return AuctionMarketPhase.CLOSED
+
+
+def view_mode_for(
+    moment: datetime,
+    session_dates: AuctionSessionDates,
+) -> AuctionViewMode:
+    """Map session time to the user-facing auction view, independently of cadence."""
+
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise ValueError("auction view clock must include timezone")
+    if not session_dates.is_trading_session:
+        return AuctionViewMode.OBSERVATION
+
+    current = moment.astimezone(SHANGHAI_TZ).time()
+    if current < time(9, 15) or current >= time(15, 0):
+        return AuctionViewMode.OBSERVATION
+    if current < time(9, 25):
+        return AuctionViewMode.PREVIEW
+    return AuctionViewMode.FORMAL
 
 
 class AdaptiveAuctionCadence:
@@ -123,38 +162,164 @@ class AuctionExecutionRefresher:
         self,
         *,
         store: AuctionSignalStore,
+        observation_store: AuctionObservationStore | None = None,
+        observation_service=None,
         quote_provider,
         transaction_provider,
         strategy_version: str,
         now: Callable[[], datetime] | None = None,
         id_factory: Callable[[], str],
+        calendar: ChinaTradingCalendar | None = None,
+        freeze_observations: Callable[
+            [AuctionSessionDates, Sequence[AuctionObservation]], object
+        ]
+        | None = None,
         prepare_signals: Callable[[], object] | None = None,
     ) -> None:
         self._store = store
+        self._observation_store = observation_store
+        self._observation_service = observation_service
         self._quotes = quote_provider
         self._transactions = transaction_provider
         self._strategy_version = strategy_version
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._id_factory = id_factory
+        self._calendar = calendar or ChinaTradingCalendar()
+        self._freeze_observations = freeze_observations
         self._prepare_signals = prepare_signals
+        self._frozen_targets: set = set()
 
     def __call__(self) -> dict[str, Any]:
         now = self._now()
-        local = now.astimezone(SHANGHAI_TZ)
-        phase = phase_for(now)
-        if (
-            phase is AuctionMarketPhase.AUCTION_FINAL
-            and self._prepare_signals is not None
-        ):
-            self._prepare_signals()
+        session_dates = resolve_auction_session_dates(self._calendar, now)
+        phase = phase_for(now, calendar=self._calendar)
+        view_mode = view_mode_for(now, session_dates)
+
+        if self._observation_store is not None:
+            if view_mode in {AuctionViewMode.OBSERVATION, AuctionViewMode.PREVIEW}:
+                observations = self._load_observations(session_dates)
+                return self._build_observation_snapshot(
+                    phase=phase,
+                    view_mode=view_mode,
+                    session_dates=session_dates,
+                    observations=observations,
+                    with_quotes=view_mode is AuctionViewMode.PREVIEW,
+                )
+
+            if phase is AuctionMarketPhase.AUCTION_FINAL:
+                self._freeze_formal_signals_if_needed(session_dates)
+
         signals = self._store.list_signals(
-            trade_date=local.date(),
+            trade_date=session_dates.target_trade_date,
             strategy_version=self._strategy_version,
         )
+        return self._build_formal_snapshot(
+            phase=phase,
+            target_trade_date=session_dates.target_trade_date,
+            signals=signals,
+            now=now,
+        )
+
+    def _load_observations(
+        self,
+        session_dates: AuctionSessionDates,
+    ) -> list[AuctionObservation]:
+        if self._observation_store is None:
+            return []
+        existing = self._observation_store.list_for_date(
+            session_dates.target_trade_date,
+            self._strategy_version,
+        )
+        if existing or self._observation_service is None:
+            return existing
+        return self._observation_service.ensure(
+            session_dates.target_trade_date,
+            session_dates.source_trade_date,
+        )
+
+    def _freeze_formal_signals_if_needed(
+        self,
+        session_dates: AuctionSessionDates,
+    ) -> None:
+        if session_dates.target_trade_date in self._frozen_targets:
+            return
+        existing = self._store.list_signals(
+            trade_date=session_dates.target_trade_date,
+            strategy_version=self._strategy_version,
+        )
+        if existing:
+            self._frozen_targets.add(session_dates.target_trade_date)
+            return
+        observations = self._load_observations(session_dates)
+        if self._freeze_observations is not None:
+            self._freeze_observations(session_dates, observations)
+            self._frozen_targets.add(session_dates.target_trade_date)
+        elif self._prepare_signals is not None:
+            self._prepare_signals()
+            self._frozen_targets.add(session_dates.target_trade_date)
+
+    def _build_observation_snapshot(
+        self,
+        *,
+        phase: AuctionMarketPhase,
+        view_mode: AuctionViewMode,
+        session_dates: AuctionSessionDates,
+        observations: Sequence[AuctionObservation],
+        with_quotes: bool,
+    ) -> dict[str, Any]:
+        quotes: dict[str, Any] = {}
+        warnings: list[str] = []
+        if with_quotes and observations:
+            symbols = [
+                normalize_symbol(
+                    f"{observation.candidate.code}.{observation.candidate.exchange}"
+                )
+                for observation in observations
+            ]
+            try:
+                quote_result = self._quotes.fetch_quotes(symbols)
+            except ProviderError as error:
+                warnings.append(f"竞价预览行情暂不可用: {error}")
+            else:
+                quotes = quote_result.data
+                warnings.extend(quote_result.warnings)
+        return {
+            "strategy_version": self._strategy_version,
+            "phase": phase.value,
+            "view_mode": view_mode.value,
+            "target_trade_date": session_dates.target_trade_date.isoformat(),
+            "observation_rows": [
+                {
+                    "observation": observation.model_dump(mode="json"),
+                    "quote": (
+                        quotes[observation.candidate.qualified_symbol].model_dump(
+                            mode="json"
+                        )
+                        if observation.candidate.qualified_symbol in quotes
+                        else None
+                    ),
+                }
+                for observation in observations
+            ],
+            "rows": [],
+            "warnings": list(dict.fromkeys(warnings)),
+        }
+
+    def _build_formal_snapshot(
+        self,
+        *,
+        phase: AuctionMarketPhase,
+        target_trade_date,
+        signals: Sequence[AuctionSignal],
+        now: datetime,
+    ) -> dict[str, Any]:
         if not signals:
             return {
                 "strategy_version": self._strategy_version,
                 "phase": phase.value,
+                "view_mode": AuctionViewMode.FORMAL.value,
+                "target_trade_date": target_trade_date.isoformat(),
+                "observation_rows": [],
                 "rows": [],
                 "warnings": [],
             }
@@ -178,7 +343,7 @@ class AuctionExecutionRefresher:
                     try:
                         trade_result = self._transactions.fetch_transactions(
                             symbol,
-                            local.date(),
+                            target_trade_date,
                         )
                     except ProviderError as error:
                         warnings.append(f"{symbol.qualified} 逐笔成交暂不可用: {error}")
@@ -235,6 +400,9 @@ class AuctionExecutionRefresher:
         return {
             "strategy_version": self._strategy_version,
             "phase": phase.value,
+            "view_mode": AuctionViewMode.FORMAL.value,
+            "target_trade_date": target_trade_date.isoformat(),
+            "observation_rows": [],
             "rows": rows,
             "warnings": list(dict.fromkeys(warnings)),
         }
@@ -247,11 +415,13 @@ class AuctionRuntime:
         refresh: Callable[[], dict[str, Any]],
         now: Callable[[], datetime] | None = None,
         cadence: AdaptiveAuctionCadence | None = None,
+        calendar: ChinaTradingCalendar | None = None,
         close: Callable[[], None] | None = None,
     ) -> None:
         self._refresh = refresh
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._cadence = cadence or AdaptiveAuctionCadence()
+        self._calendar = calendar
         self._close = close
         self._closed = False
         self._stop = Event()
@@ -276,7 +446,7 @@ class AuctionRuntime:
 
     def refresh_once(self) -> AuctionRuntimeSnapshot:
         now = self._now()
-        phase = phase_for(now)
+        phase = phase_for(now, calendar=self._calendar)
         try:
             data = self._refresh()
         except Exception as error:
@@ -360,6 +530,7 @@ def create_auction_runtime(
         AnnouncementService,
     )
     from novae_api.services.auction_pipeline import AuctionSignalPipeline
+    from novae_api.services.auction_observation import AuctionObservationService
     from novae_api.services.auction_signal import AuctionSignalService
     from novae_api.services.auction_universe import AuctionUniverseService
     from novae_api.services.radar_enrichment import (
@@ -367,10 +538,12 @@ def create_auction_runtime(
         AStockRadarRiskEnrichmentProvider,
     )
     from novae_api.services.trading_calendar import ChinaTradingCalendar
+    from novae_api.storage.auction_observations import AuctionObservationStore
 
     database = Database(database_path)
     database.initialize()
     store = AuctionSignalStore(database)
+    observation_store = AuctionObservationStore(database)
     eastmoney_client = EastmoneyClient()
     tencent = TencentQuoteProvider()
     ths = ThsProvider()
@@ -400,13 +573,14 @@ def create_auction_runtime(
         ),
         signals=None,
     )
+    universe = AuctionUniverseService(
+        pool_provider=EastmoneyLimitPoolProvider(client=eastmoney_client),
+        hot_reason_provider=ths,
+        candidate_limit=min(candidate_limit, 80),
+    )
     pipeline = AuctionSignalPipeline(
         store=store,
-        universe=AuctionUniverseService(
-            pool_provider=EastmoneyLimitPoolProvider(client=eastmoney_client),
-            hot_reason_provider=ths,
-            candidate_limit=min(candidate_limit, 80),
-        ),
+        universe=universe,
         final_quotes=AuctionQuoteProvider(
             quote_providers=[tencent, MootdxQuoteProvider()]
         ),
@@ -420,21 +594,24 @@ def create_auction_runtime(
         strategy_version=strategy_version,
     )
     calendar = ChinaTradingCalendar()
+    observation_service = AuctionObservationService(
+        store=observation_store,
+        universe=universe,
+        market=market,
+        signals=signal_router,
+        risks=risks,
+        strategy_version=strategy_version,
+    )
 
-    def prepare_signals() -> None:
-        now = datetime.now(timezone.utc)
-        moment = calendar.inspect(now)
-        previous_moment = calendar.inspect(
-            datetime.combine(
-                moment.previous_trade_date,
-                time(12, 0),
-                tzinfo=SHANGHAI_TZ,
-            )
-        )
+    def freeze_observations(
+        session_dates: AuctionSessionDates,
+        observations: Sequence[AuctionObservation],
+    ) -> None:
         pipeline.freeze(
-            trade_date=now.astimezone(SHANGHAI_TZ).date(),
-            previous_trade_date=moment.previous_trade_date,
-            prior_trade_date=previous_moment.previous_trade_date,
+            trade_date=session_dates.target_trade_date,
+            previous_trade_date=session_dates.source_trade_date,
+            prior_trade_date=session_dates.prior_source_trade_date,
+            candidates=[observation.candidate for observation in observations],
         )
 
     def close() -> None:
@@ -446,6 +623,8 @@ def create_auction_runtime(
 
     refresher = AuctionExecutionRefresher(
         store=store,
+        observation_store=observation_store,
+        observation_service=observation_service,
         quote_provider=AStockRouter(
             primary_quote_providers=[
                 TencentQuoteProvider(),
@@ -455,7 +634,8 @@ def create_auction_runtime(
         ),
         transaction_provider=transactions,
         strategy_version=strategy_version,
+        calendar=calendar,
         id_factory=lambda: uuid4().hex,
-        prepare_signals=prepare_signals,
+        freeze_observations=freeze_observations,
     )
-    return AuctionRuntime(refresh=refresher, close=close)
+    return AuctionRuntime(refresh=refresher, calendar=calendar, close=close)

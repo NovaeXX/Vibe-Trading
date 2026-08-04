@@ -1,7 +1,13 @@
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from novae_api.models.auction import (
+    AuctionCandidate,
+    AuctionDragonTigerState,
     AuctionFormalState,
+    AuctionObservation,
+    AuctionObservationBreakdown,
+    AuctionObservationTier,
     AuctionScoreBreakdown,
     AuctionSignal,
     FinalAuctionSnapshot,
@@ -16,10 +22,19 @@ from novae_api.services.auction_runtime import (
     AuctionExecutionRefresher,
     AuctionMarketPhase,
     AuctionRuntime,
+    AuctionViewMode,
     phase_for,
+    view_mode_for,
+)
+from novae_api.services.trading_calendar import (
+    ChinaTradingCalendar,
+    resolve_auction_session_dates,
 )
 from novae_api.storage.auction_signals import AuctionSignalStore
 from novae_api.storage.database import Database
+
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 def test_market_phase_uses_high_frequency_around_auction_and_open() -> None:
@@ -27,6 +42,26 @@ def test_market_phase_uses_high_frequency_around_auction_and_open() -> None:
     assert phase_for(datetime(2026, 8, 3, 1, 25, 30, tzinfo=timezone.utc)) is AuctionMarketPhase.AUCTION_FINAL
     assert phase_for(datetime(2026, 8, 3, 1, 32, tzinfo=timezone.utc)) is AuctionMarketPhase.OPEN_EXECUTION
     assert phase_for(datetime(2026, 8, 3, 2, 0, tzinfo=timezone.utc)) is AuctionMarketPhase.EARLY_INTRADAY
+
+
+def test_view_mode_uses_session_time_instead_of_polling_cadence() -> None:
+    calendar = ChinaTradingCalendar()
+    cases = [
+        (datetime(2026, 8, 5, 9, 14, 59, tzinfo=SHANGHAI), AuctionViewMode.OBSERVATION),
+        (datetime(2026, 8, 5, 9, 24, 59, tzinfo=SHANGHAI), AuctionViewMode.PREVIEW),
+        (datetime(2026, 8, 5, 9, 25, tzinfo=SHANGHAI), AuctionViewMode.FORMAL),
+        (datetime(2026, 8, 5, 9, 30, tzinfo=SHANGHAI), AuctionViewMode.FORMAL),
+        (datetime(2026, 8, 5, 12, 0, tzinfo=SHANGHAI), AuctionViewMode.FORMAL),
+        (datetime(2026, 8, 5, 15, 0, tzinfo=SHANGHAI), AuctionViewMode.OBSERVATION),
+        (datetime(2026, 8, 5, 15, 1, tzinfo=SHANGHAI), AuctionViewMode.OBSERVATION),
+        (datetime(2026, 8, 8, 10, 0, tzinfo=SHANGHAI), AuctionViewMode.OBSERVATION),
+    ]
+
+    for moment, expected in cases:
+        assert view_mode_for(
+            moment,
+            resolve_auction_session_dates(calendar, moment),
+        ) is expected
 
 
 def test_three_failures_back_off_and_ten_seconds_is_the_ceiling() -> None:
@@ -70,6 +105,21 @@ def test_runtime_keeps_last_snapshot_when_refresh_fails() -> None:
     assert second.data == first.data
     assert second.degraded is True
     assert second.last_error == "provider unavailable"
+
+
+def test_runtime_uses_exchange_calendar_for_outer_phase_and_closed_cadence() -> None:
+    calendar = ChinaTradingCalendar()
+    runtime = AuctionRuntime(
+        refresh=lambda: {"phase": AuctionMarketPhase.CLOSED.value, "rows": []},
+        calendar=calendar,
+        now=lambda: datetime(2026, 2, 17, 10, 0, tzinfo=SHANGHAI),
+    )
+
+    snapshot = runtime.refresh_once()
+
+    assert snapshot.data["phase"] == AuctionMarketPhase.CLOSED.value
+    assert snapshot.phase is AuctionMarketPhase.CLOSED
+    assert snapshot.next_refresh_seconds == 300.0
 
 
 def test_runtime_start_and_stop_are_idempotent() -> None:
@@ -190,3 +240,219 @@ def test_execution_refresher_persists_only_state_changes(tmp_path) -> None:
     assert second["rows"][0]["execution_state"] == "allow"
     assert len(store.list_execution_events("signal-1")) == 1
     assert transactions.calls == 2
+
+
+def test_execution_refresher_never_fetches_transactions_outside_execution_window(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionSignalStore(database)
+    store.insert_signal_once(frozen_signal())
+    transactions = StaticTransactions()
+    refresher = AuctionExecutionRefresher(
+        store=store,
+        quote_provider=StaticQuotes(),
+        transaction_provider=transactions,
+        strategy_version="auction-board-v1.0.0",
+        now=lambda: datetime(2026, 8, 3, 1, 40, tzinfo=timezone.utc),
+        id_factory=lambda: "unused-event",
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["phase"] == AuctionMarketPhase.EARLY_INTRADAY.value
+    assert transactions.calls == 0
+
+
+def observation(target_trade_date=date(2026, 8, 5)) -> AuctionObservation:
+    candidate = AuctionCandidate(
+        code="600000",
+        exchange="SH",
+        name="Test Stock",
+        priority=1,
+        sources=["limit_up"],
+        industry="Banking",
+    )
+    return AuctionObservation(
+        id="observation-1",
+        target_trade_date=target_trade_date,
+        source_trade_date=date(2026, 8, 4),
+        strategy_version="auction-board-v1.1.0",
+        candidate=candidate,
+        score=76,
+        tier=AuctionObservationTier.CORE,
+        breakdown=AuctionObservationBreakdown(
+            board_acceptance=30,
+            sector_theme=20,
+            popularity_fund=15,
+            market_sentiment=11,
+            total=76,
+            coverage_pct=100,
+        ),
+        risk_gate=RiskGate.PASSED,
+        dragon_tiger_state=AuctionDragonTigerState.VERIFIED_NOT_LISTED,
+        created_at=datetime(2026, 8, 4, 8, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 8, 4, 8, tzinfo=timezone.utc),
+    )
+
+
+class PersistedObservationStore:
+    def __init__(self, rows, target_trade_date=date(2026, 8, 5)) -> None:
+        self.rows = rows
+        self.calls = 0
+        self.target_trade_date = target_trade_date
+
+    def list_for_date(self, target_trade_date, strategy_version):
+        self.calls += 1
+        assert target_trade_date == self.target_trade_date
+        assert strategy_version == "auction-board-v1.1.0"
+        return self.rows
+
+
+class ObservationServiceMustNotBuild:
+    def ensure(self, target_trade_date, source_trade_date):
+        raise AssertionError("persisted observations must be restored before rebuild")
+
+
+class EmptySignals:
+    def __init__(self) -> None:
+        self.rows = []
+
+    def list_signals(self, *, trade_date, strategy_version):
+        return self.rows
+
+    def list_execution_events(self, signal_id):
+        return []
+
+
+class PreviewQuotes(StaticQuotes):
+    calls = 0
+
+    def fetch_quotes(self, symbols):
+        self.calls += 1
+        return super().fetch_quotes(symbols)
+
+
+def stage_refresher(moment, *, signals=None, freeze_calls=None, target_trade_date=date(2026, 8, 5)):
+    signal_store = EmptySignals()
+    signal_store.rows = list(signals or [])
+    quotes = PreviewQuotes()
+    observations = [observation(target_trade_date)]
+    observation_store = PersistedObservationStore(observations, target_trade_date)
+
+    def freeze(session_dates, rows):
+        assert [row.candidate.code for row in rows] == ["600000"]
+        freeze_calls.append(session_dates.target_trade_date)
+        signal_store.rows = [frozen_signal().model_copy(
+            update={
+                "trade_date": session_dates.target_trade_date,
+                "strategy_version": "auction-board-v1.1.0",
+            }
+        )]
+
+    return AuctionExecutionRefresher(
+        store=signal_store,
+        observation_store=observation_store,
+        observation_service=ObservationServiceMustNotBuild(),
+        quote_provider=quotes,
+        transaction_provider=StaticTransactions(),
+        strategy_version="auction-board-v1.1.0",
+        calendar=ChinaTradingCalendar(),
+        now=lambda: moment,
+        id_factory=lambda: "event-1",
+        freeze_observations=freeze if freeze_calls is not None else None,
+    ), quotes, observation_store
+
+
+def test_stage_aware_refresher_uses_persisted_observations_before_upstream_rebuild() -> None:
+    refresher, quotes, _ = stage_refresher(
+        datetime(2026, 8, 5, 8, 30, tzinfo=SHANGHAI)
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["phase"] == AuctionMarketPhase.CLOSED.value
+    assert snapshot["view_mode"] == AuctionViewMode.OBSERVATION.value
+    assert snapshot["target_trade_date"] == "2026-08-05"
+    assert snapshot["rows"] == []
+    assert snapshot["observation_rows"][0]["quote"] is None
+    assert quotes.calls == 0
+
+
+def test_preview_quotes_observations_without_formal_freeze() -> None:
+    freeze_calls: list[date] = []
+    refresher, quotes, _ = stage_refresher(
+        datetime(2026, 8, 5, 9, 16, tzinfo=SHANGHAI),
+        freeze_calls=freeze_calls,
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["view_mode"] == AuctionViewMode.PREVIEW.value
+    assert snapshot["rows"] == []
+    assert snapshot["observation_rows"][0]["quote"] is not None
+    assert freeze_calls == []
+    assert quotes.calls == 1
+
+
+def test_formal_boundary_freezes_persisted_candidates_and_lunch_keeps_formal_view() -> None:
+    freeze_calls: list[date] = []
+    refresher, _, _ = stage_refresher(
+        datetime(2026, 8, 5, 9, 25, 1, tzinfo=SHANGHAI),
+        freeze_calls=freeze_calls,
+    )
+
+    formal = refresher()
+
+    assert formal["view_mode"] == AuctionViewMode.FORMAL.value
+    assert formal["rows"]
+    assert formal["observation_rows"] == []
+    assert freeze_calls == [date(2026, 8, 5)]
+
+    lunch_refresher, _, _ = stage_refresher(
+        datetime(2026, 8, 5, 12, 0, tzinfo=SHANGHAI),
+        signals=[frozen_signal().model_copy(update={"strategy_version": "auction-board-v1.1.0", "trade_date": date(2026, 8, 5)})],
+    )
+    lunch = lunch_refresher()
+    assert lunch["phase"] == AuctionMarketPhase.CLOSED.value
+    assert lunch["view_mode"] == AuctionViewMode.FORMAL.value
+    assert lunch["rows"]
+
+
+def test_formal_view_after_final_window_never_rebuilds_or_freezes_on_restart() -> None:
+    for moment in (
+        datetime(2026, 8, 5, 9, 30, tzinfo=SHANGHAI),
+        datetime(2026, 8, 5, 12, 0, tzinfo=SHANGHAI),
+    ):
+        freeze_calls: list[date] = []
+        refresher, quotes, observation_store = stage_refresher(
+            moment,
+            freeze_calls=freeze_calls,
+        )
+
+        snapshot = refresher()
+
+        assert snapshot["view_mode"] == AuctionViewMode.FORMAL.value
+        assert snapshot["rows"] == []
+        assert freeze_calls == []
+        assert observation_store.calls == 0
+        assert quotes.calls == 0
+
+
+def test_exact_close_switches_to_next_session_observation_without_freeze() -> None:
+    freeze_calls: list[date] = []
+    refresher, quotes, observation_store = stage_refresher(
+        datetime(2026, 8, 5, 15, 0, tzinfo=SHANGHAI),
+        freeze_calls=freeze_calls,
+        target_trade_date=date(2026, 8, 6),
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["phase"] == AuctionMarketPhase.CLOSED.value
+    assert snapshot["view_mode"] == AuctionViewMode.OBSERVATION.value
+    assert snapshot["target_trade_date"] == "2026-08-06"
+    assert snapshot["rows"] == []
+    assert snapshot["observation_rows"]
+    assert observation_store.calls == 1
+    assert quotes.calls == 0
+    assert freeze_calls == []

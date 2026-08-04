@@ -84,7 +84,7 @@ def test_performance_returns_strategy_level_sample_progress() -> None:
     response = client.get("/api/novae/v1/radar/auction/performance")
 
     assert response.status_code == 200
-    assert response.json()["strategy_version"] == "auction-board-v1.0.0"
+    assert response.json()["strategy_version"] == "auction-board-v1.1.0"
     assert response.json()["ready"] is False
     assert "symbol" not in response.json()
 
