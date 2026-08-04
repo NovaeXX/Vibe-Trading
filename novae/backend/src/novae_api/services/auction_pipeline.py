@@ -14,6 +14,7 @@ from novae_api.scoring.auction_board import AuctionScoreInput
 from novae_api.scoring.risk_gate import RiskInputs, assess_risk
 from novae_api.services.auction_signal import AuctionSignalContext, AuctionSignalService
 from novae_api.services.radar_enrichment import RadarEnrichment
+from novae_api.services.sector_resolver import resolve_sector
 from novae_api.storage.auction_signals import AuctionSignalStore
 
 
@@ -128,7 +129,6 @@ class AuctionSignalPipeline:
         risk_rows: dict[str, RadarEnrichment] = (
             risks_result.data if risks_result is not None else {}
         )
-        board_by_name = {board.name: board for board in boards}
         board_pcts = [board.pct for board in boards if board.pct is not None]
         market_median = median(board_pcts) if board_pcts else None
         theme_counts = Counter(
@@ -141,7 +141,7 @@ class AuctionSignalPipeline:
         for candidate in candidates:
             key = candidate.qualified_symbol
             final = finals.get(key)
-            board = board_by_name.get(candidate.industry or "")
+            board = resolve_sector(candidate.industry, boards)
             stock_signal = signal_rows.get(key)
             risk_row = risk_rows.get(key)
             risk_inputs = risk_row.risk if risk_row is not None else RiskInputs()

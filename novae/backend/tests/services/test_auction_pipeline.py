@@ -97,7 +97,7 @@ class Market:
                     rank=1,
                     kind=BoardKind.INDUSTRY,
                     code="BK0475",
-                    name="银行",
+                    name="银行Ⅱ",
                     pct=4,
                     main_net_ratio=5,
                 ),
