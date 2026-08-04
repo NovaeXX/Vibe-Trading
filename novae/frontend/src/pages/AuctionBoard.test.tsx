@@ -2,7 +2,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AuctionPerformancePayload, AuctionRankingPayload } from "../lib/api";
+import type {
+  AuctionObservation,
+  AuctionPerformancePayload,
+  AuctionRankingPayload,
+} from "../lib/api";
 import { AuctionBoardPage } from "./AuctionBoard";
 
 const ranking: AuctionRankingPayload = {
@@ -103,6 +107,75 @@ const performance: AuctionPerformancePayload = {
   maximum_drawdown_pct: null,
 };
 
+const observation: AuctionObservation = {
+  id: "observation-1",
+  target_trade_date: "2026-08-04",
+  source_trade_date: "2026-08-03",
+  strategy_version: "auction-board-v1.1.0",
+  candidate: {
+    code: "600001",
+    exchange: "SH",
+    name: "观察先锋",
+    priority: 1,
+    sources: ["limit-up"],
+    industry: "光模块",
+    reason: "算力需求",
+    previous_limit_days: 2,
+    board_stat: "二连板",
+  },
+  score: 76.4,
+  tier: "core",
+  breakdown: {
+    board_acceptance: 26,
+    sector_theme: 20,
+    popularity_fund: 15,
+    market_sentiment: 13,
+    dragon_tiger_adjustment: 2.4,
+    total: 76.4,
+    coverage_pct: 90,
+    missing_reasons: {},
+  },
+  risk_gate: "passed",
+  risk_flags: [],
+  dragon_tiger_state: "verified_not_listed",
+  evidence: {},
+  created_at: "2026-08-03T15:05:00+08:00",
+  updated_at: "2026-08-03T15:05:00+08:00",
+};
+
+function observationRanking(
+  viewMode: "observation" | "preview" = "observation",
+): AuctionRankingPayload {
+  return {
+    ...ranking,
+    data: {
+      ...ranking.data,
+      strategy_version: "auction-board-v1.1.0",
+      phase: viewMode === "preview" ? "auction_preview" : "closed",
+      view_mode: viewMode,
+      target_trade_date: "2026-08-04",
+      observation_rows: [{
+        observation,
+        quote: viewMode === "preview" ? {
+          code: "600001",
+          exchange: "SH",
+          name: "观察先锋",
+          price: 12.16,
+          pct: 3.05,
+          volume: 900_000,
+          amount: 10_944_000,
+          turnover: 1.1,
+          timestamp: "2026-08-04T09:18:00+08:00",
+        } : null,
+      }],
+      rows: [],
+    },
+    phase: viewMode === "preview" ? "auction_preview" : "closed",
+    updated_at: viewMode === "preview" ? "2026-08-04T09:18:00+08:00" : "2026-08-03T15:05:00+08:00",
+    recommended_poll_ms: viewMode === "preview" ? 1_000 : 300_000,
+  };
+}
+
 const originalMatchMedia = window.matchMedia;
 
 afterEach(() => {
@@ -174,12 +247,124 @@ describe("AuctionBoardPage", () => {
     expect(loadAuction).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the authorized refresh action only after the user asks", async () => {
-    const user = userEvent.setup();
-    const refreshAuction = vi.fn().mockResolvedValue(ranking);
+  it("waits for the server-recommended preview interval instead of forcing a one-second poll", async () => {
+    vi.useFakeTimers();
+    const previewSnapshot = {
+      ...observationRanking("preview"),
+      recommended_poll_ms: 2_000,
+    };
+    const loadAuction = vi.fn().mockResolvedValue(previewSnapshot);
     render(
       <AuctionBoardPage
-        loadAuction={vi.fn().mockResolvedValue(ranking)}
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(loadAuction).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(loadAuction).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+  });
+
+  it("honors the server-provided degraded snapshot backoff", async () => {
+    vi.useFakeTimers();
+    const degradedSnapshot = {
+      ...observationRanking(),
+      degraded: true,
+      last_error: "报价源退避中",
+      recommended_poll_ms: 7_500,
+    };
+    const loadAuction = vi.fn().mockResolvedValue(degradedSnapshot);
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(loadAuction).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_499); });
+    expect(loadAuction).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the degraded backoff when a polling timer overlaps a manual refresh", async () => {
+    vi.useFakeTimers();
+    const degradedSnapshot = {
+      ...observationRanking(),
+      degraded: true,
+      last_error: "报价源退避中",
+      recommended_poll_ms: 7_500,
+    };
+    let resolveManualRefresh: ((value: AuctionRankingPayload) => void) | undefined;
+    const loadAuction = vi.fn()
+      .mockResolvedValueOnce(degradedSnapshot)
+      .mockImplementationOnce(() => new Promise<AuctionRankingPayload>((resolve) => {
+        resolveManualRefresh = resolve;
+      }))
+      .mockResolvedValue(degradedSnapshot);
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: "刷新数据" }));
+    await act(async () => { await Promise.resolve(); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_500); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+    resolveManualRefresh?.(degradedSnapshot);
+    await act(async () => { await Promise.resolve(); });
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_500); });
+    expect(loadAuction).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ["zero", 0],
+    ["negative", -1],
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+  ])("falls back to one second for an invalid %s polling recommendation", async (_label, recommendedPollMs) => {
+    vi.useFakeTimers();
+    const invalidSnapshot = {
+      ...observationRanking("preview"),
+      recommended_poll_ms: recommendedPollMs,
+    };
+    const loadAuction = vi.fn().mockResolvedValue(invalidSnapshot);
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(loadAuction).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(loadAuction).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes the public snapshot with GET only after the user asks", async () => {
+    const user = userEvent.setup();
+    const refreshAuction = vi.fn().mockResolvedValue(ranking);
+    const loadAuction = vi.fn().mockResolvedValue(ranking);
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
         loadPerformance={vi.fn().mockResolvedValue(performance)}
         refreshAuction={refreshAuction}
       />,
@@ -188,7 +373,71 @@ describe("AuctionBoardPage", () => {
     await screen.findByText("竞价先锋");
     expect(refreshAuction).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "刷新数据" }));
-    expect(refreshAuction).toHaveBeenCalledTimes(1);
+    expect(loadAuction).toHaveBeenCalledTimes(2);
+    expect(refreshAuction).not.toHaveBeenCalled();
+  });
+
+  it("renders the closed-market core observation pool without formal-buy language", async () => {
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking())}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("heading", { name: "次日观察" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("观察池，不是买入信号")).toBeInTheDocument();
+    expect(screen.queryByText("正式触发")).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "最终竞价" })).not.toBeInTheDocument();
+    expect(screen.getByText("观察先锋")).toBeInTheDocument();
+  });
+
+  it("shows preview quotes and routes observation rows to observation detail", async () => {
+    const loadObservationDetail = vi.fn().mockResolvedValue({ observation });
+    const loadDetail = vi.fn().mockResolvedValue({
+      signal: ranking.data.rows[0].signal,
+      execution_events: [],
+      outcome: null,
+    });
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking("preview"))}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+        loadDetail={loadDetail}
+        loadObservationDetail={loadObservationDetail}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "竞价预览" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "当前报价" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "预览排序" })).toBeInTheDocument();
+    expect(screen.queryByText("正式触发")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByText("观察先锋"));
+    expect(await screen.findByText(/观察池详情/)).toBeInTheDocument();
+    expect(loadObservationDetail).toHaveBeenCalledWith("600001", expect.any(Object));
+    expect(loadDetail).not.toHaveBeenCalled();
+  });
+
+  it("switches observation rows to preview rows when the next poll changes stage", async () => {
+    vi.useFakeTimers();
+    const loadAuction = vi.fn()
+      .mockResolvedValueOnce(observationRanking())
+      .mockResolvedValueOnce(observationRanking("preview"));
+    render(
+      <AuctionBoardPage
+        loadAuction={loadAuction}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("heading", { name: "次日观察" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "当前报价" })).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(screen.getByRole("heading", { name: "竞价预览" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "当前报价" })).toBeInTheDocument();
   });
 
   it("keeps rendering while the runtime is building its first snapshot", async () => {
@@ -222,9 +471,11 @@ describe("AuctionBoardPage", () => {
         })),
       },
     };
-    const loadAuction = vi.fn().mockReturnValue(new Promise<AuctionRankingPayload>((resolve) => {
-      resolvePoll = resolve;
-    }));
+    const loadAuction = vi.fn()
+      .mockReturnValueOnce(new Promise<AuctionRankingPayload>((resolve) => {
+        resolvePoll = resolve;
+      }))
+      .mockResolvedValueOnce(ranking);
 
     render(
       <AuctionBoardPage

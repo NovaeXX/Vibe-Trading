@@ -235,7 +235,7 @@ describe("RadarPage", () => {
     expect(within(tabs).getByRole("tab", { name: "趋势选股" })).toHaveAttribute("aria-selected", "true");
     await user.click(within(tabs).getByRole("tab", { name: "竞价打板" }));
 
-    expect(await screen.findByRole("heading", { name: "竞价打板" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "次日观察" })).toBeInTheDocument();
     expect(window.localStorage.getItem("novae.radar.mode.v1")).toBe("auction");
   });
 
