@@ -1,0 +1,341 @@
+"""Closed-market builder for the next-session auction observation pool."""
+
+from collections import Counter
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from statistics import median
+from typing import Callable
+from uuid import uuid4
+
+from novae_api.models.auction import (
+    AuctionCandidate,
+    AuctionDragonTigerState,
+    AuctionObservation,
+    AuctionObservationTier,
+)
+from novae_api.models.market import BoardKind, BoardSnapshot, MarketSentiment
+from novae_api.models.signals import SignalSnapshot
+from novae_api.models.universe import StockMaster
+from novae_api.providers.astock.symbols import normalize_symbol
+from novae_api.providers.base import ProviderError, ProviderResult
+from novae_api.scoring.auction_observation import (
+    AuctionObservationScoreInput,
+    classify_observation_tier,
+    score_auction_observation,
+)
+from novae_api.scoring.risk_gate import RiskInputs, assess_risk
+from novae_api.services.radar_enrichment import RadarEnrichment
+from novae_api.services.sector_resolver import resolve_sector
+from novae_api.storage.auction_observations import AuctionObservationStore
+
+
+CORE_LIMIT = 20
+RESERVE_LIMIT = 30
+
+
+def _provider_evidence(result: ProviderResult | None, error: ProviderError | None) -> dict:
+    if result is None:
+        return {
+            "source": None,
+            "as_of": None,
+            "warnings": [str(error)] if error is not None else [],
+            "available": False,
+        }
+    return {
+        "source": result.source,
+        "as_of": result.as_of.isoformat(),
+        "warnings": list(result.warnings),
+        "available": True,
+    }
+
+
+def _safe(call: Callable[[], ProviderResult]) -> tuple[ProviderResult | None, ProviderError | None]:
+    try:
+        return call(), None
+    except ProviderError as error:
+        return None, error
+
+
+def _advancement_rate(sentiment: MarketSentiment | None) -> float | None:
+    if sentiment is None or sentiment.limit_up_count in (None, 0):
+        return None
+    advanced = sum(
+        count for streak, count in sentiment.streak_ladder.items() if streak >= 2
+    )
+    return advanced / sentiment.limit_up_count * 100
+
+
+class AuctionObservationService:
+    """Build and persist one immutable-by-date next-session observation pool."""
+
+    def __init__(
+        self,
+        *,
+        store: AuctionObservationStore,
+        universe,
+        market,
+        signals,
+        risks,
+        strategy_version: str,
+        now: Callable[[], datetime] | None = None,
+        id_factory: Callable[[AuctionCandidate], str] | None = None,
+    ) -> None:
+        self._store = store
+        self._universe = universe
+        self._market = market
+        self._signals = signals
+        self._risks = risks
+        self._strategy_version = strategy_version
+        self._now = now or (lambda: datetime.now(timezone.utc))
+        self._id_factory = id_factory or (lambda candidate: str(uuid4()))
+
+    def ensure(
+        self,
+        target_trade_date: date,
+        source_trade_date: date,
+    ) -> list[AuctionObservation]:
+        """Return the saved pool, or construct it once from closed-market evidence."""
+        existing = self._store.list_for_date(
+            target_trade_date,
+            self._strategy_version,
+        )
+        if existing:
+            return existing
+
+        universe_result = self._universe.build(source_trade_date)
+        candidates: list[AuctionCandidate] = universe_result.data
+        symbols = [
+            normalize_symbol(candidate.qualified_symbol) for candidate in candidates
+        ]
+        securities = [
+            StockMaster(
+                code=symbol.code,
+                exchange=symbol.exchange.value,
+                name=candidate.name,
+                board=symbol.board.value,
+                kind=symbol.kind.value,
+            )
+            for candidate, symbol in zip(candidates, symbols, strict=True)
+        ]
+        sentiment_result, sentiment_error = _safe(
+            lambda: self._market.fetch_sentiment(source_trade_date)
+        )
+        boards_result, boards_error = _safe(
+            lambda: self._market.fetch_boards(BoardKind.INDUSTRY, limit=100)
+        )
+        signals_result, signals_error = _safe(lambda: self._signals.fetch(symbols))
+        risks_result, risks_error = _safe(
+            lambda: self._risks.fetch(securities, trade_date=source_trade_date)
+        )
+
+        sentiment = sentiment_result.data if sentiment_result is not None else None
+        boards: list[BoardSnapshot] = (
+            boards_result.data if boards_result is not None else []
+        )
+        signals: dict[str, SignalSnapshot] = (
+            signals_result.data if signals_result is not None else {}
+        )
+        risk_rows: dict[str, RadarEnrichment] = (
+            risks_result.data if risks_result is not None else {}
+        )
+        board_pcts = [board.pct for board in boards if board.pct is not None]
+        market_median = median(board_pcts) if board_pcts else None
+        resolved_boards = {
+            candidate.qualified_symbol: resolve_sector(candidate.industry, boards)
+            for candidate in candidates
+        }
+        theme_counts = Counter(
+            board.code for board in resolved_boards.values() if board is not None
+        )
+        leader_ranks = self._sector_leader_ranks(candidates, resolved_boards)
+        providers = {
+            "universe": _provider_evidence(universe_result, None),
+            "sentiment": _provider_evidence(sentiment_result, sentiment_error),
+            "boards": _provider_evidence(boards_result, boards_error),
+            "signals": _provider_evidence(signals_result, signals_error),
+            "risks": _provider_evidence(risks_result, risks_error),
+        }
+        now = self._now()
+        rows: list[AuctionObservation] = []
+        for candidate in candidates:
+            key = candidate.qualified_symbol
+            board = resolved_boards[key]
+            risk_row = risk_rows.get(key)
+            risk_inputs = risk_row.risk if risk_row is not None else RiskInputs()
+            dragon_tiger_state = self._dragon_tiger_state(risks_result, risk_row)
+            dragon_tiger_source_available = (
+                dragon_tiger_state is not AuctionDragonTigerState.UNVERIFIED
+            )
+            dragon_tiger = risk_row.dragon_tiger if risk_row is not None else None
+            assessment = assess_risk(
+                replace(
+                    risk_inputs,
+                    st_or_delisting=(
+                        risk_inputs.st_or_delisting
+                        or candidate.name.upper().startswith(("ST", "*ST"))
+                    ),
+                    dragon_tiger_anomaly=(
+                        risk_inputs.dragon_tiger_anomaly
+                        or bool(dragon_tiger and dragon_tiger.anomaly)
+                    ),
+                )
+            )
+            signal = signals.get(key)
+            score_input = AuctionObservationScoreInput(
+                candidate=candidate,
+                board_pct=board.pct if board is not None else None,
+                market_median_pct=market_median,
+                board_main_net_ratio=(board.main_net_ratio if board is not None else None),
+                theme_limit_count=(
+                    theme_counts.get(board.code) if board is not None else None
+                ),
+                sector_leader_rank=leader_ranks.get(key),
+                recent_main_net_ratio=(
+                    signal.main_net_ratio if signal is not None else None
+                ),
+                advancement_rate=_advancement_rate(sentiment),
+                break_rate=sentiment.break_rate if sentiment is not None else None,
+                max_streak=sentiment.max_streak if sentiment is not None else None,
+                limit_up_count=sentiment.limit_up_count if sentiment is not None else None,
+                limit_down_count=(
+                    sentiment.limit_down_count if sentiment is not None else None
+                ),
+                dragon_tiger_state=dragon_tiger_state,
+                institutional_net=(
+                    dragon_tiger.institutional_net if dragon_tiger is not None else None
+                ),
+                dragon_tiger_anomaly=(
+                    dragon_tiger.anomaly if dragon_tiger is not None else None
+                ),
+            )
+            breakdown = score_auction_observation(score_input)
+            risk_coverage_complete = bool(
+                risks_result is not None
+                and risk_row is not None
+                and assessment.data_complete
+            )
+            core_eligible = (
+                risk_coverage_complete and assessment.gate.value != "blocked"
+            )
+            raw_score = breakdown.total
+            if raw_score >= 72 and not core_eligible:
+                restriction_reason = (
+                    "Risk gate is blocked"
+                    if assessment.gate.value == "blocked"
+                    else "Risk or announcement evidence is incomplete"
+                )
+                breakdown = breakdown.model_copy(
+                    update={
+                        "total": 71.99,
+                        "missing_reasons": {
+                            **breakdown.missing_reasons,
+                            "core_eligibility": restriction_reason,
+                        },
+                    }
+                )
+            tier = classify_observation_tier(
+                breakdown.total,
+                core_eligible=core_eligible,
+            )
+            if tier is None:
+                continue
+            rows.append(
+                AuctionObservation(
+                    id=self._id_factory(candidate),
+                    target_trade_date=target_trade_date,
+                    source_trade_date=source_trade_date,
+                    strategy_version=self._strategy_version,
+                    candidate=candidate,
+                    score=breakdown.total,
+                    tier=tier,
+                    breakdown=breakdown,
+                    risk_gate=assessment.gate,
+                    risk_flags=assessment.flags,
+                    dragon_tiger_state=dragon_tiger_state,
+                    evidence={
+                        "providers": providers,
+                        "sector": {
+                            "raw": candidate.industry,
+                            "resolved": board.name if board is not None else None,
+                            "code": board.code if board is not None else None,
+                        },
+                        "risk_coverage_complete": risk_coverage_complete,
+                        "dragon_tiger_source_available": dragon_tiger_source_available,
+                        "raw_score": raw_score,
+                        "scoring_inputs": {
+                            "board_pct": score_input.board_pct,
+                            "market_median_pct": score_input.market_median_pct,
+                            "board_main_net_ratio": score_input.board_main_net_ratio,
+                            "theme_limit_count": score_input.theme_limit_count,
+                            "sector_leader_rank": score_input.sector_leader_rank,
+                            "recent_main_net_ratio": score_input.recent_main_net_ratio,
+                            "advancement_rate": score_input.advancement_rate,
+                            "break_rate": score_input.break_rate,
+                            "max_streak": score_input.max_streak,
+                            "limit_up_count": score_input.limit_up_count,
+                            "limit_down_count": score_input.limit_down_count,
+                            "institutional_net": score_input.institutional_net,
+                            "dragon_tiger_anomaly": score_input.dragon_tiger_anomaly,
+                        },
+                    },
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+
+        core = sorted(
+            (row for row in rows if row.tier is AuctionObservationTier.CORE),
+            key=lambda row: (-row.score, row.candidate.priority, row.candidate.code),
+        )[:CORE_LIMIT]
+        reserve = sorted(
+            (row for row in rows if row.tier is AuctionObservationTier.RESERVE),
+            key=lambda row: (-row.score, row.candidate.priority, row.candidate.code),
+        )[:RESERVE_LIMIT]
+        self._store.upsert_many([*core, *reserve])
+        return self._store.list_for_date(target_trade_date, self._strategy_version)
+
+    @staticmethod
+    def _dragon_tiger_state(
+        risks_result: ProviderResult | None,
+        risk_row: RadarEnrichment | None,
+    ) -> AuctionDragonTigerState:
+        if (
+            risks_result is None
+            or risk_row is None
+            or risk_row.risk.dragon_tiger_anomaly is None
+        ):
+            return AuctionDragonTigerState.UNVERIFIED
+        if risk_row.dragon_tiger is None:
+            return AuctionDragonTigerState.VERIFIED_NOT_LISTED
+        return AuctionDragonTigerState.VERIFIED_LISTED
+
+    @staticmethod
+    def _sector_leader_ranks(
+        candidates: list[AuctionCandidate],
+        resolved_boards: dict[str, BoardSnapshot | None],
+    ) -> dict[str, int]:
+        groups: dict[str, list[AuctionCandidate]] = {}
+        for candidate in candidates:
+            board = resolved_boards[candidate.qualified_symbol]
+            if board is None:
+                continue
+            groups.setdefault(board.code, []).append(candidate)
+        ranks: dict[str, int] = {}
+        for group in groups.values():
+            ordered = sorted(
+                group,
+                key=lambda candidate: (
+                    -(candidate.previous_limit_days or 0),
+                    -(
+                        candidate.seal_fund / candidate.float_cap
+                        if candidate.seal_fund is not None
+                        and candidate.float_cap not in (None, 0)
+                        else 0
+                    ),
+                    candidate.priority,
+                    candidate.code,
+                ),
+            )
+            for rank, candidate in enumerate(ordered, start=1):
+                ranks[candidate.qualified_symbol] = rank
+        return ranks

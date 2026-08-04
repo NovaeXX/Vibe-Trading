@@ -34,3 +34,4 @@ novae_api = ["data/*.json"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+addopts = "--import-mode=importlib"
