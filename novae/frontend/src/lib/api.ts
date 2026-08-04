@@ -362,6 +362,12 @@ export type AuctionMarketPhase =
   | "open_execution"
   | "intraday"
   | "closed";
+export type AuctionViewMode = "observation" | "preview" | "formal";
+export type AuctionObservationTier = "core" | "reserve";
+export type AuctionDragonTigerState =
+  | "verified_not_listed"
+  | "verified_listed"
+  | "unverified";
 
 export interface FinalAuctionSnapshot {
   trade_date: string;
@@ -383,6 +389,12 @@ export interface AuctionScoreBreakdown {
   total: number;
   inputs: Record<string, unknown>;
   missing_reasons: Record<string, string>;
+  /** Defaults to 100 for Task 4 backend responses; optional for older snapshots. */
+  coverage_pct?: number;
+  /** Defaults to an empty object in Task 4 backend responses. */
+  critical_missing_reasons?: Record<string, string>;
+  /** Defaults to an empty object in Task 4 backend responses. */
+  auxiliary_missing_reasons?: Record<string, string>;
 }
 
 export interface AuctionSignal {
@@ -408,9 +420,64 @@ export interface AuctionRow {
   quote: MarketQuote | null;
 }
 
+export interface AuctionCandidate {
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  priority: number;
+  sources: string[];
+  industry?: string | null;
+  reason?: string | null;
+  hot_rank?: number | null;
+  previous_limit_days?: number | null;
+  first_seal?: string | null;
+  seal_fund?: number | null;
+  break_times?: number | null;
+  amount?: number | null;
+  float_cap?: number | null;
+  turnover?: number | null;
+  board_stat?: string | null;
+}
+
+export interface AuctionObservationBreakdown {
+  board_acceptance: number | null;
+  sector_theme: number | null;
+  popularity_fund: number | null;
+  market_sentiment: number | null;
+  dragon_tiger_adjustment: number;
+  total: number;
+  coverage_pct: number;
+  missing_reasons: Record<string, string>;
+}
+
+export interface AuctionObservation {
+  id: string;
+  target_trade_date: string;
+  source_trade_date: string;
+  strategy_version: string;
+  candidate: AuctionCandidate;
+  score: number;
+  tier: AuctionObservationTier;
+  breakdown: AuctionObservationBreakdown;
+  risk_gate: RiskGate;
+  risk_flags: string[];
+  dragon_tiger_state: AuctionDragonTigerState;
+  evidence: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuctionObservationRow {
+  observation: AuctionObservation;
+  quote: MarketQuote | null;
+}
+
 export interface AuctionRankingData {
   strategy_version: string;
   phase: AuctionMarketPhase;
+  view_mode: AuctionViewMode;
+  target_trade_date: string | null;
+  observation_rows: AuctionObservationRow[];
   rows: AuctionRow[];
   warnings: string[];
 }
@@ -458,6 +525,10 @@ export interface AuctionDetailPayload {
   signal: AuctionSignal;
   execution_events: AuctionExecutionEvent[];
   outcome: AuctionOutcome | null;
+}
+
+export interface AuctionObservationDetailPayload {
+  observation: AuctionObservation;
 }
 
 export interface AuctionPerformancePayload {
@@ -866,6 +937,10 @@ export type AuctionDetailLoader = (
   code: string,
   request?: ApiRequest,
 ) => Promise<AuctionDetailPayload>;
+export type AuctionObservationDetailLoader = (
+  code: string,
+  request?: ApiRequest,
+) => Promise<AuctionObservationDetailPayload>;
 export type AuctionRefreshLoader = () => Promise<AuctionRankingPayload>;
 export type LiveQuoteLoader = (
   symbols: string[],
@@ -984,16 +1059,75 @@ export function getRadarRanking(request: ApiRequest = {}): Promise<RadarReadResp
   return readJson("/api/novae/v1/radar", "实时雷达请求失败", request);
 }
 
+export interface AuctionPhaseMismatchWarning {
+  event: "auction_phase_mismatch";
+  top_level_phase: AuctionMarketPhase;
+  data_phase: AuctionMarketPhase;
+}
+
+/** Structured browser diagnostics for contract drift between runtime envelope and data. */
+export const auctionApiLogger = {
+  warn(event: AuctionPhaseMismatchWarning): void {
+    console.warn("[novae auction api]", event);
+  },
+};
+
+const auctionMarketPhases: AuctionMarketPhase[] = [
+  "auction_preview",
+  "auction_final",
+  "open_execution",
+  "intraday",
+  "closed",
+];
+
+const auctionViewModes: AuctionViewMode[] = ["observation", "preview", "formal"];
+
+function isAuctionMarketPhase(value: unknown): value is AuctionMarketPhase {
+  return typeof value === "string" && auctionMarketPhases.includes(value as AuctionMarketPhase);
+}
+
+function isAuctionViewMode(value: unknown): value is AuctionViewMode {
+  return typeof value === "string" && auctionViewModes.includes(value as AuctionViewMode);
+}
+
+function defaultAuctionViewMode(phase: AuctionMarketPhase): AuctionViewMode {
+  if (phase === "closed") return "observation";
+  if (phase === "auction_preview") return "preview";
+  return "formal";
+}
+
 function normalizeAuctionRanking(
   payload: Partial<AuctionRankingPayload> & {
     data?: Partial<AuctionRankingData> | null;
   },
 ): AuctionRankingPayload {
-  const phase = payload.phase ?? payload.data?.phase ?? "closed";
+  const rawTopLevelPhase = isAuctionMarketPhase(payload.phase) ? payload.phase : null;
+  const rawDataPhase = isAuctionMarketPhase(payload.data?.phase) ? payload.data.phase : null;
+  if (
+    rawTopLevelPhase !== null
+    && rawDataPhase !== null
+    && rawDataPhase !== rawTopLevelPhase
+  ) {
+    auctionApiLogger.warn({
+      event: "auction_phase_mismatch",
+      top_level_phase: rawTopLevelPhase,
+      data_phase: rawDataPhase,
+    });
+  }
+  const phase = rawDataPhase ?? rawTopLevelPhase ?? "closed";
   return {
     data: {
       strategy_version: payload.data?.strategy_version ?? "",
       phase,
+      view_mode: isAuctionViewMode(payload.data?.view_mode)
+        ? payload.data.view_mode
+        : defaultAuctionViewMode(phase),
+      target_trade_date: typeof payload.data?.target_trade_date === "string"
+        ? payload.data.target_trade_date
+        : null,
+      observation_rows: Array.isArray(payload.data?.observation_rows)
+        ? payload.data.observation_rows
+        : [],
       rows: Array.isArray(payload.data?.rows) ? payload.data.rows : [],
       warnings: Array.isArray(payload.data?.warnings) ? payload.data.warnings : [],
     },
@@ -1033,6 +1167,17 @@ export function getAuctionDetail(
   return readJson(
     `/api/novae/v1/radar/auction/${encodeURIComponent(code)}`,
     "竞价策略详情请求失败",
+    request,
+  );
+}
+
+export function getAuctionObservationDetail(
+  code: string,
+  request: ApiRequest = {},
+): Promise<AuctionObservationDetailPayload> {
+  return readJson(
+    `/api/novae/v1/radar/auction/observations/${encodeURIComponent(code)}`,
+    "竞价观察详情请求失败",
     request,
   );
 }

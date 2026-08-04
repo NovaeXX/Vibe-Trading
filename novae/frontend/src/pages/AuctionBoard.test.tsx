@@ -9,6 +9,9 @@ const ranking: AuctionRankingPayload = {
   data: {
     strategy_version: "auction-board-v1.0.0",
     phase: "open_execution",
+    view_mode: "formal",
+    target_trade_date: "2026-08-03",
+    observation_rows: [],
     rows: [
       {
         signal: {

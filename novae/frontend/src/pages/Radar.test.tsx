@@ -212,7 +212,15 @@ describe("RadarPage", () => {
         loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
         loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
         loadAuction={vi.fn().mockResolvedValue({
-          data: { strategy_version: "auction-board-v1.0.0", phase: "closed", rows: [], warnings: [] },
+          data: {
+            strategy_version: "auction-board-v1.0.0",
+            phase: "closed",
+            view_mode: "observation",
+            target_trade_date: null,
+            observation_rows: [],
+            rows: [],
+            warnings: [],
+          },
           updated_at: null,
           phase: "closed",
           recommended_poll_ms: 300000,
