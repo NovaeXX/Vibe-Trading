@@ -35,10 +35,27 @@ def quote_at(timestamp: datetime) -> Quote:
     )
 
 
-def test_final_auction_rejects_quote_outside_server_window() -> None:
+def test_final_auction_accepts_a_short_source_timestamp_lag() -> None:
     provider = AuctionQuoteProvider(
         quote_providers=[
-            FakeQuoteProvider(quote_at(datetime(2026, 8, 3, 1, 24, 59, tzinfo=timezone.utc)))
+            FakeQuoteProvider(quote_at(datetime(2026, 8, 3, 1, 24, 30, tzinfo=timezone.utc)))
+        ]
+    )
+
+    result = provider.fetch_final(
+        [normalize_symbol("600000.SH")],
+        date(2026, 8, 3),
+    )
+
+    assert result.data["600000.SH"].source_timestamp == datetime(
+        2026, 8, 3, 1, 24, 30, tzinfo=timezone.utc
+    )
+
+
+def test_final_auction_rejects_quote_before_the_lag_tolerance() -> None:
+    provider = AuctionQuoteProvider(
+        quote_providers=[
+            FakeQuoteProvider(quote_at(datetime(2026, 8, 3, 1, 24, 29, tzinfo=timezone.utc)))
         ]
     )
 

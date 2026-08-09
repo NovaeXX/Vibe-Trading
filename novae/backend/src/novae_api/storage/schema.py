@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -251,5 +251,10 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             updated_at DESC
         )
         """,
+    ),
+    11: (
+        "ALTER TABLE auction_outcomes ADD COLUMN exit_timestamp TEXT",
+        "ALTER TABLE auction_outcomes ADD COLUMN exit_price REAL",
+        "ALTER TABLE auction_outcomes ADD COLUMN exit_reason TEXT",
     ),
 }

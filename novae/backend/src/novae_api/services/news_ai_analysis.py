@@ -15,6 +15,8 @@ from novae_api.providers.ai.base import AnalysisModel, AnalysisModelError
 
 SYSTEM_PROMPT = """你是 NOVAE 的新闻影响分析器。只分析输入事件，不补充外部事实。
 必须为每个输入 event_id 返回且只返回一条结果。目标只能从该事件的 targets 中选择；
+券商、媒体、分析师或发言机构只是消息来源，不是默认受影响对象。优先选择事件实际影响的 A 股公司；
+summary 要概括影响路径和方向，不要复述标题，不得把信息发布方写成受益方或受损方。
 证据只能引用输入 event_id。无法确定方向时使用 unknown，并将 strength 和 horizon 设为 null。
 summary 与 caveat 必须使用中文。仅返回符合 JSON Schema 的 JSON 对象。"""
 

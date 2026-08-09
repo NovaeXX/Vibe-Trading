@@ -112,6 +112,9 @@ def test_outcome_uses_first_allow_price_and_keeps_open_baseline(tmp_path) -> Non
     assert outcome is not None
     assert outcome.executable is True
     assert outcome.entry_price == 10.50
+    assert outcome.exit_price == 11.00
+    assert outcome.exit_timestamp == datetime(2026, 8, 4, 7, tzinfo=timezone.utc)
+    assert outcome.exit_reason == "T+1 收盘评估"
     assert outcome.return_1d == pytest.approx((11 / 10.5 - 1) * 100)
     assert outcome.baseline_open_price == 10.40
     assert outcome.baseline_return_1d == pytest.approx((11 / 10.4 - 1) * 100)

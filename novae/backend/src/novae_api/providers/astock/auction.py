@@ -7,7 +7,9 @@ from novae_api.providers.astock.symbols import AStockSymbol
 from novae_api.providers.base import ProviderError, ProviderResult, QuoteProvider
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
-FINAL_WINDOW_START = time(9, 25)
+# Batch quote sources can stamp the last pre-freeze snapshot a few seconds early.
+# Keep the source timestamp and accept only a narrow, explicit grace window.
+FINAL_WINDOW_START = time(9, 24, 30)
 FINAL_WINDOW_END = time(9, 29, 59, 999999)
 
 

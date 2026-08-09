@@ -11,13 +11,15 @@ describe("NewsReport", () => {
     render(<NewsReport content={structuredReport} />);
 
     expect(screen.getByRole("heading", { name: "NOVAE A股新闻日报" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "重要事件总结" })).toBeInTheDocument();
+    expect(screen.getByText("AI 数据中心需求增长，高速光模块出货预期上调。")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "产业公司" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "大宗跨市" })).toBeInTheDocument();
     const stockTarget = screen.getByText("中际旭创（300308）").closest(".news-target");
     expect(stockTarget).toHaveTextContent("股票·中际旭创（300308）·看涨");
     expect(stockTarget?.lastElementChild).toHaveTextContent("看涨");
     expect(screen.getAllByText("看涨")).toHaveLength(1);
-    expect(screen.getAllByText("看跌")).toHaveLength(1);
+    expect(screen.getAllByText("看跌")).toHaveLength(2);
     expect(screen.getByText("中际旭创表示，AI 数据中心客户需求继续增长，并上调高速光模块出货预期。")).toHaveClass("news-event-content");
     expect(screen.getByText("AI 数据中心需求增长，对高速光模块订单形成正向支撑。")).toHaveClass("news-event-analysis");
     expect(screen.queryByLabelText("新闻影响摘要")).not.toBeInTheDocument();
@@ -25,13 +27,12 @@ describe("NewsReport", () => {
     expect(screen.queryByText("市场概览")).not.toBeInTheDocument();
   });
 
-  it("filters news through four compact business categories without refetching", async () => {
+  it("filters news through three compact business categories without refetching", async () => {
     const user = userEvent.setup();
     render(<NewsReport content={structuredReport} />);
 
-    expect(screen.getByRole("tab", { name: "政策宏观" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "政策监管" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "产业公司" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "资本市场" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "大宗跨市" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "产业公司" }));

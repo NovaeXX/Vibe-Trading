@@ -546,6 +546,7 @@ export interface DailyNewsReportContent {
   source_news_count: number;
   retained_event_count: number;
   status: AnalysisStatus;
+  important_event_summaries: string[];
   events: NewsEventAnalysis[];
   warnings: string[];
 }

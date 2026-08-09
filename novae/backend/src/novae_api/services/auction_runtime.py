@@ -261,6 +261,7 @@ class AuctionExecutionRefresher:
             Callable[[AuctionSessionDates, Sequence[AuctionObservation]], object] | None
         ) = None,
         prepare_signals: Callable[[], object] | None = None,
+        outcome_service=None,
     ) -> None:
         """Initialize the stage-aware auction snapshot builder.
 
@@ -289,7 +290,9 @@ class AuctionExecutionRefresher:
         self._calendar = calendar or ChinaTradingCalendar()
         self._freeze_observations = freeze_observations
         self._prepare_signals = prepare_signals
+        self._outcome_service = outcome_service
         self._frozen_targets: set[date] = set()
+        self._outcome_backfilled_dates: set[date] = set()
 
     def __call__(self) -> dict[str, Any]:
         """Build the snapshot appropriate for the current market phase.
@@ -302,6 +305,15 @@ class AuctionExecutionRefresher:
         session_dates = resolve_auction_session_dates(self._calendar, now)
         phase = phase_for(now, calendar=self._calendar)
         view_mode = view_mode_for(now, session_dates)
+
+        local_date = now.astimezone(SHANGHAI_TZ).date()
+        if (
+            phase is AuctionMarketPhase.CLOSED
+            and self._outcome_service is not None
+            and local_date not in self._outcome_backfilled_dates
+        ):
+            self._outcome_service.backfill(local_date)
+            self._outcome_backfilled_dates.add(local_date)
 
         if self._observation_store is not None:
             if view_mode in {AuctionViewMode.OBSERVATION, AuctionViewMode.PREVIEW}:
@@ -666,6 +678,11 @@ def create_auction_runtime(
         EastmoneySignalSnapshotProvider,
     )
     from novae_api.providers.astock.limit_pool import EastmoneyLimitPoolProvider
+    from novae_api.providers.astock.history import (
+        AStockHistoryRouter,
+        BaiduKlineProvider,
+        MootdxKlineProvider,
+    )
     from novae_api.providers.astock.router import (
         AStockMarketRouter,
         AStockSignalRouter,
@@ -678,6 +695,7 @@ def create_auction_runtime(
         AnnouncementService,
     )
     from novae_api.services.auction_observation import AuctionObservationService
+    from novae_api.services.auction_outcome import AuctionOutcomeService
     from novae_api.services.auction_pipeline import AuctionSignalPipeline
     from novae_api.services.auction_signal import AuctionSignalService
     from novae_api.services.auction_universe import AuctionUniverseService
@@ -785,5 +803,12 @@ def create_auction_runtime(
         calendar=calendar,
         id_factory=lambda: uuid4().hex,
         freeze_observations=freeze_observations,
+        outcome_service=AuctionOutcomeService(
+            store=store,
+            history=AStockHistoryRouter(
+                [MootdxKlineProvider(), BaiduKlineProvider()],
+                ttl_seconds=600,
+            ),
+        ),
     )
     return AuctionRuntime(refresh=refresher, calendar=calendar, close=close)

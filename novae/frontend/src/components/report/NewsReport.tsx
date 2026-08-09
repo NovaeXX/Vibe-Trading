@@ -9,7 +9,6 @@ import {
   Minus,
   Newspaper,
   Package,
-  Scale,
   ShieldAlert,
   TrendingDown,
   TrendingUp,
@@ -30,7 +29,7 @@ interface NewsReportProps {
   compact?: boolean;
 }
 
-type NewsGroup = "policy_macro" | "industry_company" | "capital_market" | "commodity_cross";
+type NewsGroup = "policy_regulatory" | "industry_company" | "commodity_cross";
 type NewsGroupFilter = "all" | NewsGroup;
 
 const NEWS_GROUPS: Array<{
@@ -39,9 +38,8 @@ const NEWS_GROUPS: Array<{
   icon: LucideIcon;
   categories: NewsCategory[];
 }> = [
-  { id: "policy_macro", label: "政策宏观", icon: Landmark, categories: ["policy_macro"] },
+  { id: "policy_regulatory", label: "政策监管", icon: Landmark, categories: ["policy_macro", "capital_regulatory"] },
   { id: "industry_company", label: "产业公司", icon: Cpu, categories: ["industry_tech", "company"] },
-  { id: "capital_market", label: "资本市场", icon: Scale, categories: ["capital_regulatory"] },
   { id: "commodity_cross", label: "大宗跨市", icon: ChartNoAxesCombined, categories: ["commodity", "index"] },
 ];
 
@@ -49,7 +47,7 @@ const CATEGORY_CONFIG: Record<NewsCategory, { label: string; icon: LucideIcon }>
   policy_macro: { label: "政策与宏观", icon: Landmark },
   industry_tech: { label: "产业与科技", icon: Cpu },
   company: { label: "公司与个股", icon: Building2 },
-  capital_regulatory: { label: "资本市场与监管", icon: Scale },
+  capital_regulatory: { label: "资本市场与监管", icon: Landmark },
   commodity: { label: "大宗商品", icon: Package },
   index: { label: "指数与跨市场", icon: ChartNoAxesCombined },
 };
@@ -174,6 +172,19 @@ export function NewsReport({ content, compact = false }: NewsReportProps) {
         <h1>NOVAE A股新闻日报</h1>
         <p>{formatDateTime(content.window_start)} 至 {formatDateTime(content.window_end)} · 北京时间</p>
       </header>
+
+      {(content.important_event_summaries ?? []).length > 0 ? (
+        <section className="news-report-highlights" aria-labelledby="news-report-highlights-title">
+          <header>
+            <h2 id="news-report-highlights-title">重要事件总结</h2>
+          </header>
+          <ol>
+            {(content.important_event_summaries ?? []).map((summary) => (
+              <li key={summary}>{summary}</li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
 
       {content.status === "facts_only" ? (
         <div className="news-analysis-fallback" role="status">

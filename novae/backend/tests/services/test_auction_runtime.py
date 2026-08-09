@@ -263,6 +263,36 @@ def test_execution_refresher_never_fetches_transactions_outside_execution_window
     assert transactions.calls == 0
 
 
+def test_closed_refresher_backfills_strategy_outcomes_once_per_day(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionSignalStore(database)
+
+    class Outcomes:
+        def __init__(self) -> None:
+            self.dates = []
+
+        def backfill(self, as_of_date):
+            self.dates.append(as_of_date)
+            return 0
+
+    outcomes = Outcomes()
+    refresher = AuctionExecutionRefresher(
+        store=store,
+        quote_provider=StaticQuotes(),
+        transaction_provider=StaticTransactions(),
+        outcome_service=outcomes,
+        strategy_version="auction-board-v1.0.0",
+        now=lambda: datetime(2026, 8, 3, 8, 30, tzinfo=timezone.utc),
+        id_factory=lambda: "unused-event",
+    )
+
+    refresher()
+    refresher()
+
+    assert outcomes.dates == [date(2026, 8, 3)]
+
+
 def observation(target_trade_date=date(2026, 8, 5)) -> AuctionObservation:
     candidate = AuctionCandidate(
         code="600000",

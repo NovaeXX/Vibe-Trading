@@ -2,11 +2,13 @@ import hashlib
 import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Iterable
 
 from novae_api.models.instruments import MarketCode
 from novae_api.models.news_report import ImpactTarget, NewsCategory, NewsEvent
 from novae_api.providers.news.base import NewsItem
+from novae_api.services.industry_catalog import IndustryDefinition, load_industry_catalog
 
 
 TOKEN_PATTERN = re.compile(r"[\w\u3400-\u9fff]+", re.UNICODE)
@@ -182,6 +184,36 @@ INDEX_RULES = (
     TargetRule("DXY", "美元指数", ("dollar index", "dxy", "美元指数"), MarketCode.US),
 )
 
+RULE_TO_CATALOG_ID = {
+    "memory-hbm": "hbm",
+    "cpo-optics": "cpo",
+    "ai-compute": "ai-compute",
+    "semiconductor": "semiconductor",
+    "data-center": "data-center",
+    "robotics": "robotics",
+    "ev-battery": "lithium-battery",
+    "pharma": "biopharma",
+    "BRENT": "oil-gas",
+    "WTI": "oil-gas",
+    "CRUDE": "oil-gas",
+    "NATGAS": "oil-gas",
+    "COPPER": "nonferrous",
+    "GOLD": "gold",
+    "SILVER": "gold",
+}
+
+ATTRIBUTION_VERBS = (
+    "表示",
+    "认为",
+    "指出",
+    "称",
+    "预计",
+    "发布研报",
+    "研报",
+    "建议",
+    "分析",
+)
+
 CAPITAL_REGULATORY_KEYWORDS = (
     "证监会",
     "交易所监管",
@@ -250,6 +282,54 @@ def _rule_matches(text: str, rules: Iterable[TargetRule]) -> tuple[TargetRule, .
     )
 
 
+@lru_cache(maxsize=1)
+def _catalog_industries() -> dict[str, IndustryDefinition]:
+    catalog = load_industry_catalog()
+    industries = {industry.id: industry for industry in catalog.global_industries}
+    for category in catalog.ai_categories:
+        industries.update({industry.id: industry for industry in category.industries})
+    return industries
+
+
+def _leader_targets(rules: Iterable[TargetRule]) -> tuple[ImpactTarget, ...]:
+    industries = _catalog_industries()
+    leaders: list[ImpactTarget] = []
+    seen: set[str] = set()
+    for rule in rules:
+        industry = industries.get(RULE_TO_CATALOG_ID.get(rule.id, ""))
+        if industry is None:
+            continue
+        constituents = sorted(
+            (
+                item
+                for item in industry.constituents
+                if item.instrument.market is MarketCode.A
+            ),
+            key=lambda item: item.role != "core",
+        )
+        for item in constituents:
+            if item.instrument.symbol in seen:
+                continue
+            seen.add(item.instrument.symbol)
+            leaders.append(
+                ImpactTarget(
+                    kind="stock",
+                    id=item.instrument.symbol,
+                    name=item.name,
+                    market=MarketCode.A,
+                    relation="inferred",
+                )
+            )
+            if len(leaders) >= 3:
+                return tuple(leaders)
+    return tuple(leaders)
+
+
+def _is_attribution_only(stock: StockEntity, text: str) -> bool:
+    verbs = "|".join(re.escape(verb) for verb in ATTRIBUTION_VERBS)
+    return bool(re.search(rf"{re.escape(stock.name.casefold())}\s*(?:{verbs})", text))
+
+
 def _macro_index(text: str) -> TargetRule:
     if any(token in text for token in ("korea", "韩国")):
         return INDEX_RULES[0]
@@ -265,6 +345,11 @@ def _candidate(
     stocks: StockEntityMatcher,
 ) -> NewsEvent | None:
     text = _combined_text(item)
+    matched_stocks = stocks.match(text)
+    industries = _rule_matches(text, INDUSTRY_RULES)
+    commodities = _rule_matches(text, COMMODITY_RULES)
+    indices = _rule_matches(text, INDEX_RULES)
+    has_thematic_target = bool(industries or commodities or indices)
     stock_targets = tuple(
         ImpactTarget(
             kind="stock",
@@ -273,21 +358,25 @@ def _candidate(
             market=stock.market,
             relation="explicit",
         )
-        for stock in stocks.match(text)
+        for stock in matched_stocks
+        if not (has_thematic_target and _is_attribution_only(stock, text))
     )
     if stock_targets:
         category = NewsCategory.COMPANY
         targets = stock_targets
     else:
-        industries = _rule_matches(text, INDUSTRY_RULES)
-        commodities = _rule_matches(text, COMMODITY_RULES)
-        indices = _rule_matches(text, INDEX_RULES)
         if industries:
             category = NewsCategory.INDUSTRY_TECH
-            targets = tuple(_target_from_rule(rule, "industry") for rule in industries[:3])
+            targets = (
+                tuple(_target_from_rule(rule, "industry") for rule in industries[:3])
+                + _leader_targets(industries[:3])
+            )
         elif commodities:
             category = NewsCategory.COMMODITY
-            targets = tuple(_target_from_rule(rule, "commodity") for rule in commodities[:3])
+            targets = (
+                tuple(_target_from_rule(rule, "commodity") for rule in commodities[:3])
+                + _leader_targets(commodities[:3])
+            )
         elif indices:
             category = NewsCategory.INDEX
             targets = tuple(_target_from_rule(rule, "index") for rule in indices[:3])

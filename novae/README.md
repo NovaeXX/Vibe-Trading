@@ -35,7 +35,7 @@ $env:Path = "E:\AI\node.js;$env:Path"
 - FastAPI 仅监听服务器本机 `127.0.0.1:8770`，公网只通过 `/api/novae/` 访问。
 - SQLite 数据库存放在 `/var/lib/novae/novae.db`，代码升级不会覆盖自选股和报告历史。
 - 每日日报通过内网读取 NOVAE News 的 `http://127.0.0.1:8000/api/latest`，不直接读取新闻数据库。
-- `novae-daily-report.timer` 在 A 股交易日 08:30 触发一次日报；08:30-09:30 内支持重启补偿，当天已有日报或任务运行中会自动跳过。
+- 日报仅由用户在页面点击“生成最新日报”触发；读取页面不会生成报告，也不会自动消耗 AI 用量。
 - `novae-api.service` 使用独立的 `novae` 系统用户，并限制可写目录为 `/var/lib/novae`。
 - 公网 IP 使用 Let's Encrypt `shortlived` 证书，证书有效期约 6 天；独立的 `novae-ip-cert-renew.timer` 每 12 小时检查续期。
 
@@ -53,14 +53,12 @@ bash /opt/novae/deploy/check-novae-health.sh \
 
 ```bash
 install -m 0644 /opt/novae/deploy/novae-daily-report.service /etc/systemd/system/
-install -m 0644 /opt/novae/deploy/novae-daily-report.timer /etc/systemd/system/
+systemctl disable --now novae-daily-report.timer 2>/dev/null || true
 systemctl daemon-reload
-systemctl enable --now novae-daily-report.timer
-systemctl list-timers novae-daily-report.timer
 journalctl -u novae-daily-report.service -n 50 --no-pager
 ```
 
-页面进入只读取最新日报，不会自动消耗 Codex；除 08:30 定时任务外，仅用户点击“生成最新日报”时才会生成。
+页面进入只读取最新日报，不会自动消耗 Codex；仅用户点击“生成最新日报”时才会生成。
 
 ## 竞价打板运行与边界
 

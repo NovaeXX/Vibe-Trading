@@ -196,7 +196,7 @@ def test_schema_migrates_version_eight_without_changing_auction_signals(tmp_path
             "SELECT id, score FROM auction_signals WHERE id = 'signal-1'"
         ).fetchone()
 
-    assert version == "10"
+    assert version == "11"
     assert observation_table is not None
     assert observation_lookup_index is not None
     assert "ix_auction_observations_code_strategy_latest" in " ".join(

@@ -195,3 +195,24 @@ def test_chinese_title_does_not_mask_an_untranslated_english_body() -> None:
 
     assert len(events) == 1
     assert events[0].translated is False
+
+
+def test_broker_attribution_maps_copper_news_to_a_share_industry_leaders() -> None:
+    events = build_news_events(
+        [
+            item(
+                "copper",
+                "中信证券表示，刚果铜精矿出口禁令或推动铜价上涨，铜行业盈利有望重估。",
+                important=True,
+            )
+        ],
+        stocks=[StockEntity(code="600030", name="中信证券")],
+    )
+
+    assert len(events) == 1
+    assert events[0].category is NewsCategory.COMMODITY
+    stock_targets = {
+        target.id for target in events[0].targets if target.kind == "stock"
+    }
+    assert stock_targets == {"601899", "603993", "600362"}
+    assert "600030" not in stock_targets

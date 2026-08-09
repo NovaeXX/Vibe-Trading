@@ -307,12 +307,14 @@ function AuctionSignalPanel({
               <header><h3>本次信号结果</h3><span>{detail.outcome.executable ? "可执行样本" : "未计入执行胜率"}</span></header>
               <dl>
                 <div><dt>T+1</dt><dd className={movementClass(detail.outcome.return_1d)}>{formatPct(detail.outcome.return_1d)}</dd></div>
+                <div><dt>退出价</dt><dd>{formatNumber(detail.outcome.exit_price)}</dd></div>
                 <div><dt>T+3</dt><dd className={movementClass(detail.outcome.return_3d)}>{formatPct(detail.outcome.return_3d)}</dd></div>
                 <div><dt>T+5</dt><dd className={movementClass(detail.outcome.return_5d)}>{formatPct(detail.outcome.return_5d)}</dd></div>
                 <div><dt>最大有利波动</dt><dd>{formatPct(detail.outcome.max_favorable_1d)}</dd></div>
                 <div><dt>最大不利波动</dt><dd>{formatPct(detail.outcome.max_adverse_1d)}</dd></div>
               </dl>
               {detail.outcome.exclusion_reason ? <p>{detail.outcome.exclusion_reason}</p> : null}
+              {detail.outcome.exit_reason ? <p>{detail.outcome.exit_reason}</p> : null}
             </section>
           ) : null}
           <AuctionPerformance loadPerformance={loadPerformance} />
@@ -674,7 +676,7 @@ export function AuctionBoardPage({
         ) : null}
 
         {isObservationView ? (
-          <div className="auction-tier-tabs" role="tablist" aria-label="观察池层级">
+          <div className="drawer-tabs auction-tier-tabs" role="tablist" aria-label="观察池层级">
             <button type="button" role="tab" aria-selected={selectedTier === "core"} onClick={() => setSelectedTier("core")}>核心池</button>
             <button type="button" role="tab" aria-selected={selectedTier === "reserve"} onClick={() => setSelectedTier("reserve")}>储备池</button>
           </div>
@@ -709,6 +711,7 @@ export function AuctionBoardPage({
         onClose={() => setSelectedCode(null)}
         strategyContext={selected ? {
           tabLabel: selected.kind === "formal" ? "竞价" : "观察",
+          hideScoreTab: true,
           summary: (
             <div className="drawer-summary-strip auction-summary-strip">
               <div><span>{selected.kind === "formal" ? "打板机会分" : "观察评分"}</span><strong>{selected.score.toFixed(2)}</strong></div>

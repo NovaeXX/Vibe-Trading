@@ -95,14 +95,15 @@ class StaticStore:
         return []
 
 
-def test_win_rate_hidden_before_sample_threshold() -> None:
+def test_win_rate_is_visible_as_provisional_before_sample_threshold() -> None:
     result = AuctionPerformanceService(StaticStore(29)).summarize(
         "auction-board-v1.0.0"
     )
 
     assert result.execution_sample_count == 29
     assert result.ready is False
-    assert result.win_rate_1d is None
+    assert result.win_rate_1d == 51.72
+    assert result.average_return_1d is not None
 
 
 def test_performance_is_strategy_wide_and_version_isolated() -> None:

@@ -193,14 +193,19 @@ def test_news_report_is_structured_and_saved_once_for_same_input(tmp_path) -> No
     assert first.id == second.id
     assert first.content is not None
     assert first.content.status is AnalysisStatus.COMPLETED
+    assert first.content.important_event_summaries
     assert first.content.source_news_count == 3
     assert first.content.retained_event_count == 2
-    assert {event.targets[0].kind for event in first.content.events} == {
-        "stock",
+    assert {event.category.value for event in first.content.events} == {
+        "industry_tech",
         "commodity",
     }
+    assert all(
+        any(target.kind == "stock" and target.market is MarketCode.A for target in event.targets)
+        for event in first.content.events
+    )
     assert "# NOVAE A股新闻日报" in first.content_markdown
-    assert "## 公司与个股" in first.content_markdown
+    assert "## 产业与科技" in first.content_markdown
     assert "## 大宗商品" in first.content_markdown
     assert "市场概览" not in first.content_markdown
     assert first.metadata["analysis_status"] == "completed"
@@ -283,23 +288,19 @@ def test_completed_daily_report_only_keeps_directional_events(tmp_path) -> None:
     report = service.generate("owner", model=MixedDirectionAnalysisModel())
 
     assert report.content is not None
-    assert [event.direction.value for event in report.content.events] == [
-        "bullish",
-        "bearish",
-    ]
-    assert report.content.retained_event_count == 2
+    assert [event.direction.value for event in report.content.events] == ["bullish"]
+    assert report.content.retained_event_count == 1
     assert report.metadata["analyzed_event_count"] == 4
-    assert report.metadata["retained_event_count"] == 2
+    assert report.metadata["retained_event_count"] == 1
 
 
-def test_missing_model_generates_a_facts_only_report(tmp_path) -> None:
-    service, _ = build_service(tmp_path, news_snapshot())
+def test_missing_model_preserves_previous_report_instead_of_saving_facts_only(tmp_path) -> None:
+    service, store = build_service(tmp_path, news_snapshot())
 
-    report = service.generate("owner", model=None)
+    with pytest.raises(DailyReportUnavailable, match="AI 分析服务"):
+        service.generate("owner", model=None)
 
-    assert report.content is not None
-    assert report.content.status is AnalysisStatus.FACTS_ONLY
-    assert "事实已收集，方向尚未完成分析" in report.content_markdown
+    assert store.latest("owner", report_type="daily") is None
 
 
 def test_stale_news_blocks_new_version_and_keeps_history_empty(tmp_path) -> None:
@@ -323,9 +324,9 @@ def test_elapsed_clock_time_does_not_create_a_duplicate_report(tmp_path) -> None
         now=lambda: clock[0],
     )
 
-    first = service.generate("owner", model=None)
+    first = service.generate("owner", model=ValidAnalysisModel())
     clock[0] += timedelta(minutes=5)
-    second = service.generate("owner", model=None)
+    second = service.generate("owner", model=ValidAnalysisModel())
 
     assert first.id == second.id
     assert len(store.history("owner", report_type="daily")) == 1
@@ -336,7 +337,7 @@ def test_needs_refresh_only_when_news_fingerprint_changes(tmp_path) -> None:
     service, _ = build_service(tmp_path, loader.snapshot, news=loader)
 
     assert service.needs_refresh("owner") is True
-    service.generate("owner", model=None)
+    service.generate("owner", model=ValidAnalysisModel())
     assert service.needs_refresh("owner") is False
 
     loader.snapshot = news_snapshot(include_extra=True)
@@ -351,9 +352,10 @@ def test_daily_report_caps_ai_events_and_records_the_full_match_count(tmp_path) 
         max_events=2,
     )
 
-    report = service.generate("owner", model=None)
+    report = service.generate("owner", model=ValidAnalysisModel())
 
     assert report.content is not None
-    assert report.content.retained_event_count == 2
+    assert report.metadata["analyzed_event_count"] == 2
+    assert report.content.retained_event_count <= 2
     assert report.metadata["matched_event_count"] == 3
     assert any("3" in warning and "2" in warning for warning in report.content.warnings)

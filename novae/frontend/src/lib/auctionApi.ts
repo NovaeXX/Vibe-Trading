@@ -161,6 +161,9 @@ export interface AuctionOutcome {
   exclusion_reason: string | null;
   entry_timestamp: string | null;
   entry_price: number | null;
+  exit_timestamp: string | null;
+  exit_price: number | null;
+  exit_reason: string | null;
   baseline_open_price: number | null;
   return_1d: number | null;
   return_3d: number | null;

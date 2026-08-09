@@ -239,6 +239,9 @@ class AuctionOutcome(ContractModel):
     exclusion_reason: str | None = None
     entry_timestamp: datetime | None = None
     entry_price: float | None = Field(default=None, gt=0)
+    exit_timestamp: datetime | None = None
+    exit_price: float | None = Field(default=None, gt=0)
+    exit_reason: str | None = None
     baseline_open_price: float | None = Field(default=None, gt=0)
     return_1d: float | None = None
     return_3d: float | None = None
@@ -251,7 +254,11 @@ class AuctionOutcome(ContractModel):
     next_day_limit_up: bool | None = None
     completed_at: datetime
 
-    _validate_times = field_validator("entry_timestamp", "completed_at")(
+    _validate_times = field_validator(
+        "entry_timestamp",
+        "exit_timestamp",
+        "completed_at",
+    )(
         lambda value: require_timezone(value) if value is not None else value
     )
 
@@ -261,6 +268,11 @@ class AuctionOutcome(ContractModel):
             raise ValueError("executable outcome requires entry timestamp and price")
         if not self.executable and not self.exclusion_reason:
             raise ValueError("non-executable outcome requires exclusion reason")
+        exit_values = (self.exit_timestamp, self.exit_price, self.exit_reason)
+        if any(value is not None for value in exit_values) and not all(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("exit timestamp, price and reason must be recorded together")
         return self
 
 

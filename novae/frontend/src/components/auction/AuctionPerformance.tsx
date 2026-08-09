@@ -95,6 +95,10 @@ export function AuctionPerformance({
       ) : (
         <dl className="auction-performance-progress">
           <div>
+            <dt>试算胜率</dt>
+            <dd>{pct(value.win_rate_1d)}</dd>
+          </div>
+          <div>
             <dt>可执行样本</dt>
             <dd>{value.execution_sample_count} / {value.minimum_samples}</dd>
           </div>

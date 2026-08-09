@@ -257,7 +257,7 @@ export function ensureDailyReport(): Promise<DailyReportReadResponse> {
   return writeJson(
     "/api/novae/v1/reports/daily/ensure",
     "POST",
-    "每日日报自动更新失败",
+    "每日日报读取失败",
     dailyReportRequestBody(),
   );
 }

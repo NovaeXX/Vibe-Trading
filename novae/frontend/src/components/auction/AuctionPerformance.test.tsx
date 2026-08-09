@@ -14,11 +14,11 @@ const accumulating: AuctionPerformancePayload = {
   ready: false,
   minimum_samples: 30,
   minimum_trade_days: 10,
-  win_rate_1d: null,
+  win_rate_1d: 58.33,
   win_rate_3d: null,
   win_rate_5d: null,
   baseline_win_rate_1d: null,
-  average_return_1d: null,
+  average_return_1d: 1.25,
   median_return_1d: null,
   average_return_3d: null,
   average_return_5d: null,
@@ -34,14 +34,15 @@ const accumulating: AuctionPerformancePayload = {
 };
 
 describe("AuctionPerformance", () => {
-  it("shows strategy-level sample progress without inventing a win rate", async () => {
+  it("shows a provisional strategy win rate with its sample progress", async () => {
     render(<AuctionPerformance loadPerformance={vi.fn().mockResolvedValue(accumulating)} />);
 
     expect(await screen.findByText("样本积累中")).toBeInTheDocument();
     expect(screen.getByText("12 / 30")).toBeInTheDocument();
     expect(screen.getByText("6 / 10")).toBeInTheDocument();
     expect(screen.queryByText(/个股.*胜率/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    expect(screen.getByText("试算胜率")).toBeInTheDocument();
+    expect(screen.getByText("58.33%")).toBeInTheDocument();
   });
 
   it("reveals the strategy win rate only after the sample threshold", async () => {

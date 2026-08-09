@@ -109,6 +109,12 @@ def render_news_report(report: DailyNewsReportContent) -> str:
                 "> 事实已收集，方向尚未完成分析。当前内容不包含模型推断。",
             )
         )
+    if report.important_event_summaries:
+        lines.extend(("", "## 重要事件总结", ""))
+        lines.extend(
+            f"- {_markdown_text(summary)}"
+            for summary in report.important_event_summaries
+        )
     if not report.events:
         lines.extend(
             (
