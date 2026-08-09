@@ -448,6 +448,7 @@ export interface DecisionSnapshot {
   quote: MarketQuote;
   score: number | null;
   dimension_scores?: Record<string, number | null>;
+  dimension_statuses?: Record<string, string>;
   historical?: HistoricalPerformance;
   confidence: number;
   risk_gate: RiskGate;

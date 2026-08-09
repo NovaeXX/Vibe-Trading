@@ -259,3 +259,36 @@ def test_pipeline_freezes_the_persisted_observation_universe(tmp_path) -> None:
     assert signals[0].breakdown.inputs["candidate"]["sources"] == [
         "observation_pool"
     ]
+
+
+def test_pipeline_prefers_same_source_signal_industry_for_board_mapping(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionSignalStore(database)
+    pipeline = AuctionSignalPipeline(
+        store=store,
+        universe=ProviderThatMustNotRun(),
+        final_quotes=FinalQuotes(),
+        market=Market(),
+        signals=Signals(),
+        risks=Risks(),
+        signal_service=AuctionSignalService(
+            store=store,
+            strategy_version="auction-board-v1.1.0",
+            now=lambda: NOW,
+            id_factory=lambda: "same-source-signal",
+        ),
+        strategy_version="auction-board-v1.1.0",
+    )
+    candidate = Universe().build(date(2026, 7, 31)).data[0].model_copy(
+        update={"industry": "不兼容的候选行业名"}
+    )
+
+    signals = pipeline.freeze(
+        trade_date=date(2026, 8, 3),
+        previous_trade_date=date(2026, 7, 31),
+        prior_trade_date=date(2026, 7, 30),
+        candidates=[candidate],
+    )
+
+    assert signals[0].breakdown.sector_strength is not None

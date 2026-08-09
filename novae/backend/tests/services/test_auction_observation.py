@@ -143,7 +143,14 @@ class Risks:
         )
 
 
-def observation_service(tmp_path, *, universe=None, market=None, risks=None):
+def observation_service(
+    tmp_path,
+    *,
+    universe=None,
+    market=None,
+    signals=None,
+    risks=None,
+):
     database = Database(tmp_path / "novae.db")
     database.initialize()
     universe = universe or Universe()
@@ -152,7 +159,7 @@ def observation_service(tmp_path, *, universe=None, market=None, risks=None):
             store=AuctionObservationStore(database),
             universe=universe,
             market=market or Market(),
-            signals=Signals(),
+            signals=signals or Signals(),
             risks=risks or Risks(),
             strategy_version="auction-board-v1.1.0",
             now=lambda: NOW,
@@ -280,3 +287,37 @@ def test_ambiguous_industry_does_not_fabricate_board_grouping(tmp_path) -> None:
     assert all(row.evidence["sector"]["code"] is None for row in rows)
     assert all(row.evidence["scoring_inputs"]["theme_limit_count"] is None for row in rows)
     assert all(row.evidence["scoring_inputs"]["sector_leader_rank"] is None for row in rows)
+
+
+def test_observation_prefers_same_source_signal_industry(tmp_path) -> None:
+    candidate = Universe().build(SOURCE).data[0].model_copy(
+        update={"industry": "不兼容的候选行业名"}
+    )
+
+    class OneCandidateUniverse:
+        def build(self, trade_date):
+            return ProviderResult(source="universe", as_of=NOW, data=[candidate])
+
+    class SameSourceSignals(Signals):
+        def fetch(self, symbols):
+            result = super().fetch(symbols)
+            return ProviderResult(
+                source=result.source,
+                as_of=result.as_of,
+                data={
+                    key: value.model_copy(update={"industry": "Industry I"})
+                    for key, value in result.data.items()
+                },
+                warnings=result.warnings,
+            )
+
+    service, _ = observation_service(
+        tmp_path,
+        universe=OneCandidateUniverse(),
+        signals=SameSourceSignals(),
+    )
+
+    rows = service.ensure(TARGET, SOURCE)
+
+    assert rows[0].evidence["sector"]["code"] == "BK1"
+    assert rows[0].breakdown.sector_theme is not None

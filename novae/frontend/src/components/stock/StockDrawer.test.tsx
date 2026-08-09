@@ -525,7 +525,8 @@ describe("StockDrawer", () => {
       sector: "银行",
       quote: { ...row.quote, code: "600000", name: "浦发银行", price: 12.5 },
       score: 68.2,
-      dimension_scores: { trend_structure: 70, fund_flow: 82.5 },
+      dimension_scores: { trend_structure: 70, fund_flow: 82.5, historical_performance: null },
+      dimension_statuses: { historical_performance: "样本不足" },
       historical: {
         sample_count: 18,
         reliability: "provisional",
@@ -569,6 +570,7 @@ describe("StockDrawer", () => {
     expect(screen.getByRole("dialog", { name: "浦发银行" })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "评分拆解" }));
     expect(screen.getByText("主力资金").parentElement).toHaveTextContent("82.5");
+    expect(screen.getByText("历史信号表现").parentElement).toHaveTextContent("样本不足");
     expect(screen.queryByText("贡献 0.00")).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "风险与缺失" }));
     expect(screen.getByText(/试算样本，样本数 18/)).toBeInTheDocument();

@@ -200,6 +200,21 @@ class DecisionSnapshotService:
             "liquidity": liquidity,
             "historical_performance": historical_score,
         }
+        dimension_statuses = {
+            "trend_structure": (
+                "已计算" if technical_score is not None else "日 K 技术指标暂不可用"
+            ),
+            "momentum": "已计算" if momentum is not None else "当日动量暂不可用",
+            "fund_flow": (
+                "已计算" if fund_flow_score is not None else "资金流评分暂不可用"
+            ),
+            "liquidity": "已计算" if liquidity is not None else "流动性评分暂不可用",
+            "historical_performance": (
+                "已计算"
+                if historical_score is not None
+                else historical.note or "样本不足"
+            ),
+        }
         weighted_scores = [
             (value, weight)
             for value, weight in (
@@ -230,6 +245,7 @@ class DecisionSnapshotService:
             quote=quote,
             score=score,
             dimension_scores=dimension_scores,
+            dimension_statuses=dimension_statuses,
             historical=historical,
             confidence=float(available_weight),
             risk_gate=risk.gate,

@@ -504,6 +504,9 @@ export function StockDrawer({
   const isPotential = isPotentialRow(row);
   const isRadar = isRadarRow(row);
   const dimensionScores = row.dimension_scores ?? {};
+  const dimensionStatuses = "dimension_statuses" in row
+    ? row.dimension_statuses ?? {}
+    : {};
   const contributions = "contributions" in row ? row.contributions : {};
   const missingDimensions = "missing_dimensions" in row
     ? row.missing_dimensions
@@ -632,7 +635,7 @@ export function StockDrawer({
                   <div className="score-meter" aria-hidden="true">
                     <span style={{ width: `${value ?? 0}%` }} />
                   </div>
-                  <strong>{value == null ? "缺失" : value.toFixed(1)}</strong>
+                  <strong>{value == null ? dimensionStatuses[key] ?? "暂不可用" : value.toFixed(1)}</strong>
                   {contributions[key] !== undefined ? (
                     <small>贡献 {contributions[key].toFixed(2)}</small>
                   ) : null}

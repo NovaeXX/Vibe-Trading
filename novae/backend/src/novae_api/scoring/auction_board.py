@@ -88,22 +88,22 @@ def _market_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
 
 
 def _sector_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
-    required = (
-        value.sector_return_pct,
-        value.market_median_pct,
-        value.sector_main_net_ratio,
-        value.theme_limit_count,
-        value.sector_leader_rank,
-    )
-    if any(item is None for item in required):
+    components: list[tuple[float, float]] = []
+    if value.sector_return_pct is not None and value.market_median_pct is not None:
+        relative = value.sector_return_pct - value.market_median_pct
+        components.append((_scale(relative, 0, 5, 6), 6))
+    if value.sector_main_net_ratio is not None:
+        components.append((_scale(value.sector_main_net_ratio, -2, 5, 6), 6))
+    if value.theme_limit_count is not None:
+        components.append((_scale(value.theme_limit_count, 0, 5, 5), 5))
+    if value.sector_leader_rank is not None:
+        components.append(
+            ({1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0), 3)
+        )
+    if not components:
         return None, "板块强度字段不完整"
-    relative = value.sector_return_pct - value.market_median_pct
-    leader_points = {1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0)
-    score = (
-        _scale(relative, 0, 5, 6)
-        + _scale(value.sector_main_net_ratio, -2, 5, 6)
-        + _scale(value.theme_limit_count, 0, 5, 5)
-        + leader_points
+    score = sum(points for points, _ in components) * 20 / sum(
+        maximum for _, maximum in components
     )
     return round(score, 4), None
 
@@ -160,23 +160,26 @@ def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | 
 
 
 def _popularity_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
-    required = (
-        value.hot_rank,
-        value.hot_rank_change,
-        value.recent_main_net_ratio,
-        value.institutional_net,
-    )
-    if any(item is None for item in required):
+    components: list[tuple[float, float]] = []
+    if value.hot_rank is not None:
+        components.append((_scale(101 - value.hot_rank, 1, 100, 3.2), 3.2))
+    if value.hot_rank_change is not None:
+        components.append((_scale(value.hot_rank_change, -10, 10, 0.8), 0.8))
+    if value.recent_main_net_ratio is not None:
+        components.append((_scale(value.recent_main_net_ratio, -2, 5, 3), 3))
+    if value.institutional_net is not None:
+        components.append(
+            (
+                3
+                if value.institutional_net > 0
+                else 1.5 if value.institutional_net == 0 else 0,
+                3,
+            )
+        )
+    if not components:
         return None, "人气与资金字段不完整"
-    rank_points = _scale(101 - value.hot_rank, 1, 100, 3.2)
-    change_points = _scale(value.hot_rank_change, -10, 10, 0.8)
-    institutional_points = (
-        3 if value.institutional_net > 0 else 1.5 if value.institutional_net == 0 else 0
-    )
-    score = (
-        min(4, rank_points + change_points)
-        + _scale(value.recent_main_net_ratio, -2, 5, 3)
-        + institutional_points
+    score = sum(points for points, _ in components) * 10 / sum(
+        maximum for _, maximum in components
     )
     return round(score, 4), None
 

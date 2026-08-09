@@ -389,10 +389,22 @@ class AStockRadarRiskEnrichmentProvider:
         announcement_available = False
 
         try:
-            dragon_result = self._snapshots.fetch_dragon_tiger(
-                start_date,
-                trade_date,
+            targeted_dragon_fetch = getattr(
+                self._snapshots,
+                "fetch_dragon_tiger_for",
+                None,
             )
+            if callable(targeted_dragon_fetch):
+                dragon_result = targeted_dragon_fetch(
+                    start_date,
+                    trade_date,
+                    [normalize_symbol(security.qualified) for security in securities],
+                )
+            else:
+                dragon_result = self._snapshots.fetch_dragon_tiger(
+                    start_date,
+                    trade_date,
+                )
             dragon_rows = dragon_result.data
             dragon_available = True
             sources.append(dragon_result.source)

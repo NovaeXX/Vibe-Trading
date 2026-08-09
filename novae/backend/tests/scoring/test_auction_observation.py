@@ -118,12 +118,32 @@ def test_tier_cutoffs_are_exact(
 
 
 def test_missing_base_dimension_normalizes_available_score_and_coverage() -> None:
-    result = score_auction_observation(full_input(board_pct=None))
+    result = score_auction_observation(
+        full_input(
+            board_pct=None,
+            market_median_pct=None,
+            board_main_net_ratio=None,
+            theme_limit_count=None,
+            sector_leader_rank=None,
+        )
+    )
 
     assert result.sector_theme is None
     assert result.total > 0
     assert result.coverage_pct < 100
     assert result.missing_reasons["sector_theme"] == "Sector and theme inputs are incomplete"
+
+
+def test_sector_and_fund_dimensions_use_available_subcomponents() -> None:
+    result = score_auction_observation(
+        full_input(
+            board_main_net_ratio=None,
+            recent_main_net_ratio=None,
+        )
+    )
+
+    assert result.sector_theme is not None
+    assert result.popularity_fund is not None
 
 
 def test_malformed_first_seal_is_missing_board_evidence() -> None:

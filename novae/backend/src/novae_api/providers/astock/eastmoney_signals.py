@@ -20,6 +20,7 @@ from novae_api.providers.astock.symbols import (
 )
 from novae_api.providers.base import (
     MalformedProviderResponse,
+    ProviderError,
     ProviderResult,
     SourceUnavailable,
 )
@@ -29,6 +30,8 @@ SIGNAL_FIELDS = "f2,f3,f12,f14,f62,f100,f184"
 EASTMONEY_BATCH_SIGNAL_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
 EASTMONEY_DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 DRAGON_TIGER_REPORT = "RPT_DAILYBILLBOARD_DETAILSNEW"
+DRAGON_TIGER_BUY_REPORT = "RPT_BILLBOARD_DAILYDETAILSBUY"
+DRAGON_TIGER_SELL_REPORT = "RPT_BILLBOARD_DAILYDETAILSSELL"
 UNLOCK_REPORT = "RPT_LIFT_STAGE"
 
 
@@ -309,6 +312,10 @@ class EastmoneyRiskSnapshotProvider:
         self._dragon_cache: dict[
             tuple[date, date], ProviderResult[dict[str, DragonTigerSummary]]
         ] = {}
+        self._targeted_dragon_cache: dict[
+            tuple[date, date, tuple[str, ...]],
+            ProviderResult[dict[str, DragonTigerSummary]],
+        ] = {}
         self._unlock_cache: dict[
             date, ProviderResult[dict[str, UnlockSummary]]
         ] = {}
@@ -398,6 +405,76 @@ class EastmoneyRiskSnapshotProvider:
         )
         self._dragon_cache[cache_key] = result
         return result
+
+    def fetch_dragon_tiger_for(
+        self,
+        start_date: date,
+        end_date: date,
+        symbols: list[AStockSymbol],
+    ) -> ProviderResult[dict[str, DragonTigerSummary]]:
+        requested = tuple(sorted({symbol.qualified for symbol in symbols}))
+        cache_key = (start_date, end_date, requested)
+        cached = self._targeted_dragon_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        aggregate = self.fetch_dragon_tiger(start_date, end_date)
+        rows: dict[str, DragonTigerSummary] = {}
+        warnings = list(aggregate.warnings)
+        for key in requested:
+            summary = aggregate.data.get(key)
+            if summary is None:
+                continue
+            code = key.split(".", 1)[0]
+            try:
+                institutional_net = self._fetch_institutional_net(
+                    code,
+                    summary.latest_date,
+                )
+            except ProviderError as error:
+                institutional_net = None
+                warnings.append(f"{code} 龙虎榜机构席位不可用: {error}")
+            rows[key] = summary.model_copy(
+                update={"institutional_net": institutional_net}
+            )
+
+        result = ProviderResult(
+            source=self.name,
+            as_of=aggregate.as_of,
+            data=rows,
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+        self._targeted_dragon_cache[cache_key] = result
+        return result
+
+    def _fetch_institutional_net(self, code: str, trading_date: date) -> float:
+        filter_value = (
+            f"(TRADE_DATE='{trading_date.isoformat()}')"
+            f'(SECURITY_CODE="{code}")'
+        )
+        buy_rows = self._fetch_datacenter(
+            report_name=DRAGON_TIGER_BUY_REPORT,
+            filter_value=filter_value,
+            sort_columns="BUY",
+            sort_types="-1",
+        )
+        sell_rows = self._fetch_datacenter(
+            report_name=DRAGON_TIGER_SELL_REPORT,
+            filter_value=filter_value,
+            sort_columns="SELL",
+            sort_types="-1",
+        )
+        institutional_buy = sum(
+            _number(row.get("BUY")) or 0
+            for row in buy_rows
+            if str(row.get("OPERATEDEPT_CODE") or "") == "0"
+        )
+        institutional_sell = sum(
+            _number(row.get("SELL")) or 0
+            for row in sell_rows
+            if str(row.get("OPERATEDEPT_CODE") or "") == "0"
+        )
+        return institutional_buy - institutional_sell
 
     def fetch_unlocks(
         self,

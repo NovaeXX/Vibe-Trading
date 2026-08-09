@@ -136,7 +136,15 @@ class AuctionSignalPipeline:
         board_pcts = [board.pct for board in boards if board.pct is not None]
         market_median = median(board_pcts) if board_pcts else None
         candidate_boards = {
-            candidate.qualified_symbol: resolve_sector(candidate.industry, boards)
+            candidate.qualified_symbol: (
+                resolve_sector(
+                    signal_rows.get(candidate.qualified_symbol).industry,
+                    boards,
+                )
+                if signal_rows.get(candidate.qualified_symbol) is not None
+                else None
+            )
+            or resolve_sector(candidate.industry, boards)
             for candidate in candidates
         }
         theme_counts = Counter(

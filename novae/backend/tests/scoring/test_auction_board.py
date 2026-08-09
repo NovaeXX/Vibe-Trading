@@ -197,6 +197,21 @@ def test_missing_auxiliary_sector_does_not_raise_or_trigger() -> None:
     ) is not AuctionFormalState.TRIGGERED
 
 
+def test_sector_and_fund_dimensions_use_available_subcomponents() -> None:
+    result = score_auction_candidate(
+        replace(
+            score_input(),
+            sector_main_net_ratio=None,
+            hot_rank=None,
+            hot_rank_change=None,
+            institutional_net=None,
+        )
+    )
+
+    assert result.sector_strength is not None
+    assert result.popularity_fund is not None
+
+
 def test_risk_gate_precedes_high_score() -> None:
     result = score_auction_candidate(score_input())
 

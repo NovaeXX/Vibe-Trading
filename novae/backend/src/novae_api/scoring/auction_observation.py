@@ -100,21 +100,22 @@ def _board_acceptance(
 def _sector_theme(
     value: AuctionObservationScoreInput,
 ) -> tuple[float | None, str | None]:
-    required = (
-        value.board_pct,
-        value.market_median_pct,
-        value.board_main_net_ratio,
-        value.theme_limit_count,
-        value.sector_leader_rank,
-    )
-    if any(item is None for item in required):
+    components: list[tuple[float, float]] = []
+    if value.board_pct is not None and value.market_median_pct is not None:
+        relative_board = value.board_pct - value.market_median_pct
+        components.append((_scale(relative_board, 0, 5, 9), 9))
+    if value.board_main_net_ratio is not None:
+        components.append((_scale(value.board_main_net_ratio, -2, 5, 7), 7))
+    if value.theme_limit_count is not None:
+        components.append((_scale(value.theme_limit_count, 0, 5, 6), 6))
+    if value.sector_leader_rank is not None:
+        components.append(
+            ({1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0), 3)
+        )
+    if not components:
         return None, "Sector and theme inputs are incomplete"
-    relative_board = value.board_pct - value.market_median_pct
-    score = (
-        _scale(relative_board, 0, 5, 9)
-        + _scale(value.board_main_net_ratio, -2, 5, 7)
-        + _scale(value.theme_limit_count, 0, 5, 6)
-        + {1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0)
+    score = sum(points for points, _ in components) * 25 / sum(
+        maximum for _, maximum in components
     )
     return round(score, 4), None
 
@@ -123,16 +124,17 @@ def _popularity_fund(
     value: AuctionObservationScoreInput,
 ) -> tuple[float | None, str | None]:
     candidate = value.candidate
-    if (
-        candidate.hot_rank is None
-        or value.recent_main_net_ratio is None
-        or candidate.turnover is None
-    ):
+    components: list[tuple[float, float]] = []
+    if candidate.hot_rank is not None:
+        components.append((_scale(101 - candidate.hot_rank, 1, 100, 8), 8))
+    if value.recent_main_net_ratio is not None:
+        components.append((_scale(value.recent_main_net_ratio, -2, 5, 7), 7))
+    if candidate.turnover is not None:
+        components.append((_scale(candidate.turnover, 1, 12, 5), 5))
+    if not components:
         return None, "Popularity and fund inputs are incomplete"
-    score = (
-        _scale(101 - candidate.hot_rank, 1, 100, 8)
-        + _scale(value.recent_main_net_ratio, -2, 5, 7)
-        + _scale(candidate.turnover, 1, 12, 5)
+    score = sum(points for points, _ in components) * 20 / sum(
+        maximum for _, maximum in components
     )
     return round(score, 4), None
 

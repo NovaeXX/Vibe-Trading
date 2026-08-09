@@ -19,6 +19,7 @@ class DecisionSnapshot(ContractModel):
     quote: Quote
     score: float | None = Field(default=None, ge=0, le=100)
     dimension_scores: dict[str, float | None] = Field(default_factory=dict)
+    dimension_statuses: dict[str, str] = Field(default_factory=dict)
     historical: HistoricalPerformance = Field(
         default_factory=lambda: HistoricalPerformance(
             sample_count=0,

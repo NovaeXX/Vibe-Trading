@@ -172,7 +172,15 @@ class AuctionObservationService:
         board_pcts = [board.pct for board in boards if board.pct is not None]
         market_median = median(board_pcts) if board_pcts else None
         resolved_boards = {
-            candidate.qualified_symbol: resolve_sector(candidate.industry, boards)
+            candidate.qualified_symbol: (
+                resolve_sector(
+                    signals.get(candidate.qualified_symbol).industry,
+                    boards,
+                )
+                if signals.get(candidate.qualified_symbol) is not None
+                else None
+            )
+            or resolve_sector(candidate.industry, boards)
             for candidate in candidates
         }
         theme_counts = Counter(
@@ -291,6 +299,9 @@ class AuctionObservationService:
                         "providers": providers,
                         "sector": {
                             "raw": candidate.industry,
+                            "signal_industry": (
+                                signal.industry if signal is not None else None
+                            ),
                             "resolved": board.name if board is not None else None,
                             "code": board.code if board is not None else None,
                         },
