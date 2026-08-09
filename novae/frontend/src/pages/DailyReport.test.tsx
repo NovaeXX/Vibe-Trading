@@ -58,11 +58,12 @@ describe("DailyReportPage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "NOVAE A股新闻日报" })).toBeInTheDocument();
-    expect(screen.getByText("原始新闻")).toBeInTheDocument();
-    expect(screen.getByText("32 条")).toBeInTheDocument();
-    expect(screen.getByText("有效事件")).toBeInTheDocument();
-    expect(screen.getByText("2 条")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "重要事件总结" })).toBeInTheDocument();
+    expect(screen.getByText("AI 数据中心需求增长，高速光模块出货预期上调。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "生成最新日报" })).toBeInTheDocument();
     expect(screen.getAllByText("AI 分析完成")).toHaveLength(2);
+    expect(screen.queryByText("原始新闻")).not.toBeInTheDocument();
+    expect(screen.queryByText("有效事件")).not.toBeInTheDocument();
     expect(screen.queryByText("市场阶段")).not.toBeInTheDocument();
   });
 
