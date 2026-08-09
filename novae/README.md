@@ -70,13 +70,13 @@ journalctl -u novae-daily-report.service -n 50 --no-pager
 - 浏览器轮询只读取 FastAPI 内存快照，不直接请求外部数据源；只有授权后的手动刷新会触发服务端立即更新。
 - `GET /api/novae/v1/radar/auction` 返回当前阶段快照。上游异常时保留最后有效数据和原 `updated_at`；跨阶段旧快照通过 `data.stale_from_phase` 与 `data.warnings` 明示来源，且 `degraded=true`。
 - `GET /api/novae/v1/radar/auction/observations/{code}` 返回个股最近的竞价观察证据；`GET /api/novae/v1/radar/auction/performance` 返回策略级样本进度与胜率。
-- 胜率只统计整个 `auction-board-v1.2.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且有 30 个执行样本后才展示正式胜率。
+- 胜率只统计整个 `auction-board-v1.3.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且有 30 个执行样本后才展示正式胜率。
 
 生产环境必须显式配置：
 
 ```bash
 NOVAE_AUCTION_RUNTIME_ENABLED=true
-NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.2.0
+NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.3.0
 NOVAE_AUCTION_CANDIDATE_LIMIT=80
 ```
 

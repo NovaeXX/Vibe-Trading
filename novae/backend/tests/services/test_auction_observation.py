@@ -289,6 +289,32 @@ def test_ambiguous_industry_does_not_fabricate_board_grouping(tmp_path) -> None:
     assert all(row.evidence["scoring_inputs"]["sector_leader_rank"] is None for row in rows)
 
 
+def test_exact_candidate_industry_supplies_theme_evidence_when_board_mapping_fails(
+    tmp_path,
+) -> None:
+    candidates = [
+        candidate.model_copy(update={"industry": "化学制药"})
+        for candidate in Universe().build(SOURCE).data[:2]
+    ]
+
+    class CandidateIndustryUniverse:
+        def build(self, trade_date):
+            return ProviderResult(source="universe", as_of=NOW, data=candidates)
+
+    service, _ = observation_service(
+        tmp_path,
+        universe=CandidateIndustryUniverse(),
+    )
+
+    rows = service.ensure(TARGET, SOURCE)
+
+    assert len(rows) == 2
+    assert all(row.evidence["sector"]["code"] is None for row in rows)
+    assert {row.evidence["scoring_inputs"]["theme_limit_count"] for row in rows} == {2}
+    assert {row.evidence["scoring_inputs"]["sector_leader_rank"] for row in rows} == {1, 2}
+    assert all(row.breakdown.sector_theme is not None for row in rows)
+
+
 def test_observation_prefers_same_source_signal_industry(tmp_path) -> None:
     candidate = Universe().build(SOURCE).data[0].model_copy(
         update={"industry": "不兼容的候选行业名"}

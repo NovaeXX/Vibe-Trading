@@ -72,6 +72,13 @@ def _advancement_rate(sentiment: MarketSentiment | None) -> float | None:
     return advanced / sentiment.limit_up_count * 100
 
 
+def _candidate_industry_key(industry: str | None) -> str | None:
+    value = (industry or "").strip()
+    if not value or value.casefold() in {"industry", "unknown", "other", "板块", "未知", "其他"}:
+        return None
+    return f"candidate-industry:{value}"
+
+
 class AuctionObservationService:
     """Build and persist one immutable-by-date next-session observation pool."""
 
@@ -183,10 +190,18 @@ class AuctionObservationService:
             or resolve_sector(candidate.industry, boards)
             for candidate in candidates
         }
+        sector_keys = {
+            candidate.qualified_symbol: (
+                resolved_boards[candidate.qualified_symbol].code
+                if resolved_boards[candidate.qualified_symbol] is not None
+                else _candidate_industry_key(candidate.industry)
+            )
+            for candidate in candidates
+        }
         theme_counts = Counter(
-            board.code for board in resolved_boards.values() if board is not None
+            key for key in sector_keys.values() if key is not None
         )
-        leader_ranks = self._sector_leader_ranks(candidates, resolved_boards)
+        leader_ranks = self._sector_leader_ranks(candidates, sector_keys)
         providers = {
             "universe": _provider_evidence(universe_result, None),
             "sentiment": _provider_evidence(sentiment_result, sentiment_error),
@@ -228,7 +243,9 @@ class AuctionObservationService:
                     board.main_net_ratio if board is not None else None
                 ),
                 theme_limit_count=(
-                    theme_counts.get(board.code) if board is not None else None
+                    theme_counts.get(sector_keys[key])
+                    if sector_keys[key] is not None
+                    else None
                 ),
                 sector_leader_rank=leader_ranks.get(key),
                 recent_main_net_ratio=(
@@ -304,6 +321,13 @@ class AuctionObservationService:
                             ),
                             "resolved": board.name if board is not None else None,
                             "code": board.code if board is not None else None,
+                            "grouping": (
+                                "board"
+                                if board is not None
+                                else "candidate_industry"
+                                if sector_keys[key] is not None
+                                else None
+                            ),
                         },
                         "risk_coverage_complete": risk_coverage_complete,
                         "dragon_tiger_source_available": dragon_tiger_source_available,
@@ -358,14 +382,14 @@ class AuctionObservationService:
     @staticmethod
     def _sector_leader_ranks(
         candidates: list[AuctionCandidate],
-        resolved_boards: dict[str, BoardSnapshot | None],
+        sector_keys: dict[str, str | None],
     ) -> dict[str, int]:
         groups: dict[str, list[AuctionCandidate]] = {}
         for candidate in candidates:
-            board = resolved_boards[candidate.qualified_symbol]
-            if board is None:
+            sector_key = sector_keys[candidate.qualified_symbol]
+            if sector_key is None:
                 continue
-            groups.setdefault(board.code, []).append(candidate)
+            groups.setdefault(sector_key, []).append(candidate)
         ranks: dict[str, int] = {}
         for group in groups.values():
             ordered = sorted(
