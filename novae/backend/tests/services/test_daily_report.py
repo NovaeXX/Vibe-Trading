@@ -197,7 +197,7 @@ def test_news_report_is_structured_and_saved_once_for_same_input(tmp_path) -> No
     assert first.content.source_news_count == 3
     assert first.content.retained_event_count == 2
     assert {event.category.value for event in first.content.events} == {
-        "industry_tech",
+        "company",
         "commodity",
     }
     assert all(
@@ -205,7 +205,7 @@ def test_news_report_is_structured_and_saved_once_for_same_input(tmp_path) -> No
         for event in first.content.events
     )
     assert "# NOVAE A股新闻日报" in first.content_markdown
-    assert "## 产业与科技" in first.content_markdown
+    assert "## 公司与个股" in first.content_markdown
     assert "## 大宗商品" in first.content_markdown
     assert "市场概览" not in first.content_markdown
     assert first.metadata["analysis_status"] == "completed"

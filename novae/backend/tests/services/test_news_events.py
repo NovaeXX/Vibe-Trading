@@ -216,3 +216,16 @@ def test_broker_attribution_maps_copper_news_to_a_share_industry_leaders() -> No
     }
     assert stock_targets == {"601899", "603993", "600362"}
     assert "600030" not in stock_targets
+
+
+def test_listed_company_statement_remains_the_direct_impact_target() -> None:
+    events = build_news_events(
+        [item("company", "中际旭创表示，AI 数据中心需求增长并上调光模块出货预期。")],
+        stocks=[StockEntity(code="300308", name="中际旭创", sector="通信设备")],
+    )
+
+    assert len(events) == 1
+    assert events[0].category is NewsCategory.COMPANY
+    assert [(target.kind, target.id) for target in events[0].targets] == [
+        ("stock", "300308")
+    ]

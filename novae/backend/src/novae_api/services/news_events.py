@@ -213,6 +213,7 @@ ATTRIBUTION_VERBS = (
     "建议",
     "分析",
 )
+ATTRIBUTION_INSTITUTION_MARKERS = ("证券", "投顾", "研究院", "期货", "基金")
 
 CAPITAL_REGULATORY_KEYWORDS = (
     "证监会",
@@ -326,6 +327,12 @@ def _leader_targets(rules: Iterable[TargetRule]) -> tuple[ImpactTarget, ...]:
 
 
 def _is_attribution_only(stock: StockEntity, text: str) -> bool:
+    is_information_intermediary = any(
+        marker in stock.name or marker in (stock.sector or "")
+        for marker in ATTRIBUTION_INSTITUTION_MARKERS
+    )
+    if not is_information_intermediary:
+        return False
     verbs = "|".join(re.escape(verb) for verb in ATTRIBUTION_VERBS)
     return bool(re.search(rf"{re.escape(stock.name.casefold())}\s*(?:{verbs})", text))
 
