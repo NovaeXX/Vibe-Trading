@@ -322,6 +322,25 @@ function AuctionSignalPanel({
   );
 }
 
+function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
+  if (row.execution_state === "allow") {
+    return <span className="auction-action" data-state="allow">执行买入</span>;
+  }
+  if (row.execution_state === "cancel") {
+    return <span className="auction-action" data-state="cancel">取消参与</span>;
+  }
+  if (row.execution_state === "untradeable" || row.signal.formal_state === "untradeable") {
+    return <span className="auction-action" data-state="untradeable">当前不可成交</span>;
+  }
+  if (row.signal.formal_state === "triggered") {
+    return <span className="auction-action" data-state="triggered">买入信号</span>;
+  }
+  if (row.signal.formal_state === "confirm_open") {
+    return <span className="auction-action" data-state="confirm_open">等待开盘</span>;
+  }
+  return <span className="auction-action" data-state={row.signal.formal_state}>{formalStateLabels[row.signal.formal_state]}</span>;
+}
+
 function AuctionObservationPanel({
   row,
   loadDetail,
@@ -585,7 +604,6 @@ export function AuctionBoardPage({
           { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
           { id: "dragon_tiger", label: "龙虎榜结论", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? null : row.dragonTigerConclusion, render: (row: AuctionDisplayRow) => row.kind === "formal" ? "--" : row.dragonTigerConclusion },
         ]),
-        { id: "streak", label: "连板", width: 88, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.streak, render: (row: AuctionDisplayRow) => row.streak == null ? "--" : `${row.streak}板` },
         { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
         ...(viewMode === "preview" ? [
           { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
@@ -597,11 +615,9 @@ export function AuctionBoardPage({
       leadingColumn,
       stockColumn,
       { id: "score", label: "打板机会分", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.score, render: (row: AuctionDisplayRow) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
-      { id: "auction_change", label: "竞价涨幅", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.auctionChangePct : null, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.kind === "formal" ? row.auctionChangePct : null)}>{formatPct(row.kind === "formal" ? row.auctionChangePct : null)}</strong> },
+      { id: "current_change", label: "当前涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
       { id: "auction_amount", label: "竞价金额", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.auctionAmount : null, render: (row: AuctionDisplayRow) => compactAmount(row.kind === "formal" ? row.auctionAmount : null) },
-      { id: "formal", label: "正式信号", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.formal_state : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <AuctionStatus state={row.signal.formal_state} /> : "--" },
-      { id: "execution", label: "当前执行", width: 142, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.execution_state : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <ExecutionStatus state={row.execution_state} /> : "--" },
-      { id: "streak", label: "连板", width: 88, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.streak, render: (row: AuctionDisplayRow) => row.streak == null ? "--" : `${row.streak}板` },
+      { id: "action", label: "操作信号", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.formal_state : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <AuctionActionStatus row={row} /> : "--" },
       { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
       { id: "sector_strength", label: "板块强度", width: 108, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.breakdown.sector_strength : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.breakdown.sector_strength?.toFixed(1) ?? "--" : "--" },
       { id: "pattern", label: "昨日形态 / 风险", width: 180, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },

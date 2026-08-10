@@ -276,15 +276,15 @@ def classify_formal_state(
         return AuctionFormalState.INCOMPLETE
     if (
         risk_gate is RiskGate.PASSED
-        and breakdown.total >= 72
+        and breakdown.total >= 58
         and breakdown.final_auction is not None
         and breakdown.final_auction >= 17
         and breakdown.market_sentiment is not None
         and breakdown.market_sentiment >= 10
         and breakdown.sector_strength is not None
-        and breakdown.sector_strength >= 11
+        and breakdown.sector_strength >= 8
     ):
         return AuctionFormalState.TRIGGERED
-    if breakdown.total >= 62:
+    if breakdown.total >= 52 and breakdown.final_auction >= 14:
         return AuctionFormalState.CONFIRM_OPEN
     return AuctionFormalState.WEAK

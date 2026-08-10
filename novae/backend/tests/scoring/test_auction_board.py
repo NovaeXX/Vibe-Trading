@@ -233,14 +233,33 @@ def test_formal_thresholds_are_deterministic() -> None:
     assert classify_formal_state(
         result.model_copy(
             update={
-                "total": 67,
-                "market_sentiment": 12,
-                "sector_strength": 12,
+                "total": 58,
+                "market_sentiment": 10,
+                "sector_strength": 8,
                 "previous_board": 16,
-                "final_auction": 18,
-                "popularity_fund": 9,
+                "final_auction": 17,
+                "popularity_fund": 7,
+            }
+        ),
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is AuctionFormalState.TRIGGERED
+    assert classify_formal_state(
+        result.model_copy(
+            update={
+                "total": 52,
+                "market_sentiment": 10,
+                "sector_strength": 8,
+                "previous_board": 14,
+                "final_auction": 14,
+                "popularity_fund": 6,
             }
         ),
         risk_gate=RiskGate.PASSED,
         complete=True,
     ) is AuctionFormalState.CONFIRM_OPEN
+    assert classify_formal_state(
+        result.model_copy(update={"total": 51.99, "final_auction": 14}),
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is AuctionFormalState.WEAK

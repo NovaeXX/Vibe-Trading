@@ -229,15 +229,15 @@ export function pollingTierLabel(snapshot: AuctionRankingPayload | null): string
 }
 
 export const formalAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
-  primaryColumnIds: ["score", "auction_change", "execution"],
-  secondaryColumnIds: ["sector", "streak", "pattern"],
+  primaryColumnIds: ["score", "current_change", "action"],
+  secondaryColumnIds: ["sector", "pattern", "risk"],
   variant: "auction",
-  mobileLabels: { score: "打板分" },
+  mobileLabels: { score: "打板分", current_change: "当前涨跌", action: "操作信号" },
 };
 
 export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
   primaryColumnIds: ["score", "pattern", "dragon_tiger"],
-  secondaryColumnIds: ["sector", "streak", "risk"],
+  secondaryColumnIds: ["sector", "risk"],
   variant: "auction",
   mobileLabels: {
     score: "观察分",
@@ -248,7 +248,7 @@ export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRo
 
 export const previewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
   primaryColumnIds: ["score", "quote", "quote_change"],
-  secondaryColumnIds: ["sector", "streak", "pattern"],
+  secondaryColumnIds: ["sector", "pattern", "risk"],
   variant: "auction",
   mobileLabels: { score: "观察分", pattern: "昨日板型" },
 };

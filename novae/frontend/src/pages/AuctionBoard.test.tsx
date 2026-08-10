@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +10,13 @@ import type {
   AuctionRankingPayload,
 } from "../lib/api";
 import { AuctionBoardPage } from "./AuctionBoard";
+
+const styles = readFileSync("src/styles.css", "utf8");
+
+function lastCssRule(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(styles.matchAll(new RegExp(`${escapedSelector}\\s*\\{([^}]*)\\}`, "gs"))).at(-1)?.[1] ?? "";
+}
 
 const ranking: AuctionRankingPayload = {
   data: {
@@ -35,7 +44,7 @@ const ranking: AuctionRankingPayload = {
             popularity_fund: 8.5,
             total: 78.5,
             inputs: {
-              candidate: { industry: "光模块", previous_limit_days: 2, reason: "算力需求" },
+              candidate: { industry: "光模块", previous_limit_days: 2, board_stat: "2天2板", reason: "算力需求" },
               advancement_rate: 42,
             },
             missing_reasons: {},
@@ -121,7 +130,7 @@ const observation: AuctionObservation = {
     industry: "光模块",
     reason: "算力需求",
     previous_limit_days: 2,
-    board_stat: "二连板",
+    board_stat: "2天2板",
   },
   score: 76.4,
   tier: "core",
@@ -195,9 +204,10 @@ describe("AuctionBoardPage", () => {
 
     expect(await screen.findByText("竞价先锋")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "竞价打板" })).toBeInTheDocument();
-    expect(screen.getAllByText("正式触发").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("执行条件已确认").length).toBeGreaterThan(0);
-    expect(screen.getByRole("columnheader", { name: "竞价涨幅" })).toBeInTheDocument();
+    expect(screen.getAllByText("执行买入").length).toBeGreaterThan(0);
+    expect(screen.getByRole("columnheader", { name: "当前涨跌" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "竞价涨幅" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "连板" })).not.toBeInTheDocument();
     expect(screen.queryByText(/个股.*胜率/)).not.toBeInTheDocument();
   });
 
@@ -224,10 +234,11 @@ describe("AuctionBoardPage", () => {
     expect(within(card).getByText("打板分")).toBeInTheDocument();
     expect(within(card).getByText("竞价先锋")).toBeInTheDocument();
     expect(within(card).getByText("78.50")).toBeInTheDocument();
-    expect(within(card).getByText("执行条件已确认")).toBeInTheDocument();
+    expect(within(card).getByText("执行买入")).toBeInTheDocument();
+    expect(within(card).getByText("+5.51%")).toBeInTheDocument();
     expect(within(card).getByText("光模块")).toBeInTheDocument();
-    expect(within(card).getByText("2板")).toBeInTheDocument();
-    expect(within(card).getByText("算力需求")).toBeInTheDocument();
+    expect(within(card).getByText("2天2板")).toBeInTheDocument();
+    expect(within(card).queryByText("2板")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "打开筛选" }));
     expect(screen.getByRole("combobox", { name: "连板层级" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "题材板块" })).toBeInTheDocument();
@@ -248,6 +259,49 @@ describe("AuctionBoardPage", () => {
     expect(loadAuction).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(loadAuction).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the card action field to expose a buy signal before execution is allowed", async () => {
+    window.matchMedia = () => ({
+      matches: true,
+      media: "(max-width: 767px)",
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as MediaQueryList);
+    const waitingExecution = {
+      ...ranking,
+      data: {
+        ...ranking.data,
+        rows: ranking.data.rows.map((row) => ({ ...row, execution_state: "wait" as const })),
+      },
+    };
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(waitingExecution)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    expect(within(card).getByText("买入信号")).toBeInTheDocument();
+  });
+
+  it("reserves mobile viewport height for auction candidates and centers the search icon", () => {
+    const pageRule = lastCssRule(".auction-page");
+    expect(pageRule).toContain("padding-bottom: calc(72px + env(safe-area-inset-bottom))");
+
+    const searchIconRule = lastCssRule(".auction-filter-bar .ranking-search > svg");
+    expect(searchIconRule).toContain("top: 50%");
+    expect(searchIconRule).toContain("transform: translateY(-50%)");
+    expect(searchIconRule).not.toContain("bottom:");
+
+    expect(lastCssRule(".auction-performance-progress > div:nth-child(n + 3)")).toContain("display: none");
+    expect(lastCssRule(".auction-performance-secondary")).toContain("display: none");
   });
 
   it("treats the early intraday window as live intraday market data", async () => {
@@ -529,7 +583,7 @@ describe("AuctionBoardPage", () => {
     expect(within(card).getByText("昨日板型")).toBeInTheDocument();
     expect(within(card).getByText("龙虎榜")).toBeInTheDocument();
     expect(within(card).queryByText("龙虎榜结论")).not.toBeInTheDocument();
-    expect(within(card).getByText("二连板")).toBeInTheDocument();
+    expect(within(card).getByText("2天2板")).toBeInTheDocument();
     expect(within(card).getByText("未上榜")).toBeInTheDocument();
     expect(within(card).queryByText("当前报价")).not.toBeInTheDocument();
   });
