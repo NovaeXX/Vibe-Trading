@@ -13,8 +13,16 @@ import { useRankingPreferences } from "../hooks/useRankingPreferences";
 import { useRadarMode, type RadarMode } from "../hooks/useRadarMode";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
 import {
+  auctionDetailPreview,
+  auctionObservationDetailPreview,
+  auctionPerformancePreview,
+  auctionStagePreview,
+  resolveAuctionDemo,
+} from "../dev/auctionStagePreview";
+import {
   type AuctionDetailLoader,
   type AuctionLoader,
+  type AuctionObservationDetailLoader,
   type AuctionPerformanceLoader,
   type AuctionRefreshLoader,
   getLiveQuotes,
@@ -58,6 +66,7 @@ interface RadarPageProps {
   loadAuction?: AuctionLoader;
   loadAuctionPerformance?: AuctionPerformanceLoader;
   loadAuctionDetail?: AuctionDetailLoader;
+  loadAuctionObservationDetail?: AuctionObservationDetailLoader;
   refreshAuction?: AuctionRefreshLoader;
 }
 
@@ -310,15 +319,29 @@ function RadarModeTabs({ mode, onChange }: { mode: RadarMode; onChange: (mode: R
 
 export function RadarPage(props: RadarPageProps) {
   const { mode, setMode } = useRadarMode();
-  const modeTabs = <RadarModeTabs mode={mode} onChange={setMode} />;
+  const demoPhase = resolveAuctionDemo(window.location.search, import.meta.env.DEV);
+  const demoLoaders = useMemo(() => {
+    if (!demoPhase) return null;
+    const snapshot = auctionStagePreview(demoPhase);
+    const performance = auctionPerformancePreview();
+    return {
+      ranking: async () => snapshot,
+      performance: async () => performance,
+      detail: async (code: string) => auctionDetailPreview(code),
+      observationDetail: async (code: string) => auctionObservationDetailPreview(code),
+    };
+  }, [demoPhase]);
+  const activeMode: RadarMode = demoLoaders ? "auction" : mode;
+  const modeTabs = <RadarModeTabs mode={activeMode} onChange={setMode} />;
 
-  if (mode === "auction") {
+  if (activeMode === "auction") {
     return (
       <AuctionBoardPage
         modeTabs={modeTabs}
-        loadAuction={props.loadAuction}
-        loadPerformance={props.loadAuctionPerformance}
-        loadDetail={props.loadAuctionDetail}
+        loadAuction={demoLoaders?.ranking ?? props.loadAuction}
+        loadPerformance={demoLoaders?.performance ?? props.loadAuctionPerformance}
+        loadDetail={demoLoaders?.detail ?? props.loadAuctionDetail}
+        loadObservationDetail={demoLoaders?.observationDetail ?? props.loadAuctionObservationDetail}
         loadKline={props.loadKline}
         refreshAuction={props.refreshAuction}
         onOpenSettings={props.onOpenSettings}

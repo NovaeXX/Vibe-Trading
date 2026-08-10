@@ -186,6 +186,18 @@ def test_schema_migrates_version_eight_without_changing_auction_signals(tmp_path
             "SELECT name FROM sqlite_master WHERE type = 'index' "
             "AND name = 'ix_auction_observations_code_strategy_latest'"
         ).fetchone()
+        trade_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'auction_simulated_trades'"
+        ).fetchone()
+        trade_event_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'auction_trade_events'"
+        ).fetchone()
+        trade_state_index = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'ix_auction_trades_version_state_entry'"
+        ).fetchone()
         query_plan = connection.execute(
             "EXPLAIN QUERY PLAN "
             "SELECT * FROM auction_observations "
@@ -196,9 +208,12 @@ def test_schema_migrates_version_eight_without_changing_auction_signals(tmp_path
             "SELECT id, score FROM auction_signals WHERE id = 'signal-1'"
         ).fetchone()
 
-    assert version == "11"
+    assert version == "12"
     assert observation_table is not None
     assert observation_lookup_index is not None
+    assert trade_table is not None
+    assert trade_event_table is not None
+    assert trade_state_index is not None
     assert "ix_auction_observations_code_strategy_latest" in " ".join(
         row[3] for row in query_plan
     )

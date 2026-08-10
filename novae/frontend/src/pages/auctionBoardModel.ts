@@ -242,7 +242,7 @@ export const formalAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> =
   primaryColumnIds: ["score", "current_change", "action"],
   secondaryColumnIds: ["sector", "pattern", "risk"],
   variant: "auction",
-  mobileLabels: { score: "打板分", current_change: "当前涨跌", action: "操作信号" },
+  mobileLabels: { score: "打板分", current_change: "当前涨跌", action: "操作信号", pattern: "昨日形态" },
 };
 
 export const reviewAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {

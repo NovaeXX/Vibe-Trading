@@ -4452,6 +4452,10 @@ button {
   overflow: visible;
 }
 
+.mobile-ranking-list[data-variant="auction"] .mobile-ranking-meta:has([data-mobile-field="trade_result"]) {
+  grid-template-columns: minmax(0, 1fr) minmax(112px, 1.3fr) minmax(0, 0.7fr);
+}
+
 .mobile-ranking-list[data-variant="auction"] .mobile-ranking-primary {
   grid-template-columns: minmax(42px, 0.65fr) minmax(70px, 1.05fr) minmax(84px, 1.3fr);
   column-gap: 24px;
@@ -7396,8 +7400,9 @@ button {
 .auction-trade-result {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .auction-trade-table-wrap {

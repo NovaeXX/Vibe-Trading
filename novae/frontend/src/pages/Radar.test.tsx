@@ -201,9 +201,20 @@ function useMobileViewport() {
 
 afterEach(() => {
   window.matchMedia = originalMatchMedia;
+  window.history.replaceState({}, "", "/?view=radar");
 });
 
 describe("RadarPage", () => {
+  it("opens the gated closed-stage preview directly in auction mode", async () => {
+    window.history.replaceState({}, "", "/?view=radar&auction_demo=closed");
+    window.localStorage.setItem("novae.radar.mode.v1", "trend");
+
+    render(<RadarPage />);
+
+    expect(await screen.findByRole("heading", { name: "收盘复盘" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "竞价打板" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("演示赢家")).toBeInTheDocument();
+  });
   it("switches between trend and auction modes and remembers the selection", async () => {
     const user = userEvent.setup();
     render(
