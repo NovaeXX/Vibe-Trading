@@ -133,6 +133,33 @@ def test_runtime_start_and_stop_are_idempotent() -> None:
     assert runtime.running is False
 
 
+def test_execution_refresher_invokes_trade_lifecycle_during_closed_phase(tmp_path) -> None:
+    class Lifecycle:
+        calls = 0
+
+        def refresh(self, moment):
+            self.calls += 1
+            return type("Result", (), {"warnings": ("trade lifecycle warning",)})()
+
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    lifecycle = Lifecycle()
+    refresher = AuctionExecutionRefresher(
+        store=AuctionSignalStore(database),
+        quote_provider=StaticQuotes(),
+        transaction_provider=StaticTransactions(),
+        strategy_version="auction-board-v1.4.0",
+        now=lambda: datetime(2026, 8, 3, 15, 5, tzinfo=SHANGHAI),
+        id_factory=lambda: "unused",
+        trade_lifecycle=lifecycle,
+    )
+
+    snapshot = refresher()
+
+    assert lifecycle.calls == 1
+    assert "trade lifecycle warning" in snapshot["warnings"]
+
+
 def frozen_signal() -> AuctionSignal:
     return AuctionSignal(
         id="signal-1",

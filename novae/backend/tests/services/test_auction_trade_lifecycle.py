@@ -1,0 +1,196 @@
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
+
+from novae_api.models.auction import (
+    AuctionExecutionEvent,
+    AuctionExecutionState,
+    AuctionFormalState,
+    AuctionScoreBreakdown,
+    AuctionSignal,
+    AuctionTradeState,
+    FinalAuctionSnapshot,
+)
+from novae_api.models.common import RiskGate
+from novae_api.models.market import Quote
+from novae_api.providers.base import ProviderResult
+from novae_api.services.auction_trade_lifecycle import (
+    AuctionTradeLifecycle,
+    AuctionTradeTechnicalEvidence,
+)
+from novae_api.storage.auction_signals import AuctionSignalStore
+from novae_api.storage.auction_trades import AuctionTradeStore
+from novae_api.storage.database import Database
+
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+SIGNAL_TIME = datetime(2026, 8, 3, 9, 25, tzinfo=SHANGHAI)
+ENTRY_TIME = datetime(2026, 8, 3, 9, 31, tzinfo=SHANGHAI)
+
+
+def _signal() -> AuctionSignal:
+    return AuctionSignal(
+        id="signal-1",
+        trade_date=date(2026, 8, 3),
+        code="600000",
+        exchange="SH",
+        name="浦发银行",
+        strategy_version="auction-board-v1.4.0",
+        score=74,
+        formal_state=AuctionFormalState.TRIGGERED,
+        breakdown=AuctionScoreBreakdown(
+            market_sentiment=15,
+            sector_strength=14,
+            previous_board=18,
+            final_auction=19,
+            popularity_fund=8,
+            total=74,
+        ),
+        final_auction=FinalAuctionSnapshot(
+            trade_date=date(2026, 8, 3),
+            source_timestamp=SIGNAL_TIME,
+            price=10.0,
+            previous_close=9.8,
+            limit_up=10.78,
+            volume=1_000_000,
+            amount=10_000_000,
+            source="test",
+        ),
+        risk_gate=RiskGate.PASSED,
+        created_at=SIGNAL_TIME,
+    )
+
+
+def _database(tmp_path) -> Database:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    signals = AuctionSignalStore(database)
+    signals.insert_signal_once(_signal())
+    signals.append_execution_event(
+        AuctionExecutionEvent(
+            id="allow-1",
+            signal_id="signal-1",
+            state=AuctionExecutionState.ALLOW,
+            source_timestamp=ENTRY_TIME,
+            reference_price=10.0,
+            reason="开盘条件满足",
+            created_at=ENTRY_TIME,
+        )
+    )
+    return database
+
+
+class StaticQuotes:
+    def __init__(self, price: float) -> None:
+        self.price = price
+
+    def fetch_quotes(self, symbols):
+        moment = StaticClock.current.astimezone(timezone.utc)
+        return ProviderResult(
+            source="test",
+            as_of=moment,
+            data={
+                symbol.qualified: Quote(
+                    code=symbol.code,
+                    exchange=symbol.exchange.value,
+                    name="浦发银行",
+                    price=self.price,
+                    open=10.1,
+                    high=max(10.1, self.price),
+                    low=min(10.0, self.price),
+                    previous_close=10.0,
+                    limit_up=11.0,
+                    limit_down=9.0,
+                    volume_ratio=1.1,
+                    timestamp=moment,
+                )
+                for symbol in symbols
+            },
+        )
+
+
+class StaticClock:
+    current = ENTRY_TIME
+
+
+def _technical(*, weak: bool = False) -> AuctionTradeTechnicalEvidence:
+    return AuctionTradeTechnicalEvidence(
+        atr_percent=4.0,
+        provisional_rsi14=45.0 if weak else 55.0,
+        previous_rsi14=55.0,
+        provisional_ma5=10.1 if weak else 9.9,
+        intraday_vwap=10.05 if weak else 9.9,
+        warnings=(),
+    )
+
+
+def _lifecycle(
+    database: Database,
+    *,
+    price: float = 10.0,
+    technical_builder=lambda trade, quote, moment: _technical(),
+) -> AuctionTradeLifecycle:
+    return AuctionTradeLifecycle(
+        signal_store=AuctionSignalStore(database),
+        trade_store=AuctionTradeStore(database),
+        quote_provider=StaticQuotes(price),
+        strategy_version="auction-board-v1.4.0",
+        technical_builder=technical_builder,
+    )
+
+
+def test_first_allow_creates_one_trade_and_restart_does_not_duplicate(tmp_path) -> None:
+    database = _database(tmp_path)
+    StaticClock.current = ENTRY_TIME
+
+    first = _lifecycle(database)
+    assert first.refresh(ENTRY_TIME).created_entries == 1
+    restarted = _lifecycle(database)
+    assert restarted.refresh(ENTRY_TIME).created_entries == 0
+    assert len(AuctionTradeStore(database).list_open("auction-board-v1.4.0")) == 1
+
+
+def test_signal_day_never_sells_and_t1_weakness_closes_after_two_cycles(tmp_path) -> None:
+    database = _database(tmp_path)
+    service = _lifecycle(
+        database,
+        price=9.95,
+        technical_builder=lambda trade, quote, moment: _technical(weak=True),
+    )
+    StaticClock.current = ENTRY_TIME
+    service.refresh(ENTRY_TIME)
+
+    signal_day = datetime(2026, 8, 3, 14, 30, tzinfo=SHANGHAI)
+    StaticClock.current = signal_day
+    assert service.refresh(signal_day).closed_trades == 0
+    t1_first = datetime(2026, 8, 4, 10, 0, tzinfo=SHANGHAI)
+    StaticClock.current = t1_first
+    assert service.refresh(t1_first).closed_trades == 0
+    t1_second = datetime(2026, 8, 4, 10, 1, tzinfo=SHANGHAI)
+    StaticClock.current = t1_second
+    assert service.refresh(t1_second).closed_trades == 1
+    assert AuctionTradeStore(database).list_trades()[0].state is AuctionTradeState.CLOSED
+
+
+def test_missing_technical_data_keeps_hard_stop_available(tmp_path) -> None:
+    database = _database(tmp_path)
+    StaticClock.current = ENTRY_TIME
+    service = _lifecycle(
+        database,
+        price=9.5,
+        technical_builder=lambda trade, quote, moment: AuctionTradeTechnicalEvidence(
+            atr_percent=None,
+            provisional_rsi14=None,
+            previous_rsi14=None,
+            provisional_ma5=None,
+            intraday_vwap=None,
+            warnings=("minute_vwap_missing",),
+        ),
+    )
+    service.refresh(ENTRY_TIME)
+
+    t1 = datetime(2026, 8, 4, 10, 0, tzinfo=SHANGHAI)
+    StaticClock.current = t1
+    result = service.refresh(t1)
+
+    assert result.closed_trades == 1
+    assert "minute_vwap_missing" in result.warnings

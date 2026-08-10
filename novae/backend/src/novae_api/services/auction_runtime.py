@@ -262,6 +262,7 @@ class AuctionExecutionRefresher:
         ) = None,
         prepare_signals: Callable[[], object] | None = None,
         outcome_service=None,
+        trade_lifecycle=None,
     ) -> None:
         """Initialize the stage-aware auction snapshot builder.
 
@@ -291,6 +292,7 @@ class AuctionExecutionRefresher:
         self._freeze_observations = freeze_observations
         self._prepare_signals = prepare_signals
         self._outcome_service = outcome_service
+        self._trade_lifecycle = trade_lifecycle
         self._frozen_targets: set[date] = set()
         self._outcome_backfilled_dates: set[date] = set()
 
@@ -305,6 +307,19 @@ class AuctionExecutionRefresher:
         session_dates = resolve_auction_session_dates(self._calendar, now)
         phase = phase_for(now, calendar=self._calendar)
         view_mode = view_mode_for(now, session_dates)
+        lifecycle_warnings: list[str] = []
+        if self._trade_lifecycle is not None and phase in {
+            AuctionMarketPhase.OPEN_EXECUTION,
+            AuctionMarketPhase.EARLY_INTRADAY,
+            AuctionMarketPhase.INTRADAY,
+            AuctionMarketPhase.CLOSED,
+        }:
+            try:
+                lifecycle_result = self._trade_lifecycle.refresh(now)
+            except Exception as error:
+                lifecycle_warnings.append(f"模拟交易生命周期暂不可用: {error}")
+            else:
+                lifecycle_warnings.extend(lifecycle_result.warnings)
 
         local_date = now.astimezone(SHANGHAI_TZ).date()
         if (
@@ -318,13 +333,17 @@ class AuctionExecutionRefresher:
         if self._observation_store is not None:
             if view_mode in {AuctionViewMode.OBSERVATION, AuctionViewMode.PREVIEW}:
                 observations = self._load_observations(session_dates)
-                return self._build_observation_snapshot(
+                snapshot = self._build_observation_snapshot(
                     phase=phase,
                     view_mode=view_mode,
                     session_dates=session_dates,
                     observations=observations,
                     with_quotes=view_mode is AuctionViewMode.PREVIEW,
                 )
+                snapshot["warnings"] = list(
+                    dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
+                )
+                return snapshot
 
             if phase is AuctionMarketPhase.AUCTION_FINAL:
                 self._freeze_formal_signals_if_needed(session_dates)
@@ -333,12 +352,16 @@ class AuctionExecutionRefresher:
             trade_date=session_dates.target_trade_date,
             strategy_version=self._strategy_version,
         )
-        return self._build_formal_snapshot(
+        snapshot = self._build_formal_snapshot(
             phase=phase,
             target_trade_date=session_dates.target_trade_date,
             signals=signals,
             now=now,
         )
+        snapshot["warnings"] = list(
+            dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
+        )
+        return snapshot
 
     def _load_observations(
         self,
@@ -682,6 +705,7 @@ def create_auction_runtime(
         AStockHistoryRouter,
         BaiduKlineProvider,
         MootdxKlineProvider,
+        MootdxMinuteKlineProvider,
     )
     from novae_api.providers.astock.router import (
         AStockMarketRouter,
@@ -698,6 +722,7 @@ def create_auction_runtime(
     from novae_api.services.auction_outcome import AuctionOutcomeService
     from novae_api.services.auction_pipeline import AuctionSignalPipeline
     from novae_api.services.auction_signal import AuctionSignalService
+    from novae_api.services.auction_trade_lifecycle import AuctionTradeLifecycle
     from novae_api.services.auction_universe import AuctionUniverseService
     from novae_api.services.radar_enrichment import (
         AStockAnnouncementRiskEnrichmentProvider,
@@ -705,15 +730,25 @@ def create_auction_runtime(
     )
     from novae_api.services.trading_calendar import ChinaTradingCalendar
     from novae_api.storage.auction_observations import AuctionObservationStore
+    from novae_api.storage.auction_trades import AuctionTradeStore
 
     database = Database(database_path)
     database.initialize()
     store = AuctionSignalStore(database)
     observation_store = AuctionObservationStore(database)
+    trade_store = AuctionTradeStore(database)
     eastmoney_client = EastmoneyClient()
     tencent = TencentQuoteProvider()
     ths = ThsProvider()
     transactions = MootdxQuoteProvider()
+    quote_router = AStockRouter(
+        primary_quote_providers=[tencent, MootdxQuoteProvider()],
+        eastmoney=None,
+    )
+    history_router = AStockHistoryRouter(
+        [MootdxKlineProvider(), BaiduKlineProvider()],
+        ttl_seconds=600,
+    )
     eastmoney_market = EastmoneyMarketProvider(client=eastmoney_client)
     market = AStockMarketRouter(
         board_providers=[eastmoney_market, SinaMarketProvider()],
@@ -791,13 +826,7 @@ def create_auction_runtime(
         store=store,
         observation_store=observation_store,
         observation_service=observation_service,
-        quote_provider=AStockRouter(
-            primary_quote_providers=[
-                TencentQuoteProvider(),
-                MootdxQuoteProvider(),
-            ],
-            eastmoney=None,
-        ),
+        quote_provider=quote_router,
         transaction_provider=transactions,
         strategy_version=strategy_version,
         calendar=calendar,
@@ -805,10 +834,16 @@ def create_auction_runtime(
         freeze_observations=freeze_observations,
         outcome_service=AuctionOutcomeService(
             store=store,
-            history=AStockHistoryRouter(
-                [MootdxKlineProvider(), BaiduKlineProvider()],
-                ttl_seconds=600,
-            ),
+            history=history_router,
+        ),
+        trade_lifecycle=AuctionTradeLifecycle(
+            signal_store=store,
+            trade_store=trade_store,
+            quote_provider=quote_router,
+            history_provider=history_router,
+            minute_provider=MootdxMinuteKlineProvider(),
+            calendar=calendar,
+            strategy_version=strategy_version,
         ),
     )
     return AuctionRuntime(refresh=refresher, calendar=calendar, close=close)
