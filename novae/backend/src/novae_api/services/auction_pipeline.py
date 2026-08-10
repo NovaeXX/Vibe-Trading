@@ -216,6 +216,10 @@ class AuctionSignalPipeline:
                             stock_signal.main_net_ratio if stock_signal else None
                         ),
                         institutional_net=institutional_net,
+                        popularity_rank=candidate.popularity_rank,
+                        popularity_heat=candidate.popularity_heat,
+                        popularity_rank_change=candidate.popularity_rank_change,
+                        popularity_tag=candidate.popularity_tag,
                     ),
                     risk_gate=assessment.gate,
                     risk_flags=tuple(assessment.flags),

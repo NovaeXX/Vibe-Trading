@@ -100,6 +100,11 @@ class AuctionCandidate(ContractModel):
     industry: str | None = None
     reason: str | None = None
     hot_rank: int | None = Field(default=None, ge=1)
+    popularity_rank: int | None = Field(default=None, ge=1)
+    popularity_heat: float | None = Field(default=None, ge=0)
+    popularity_rank_change: int | None = None
+    popularity_tag: str | None = None
+    popularity_concepts: list[str] = Field(default_factory=list)
     previous_limit_days: int | None = Field(default=None, ge=0)
     first_seal: str | None = None
     seal_fund: float | None = Field(default=None, ge=0)

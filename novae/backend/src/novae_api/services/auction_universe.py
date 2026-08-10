@@ -2,7 +2,7 @@ from datetime import date
 
 from novae_api.models.auction import AuctionCandidate, LimitPoolItem
 from novae_api.providers.astock.symbols import is_mvp_security, normalize_symbol
-from novae_api.providers.astock.ths import HotReason
+from novae_api.providers.astock.ths import HotReason, ThsPopularityItem
 from novae_api.providers.base import ProviderError, ProviderResult
 
 
@@ -26,6 +26,7 @@ class AuctionUniverseService:
         sources = [pool_result.source]
         as_of_values = [pool_result.as_of]
         hot_reasons: list[HotReason] = []
+        popularity: list[ThsPopularityItem] = []
         try:
             hot_result = self._hot_reason_provider.fetch_hot_reasons(trade_date)
         except ProviderError as error:
@@ -35,6 +36,15 @@ class AuctionUniverseService:
             warnings.extend(hot_result.warnings)
             sources.append(hot_result.source)
             as_of_values.append(hot_result.as_of)
+        try:
+            popularity_result = self._hot_reason_provider.fetch_popularity("day")
+        except (ProviderError, AttributeError) as error:
+            warnings.append(f"THS popularity unavailable: {error}")
+        else:
+            popularity = popularity_result.data
+            warnings.extend(popularity_result.warnings)
+            sources.append(popularity_result.source)
+            as_of_values.append(popularity_result.as_of)
 
         excluded = {item.qualified_symbol for item in pool_result.data.limit_down}
         candidates: dict[str, AuctionCandidate] = {}
@@ -58,7 +68,6 @@ class AuctionUniverseService:
                     update={
                         "sources": list(dict.fromkeys((*existing.sources, "hot_reason"))),
                         "reason": hot.reason or existing.reason,
-                        "hot_rank": existing.hot_rank or hot_rank,
                     }
                 )
                 continue
@@ -75,15 +84,99 @@ class AuctionUniverseService:
                 priority=len(candidates),
                 sources=["hot_reason"],
                 reason=hot.reason,
-                hot_rank=hot_rank,
                 amount=hot.amount,
                 turnover=hot.turnover,
             )
+        board_keys = set(candidates)
+        for item in popularity:
+            qualified = f"{item.code}.{item.exchange}"
+            if qualified in excluded:
+                continue
+            existing = candidates.get(qualified)
+            update = {
+                "popularity_rank": item.rank,
+                "popularity_heat": item.heat,
+                "popularity_rank_change": item.rank_change,
+                "popularity_tag": item.popularity_tag,
+                "popularity_concepts": item.concepts,
+            }
+            if existing is not None:
+                candidates[qualified] = existing.model_copy(
+                    update={
+                        **update,
+                        "sources": list(
+                            dict.fromkeys((*existing.sources, "ths_popularity"))
+                        ),
+                        "industry": existing.industry or (item.concepts[0] if item.concepts else None),
+                    }
+                )
+                continue
+            try:
+                symbol = normalize_symbol(qualified)
+            except ValueError:
+                continue
+            if not is_mvp_security(symbol, name=item.name):
+                continue
+            candidates[qualified] = AuctionCandidate(
+                code=item.code,
+                exchange=item.exchange,
+                name=item.name,
+                priority=len(candidates),
+                sources=["ths_popularity"],
+                industry=item.concepts[0] if item.concepts else None,
+                reason=" / ".join(item.concepts) or item.popularity_tag,
+                **update,
+            )
 
-        ordered = sorted(candidates.values(), key=lambda row: (row.priority, row.code))
+        source_priority = {
+            "previous_limit_up": 0,
+            "previous_broken": 1,
+            "previous_pool": 2,
+            "hot_reason": 3,
+        }
+        board_rows = sorted(
+            (candidates[key] for key in board_keys),
+            key=lambda row: (
+                min(source_priority.get(source, 9) for source in row.sources),
+                -len(row.sources),
+                row.popularity_rank or 101,
+                -(row.previous_limit_days or 0),
+                row.code,
+            ),
+        )
+        popularity_rows = sorted(
+            (
+                row
+                for key, row in candidates.items()
+                if key not in board_keys
+            ),
+            key=lambda row: (
+                row.popularity_rank or 101,
+                -(row.popularity_heat or 0),
+                row.code,
+            ),
+        )
+        popularity_quota = min(20, self._candidate_limit // 4)
+        board_quota = self._candidate_limit - popularity_quota
+        selected = [*board_rows[:board_quota], *popularity_rows[:popularity_quota]]
+        if len(board_rows) < board_quota:
+            selected.extend(
+                popularity_rows[popularity_quota : popularity_quota + board_quota - len(board_rows)]
+            )
+        if len(popularity_rows) < popularity_quota:
+            selected.extend(
+                board_rows[board_quota : board_quota + popularity_quota - len(popularity_rows)]
+            )
+        selected_keys = {row.qualified_symbol for row in selected}
+        if len(selected) < self._candidate_limit:
+            selected.extend(
+                row
+                for row in [*board_rows, *popularity_rows]
+                if row.qualified_symbol not in selected_keys
+            )
         ordered = [
             row.model_copy(update={"priority": index})
-            for index, row in enumerate(ordered[: self._candidate_limit])
+            for index, row in enumerate(selected[: self._candidate_limit])
         ]
         return ProviderResult(
             source="+".join(dict.fromkeys(sources)),

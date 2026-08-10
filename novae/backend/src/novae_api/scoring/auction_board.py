@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
+from math import log10
+import re
 
 from novae_api.models.auction import (
     AuctionCandidate,
@@ -34,6 +36,10 @@ class AuctionScoreInput:
     hot_rank_change: int | None
     recent_main_net_ratio: float | None
     institutional_net: float | None
+    popularity_rank: int | None = None
+    popularity_heat: float | None = None
+    popularity_rank_change: int | None = None
+    popularity_tag: str | None = None
 
 
 def _first_seal_score(value: str) -> float:
@@ -161,26 +167,33 @@ def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | 
 
 def _popularity_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
     components: list[tuple[float, float]] = []
-    if value.hot_rank is not None:
-        components.append((_scale(101 - value.hot_rank, 1, 100, 3.2), 3.2))
-    if value.hot_rank_change is not None:
-        components.append((_scale(value.hot_rank_change, -10, 10, 0.8), 0.8))
+    if value.popularity_rank is not None:
+        components.append((_scale(101 - value.popularity_rank, 1, 100, 2), 2))
+    if value.popularity_heat is not None:
+        components.append((_scale(log10(value.popularity_heat + 1), 4, 7, 1), 1))
+    if value.popularity_rank_change is not None:
+        components.append((_scale(value.popularity_rank_change, -20, 20, 0.5), 0.5))
+    if value.popularity_tag:
+        match = re.search(r"(\d+)天(\d+)板", value.popularity_tag)
+        tag_score = 0.75
+        if match:
+            days, boards = (int(part) for part in match.groups())
+            tag_score = _clamp(boards / max(days, 1), 0, 1) * 1.5
+        components.append((tag_score, 1.5))
     if value.recent_main_net_ratio is not None:
         components.append((_scale(value.recent_main_net_ratio, -2, 5, 3), 3))
     if value.institutional_net is not None:
         components.append(
             (
-                3
+                2
                 if value.institutional_net > 0
-                else 1.5 if value.institutional_net == 0 else 0,
-                3,
+                else 1 if value.institutional_net == 0 else 0,
+                2,
             )
         )
     if not components:
         return None, "人气与资金字段不完整"
-    score = sum(points for points, _ in components) * 10 / sum(
-        maximum for _, maximum in components
-    )
+    score = min(10, sum(points for points, _ in components))
     return round(score, 4), None
 
 
@@ -249,6 +262,10 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
             "hot_rank_change": value.hot_rank_change,
             "recent_main_net_ratio": value.recent_main_net_ratio,
             "institutional_net": value.institutional_net,
+            "popularity_rank": value.popularity_rank,
+            "popularity_heat": value.popularity_heat,
+            "popularity_rank_change": value.popularity_rank_change,
+            "popularity_tag": value.popularity_tag,
         },
         missing_reasons=missing,
         coverage_pct=float(coverage),

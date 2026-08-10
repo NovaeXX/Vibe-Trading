@@ -115,6 +115,32 @@ def test_real_final_auction_scores_without_sector_change() -> None:
     assert result.auxiliary_missing_reasons["final_auction_relative"]
 
 
+def test_popularity_never_contributes_more_than_ten_points() -> None:
+    original = score_input()
+    candidate = original.candidate.model_copy(
+        update={
+            "popularity_rank": 1,
+            "popularity_heat": 9_999_999,
+            "popularity_rank_change": 50,
+            "popularity_tag": "15天11板",
+        }
+    )
+
+    result = score_auction_candidate(
+        replace(
+            original,
+            candidate=candidate,
+            popularity_rank=1,
+            popularity_heat=9_999_999,
+            popularity_rank_change=50,
+            popularity_tag="15天11板",
+        )
+    )
+
+    assert result.popularity_fund <= 10
+    assert result.inputs["popularity_rank"] == 1
+
+
 def test_auxiliary_popularity_absence_does_not_make_formal_signal_incomplete() -> None:
     result = score_auction_candidate(
         replace(

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from math import log10
 
 from novae_api.models.auction import (
     AuctionCandidate,
@@ -125,8 +126,12 @@ def _popularity_fund(
 ) -> tuple[float | None, str | None]:
     candidate = value.candidate
     components: list[tuple[float, float]] = []
-    if candidate.hot_rank is not None:
-        components.append((_scale(101 - candidate.hot_rank, 1, 100, 8), 8))
+    if candidate.popularity_rank is not None:
+        components.append((_scale(101 - candidate.popularity_rank, 1, 100, 8), 8))
+    if candidate.popularity_heat is not None:
+        components.append((_scale(log10(candidate.popularity_heat + 1), 4, 7, 4), 4))
+    if candidate.popularity_tag is not None:
+        components.append((3, 3))
     if value.recent_main_net_ratio is not None:
         components.append((_scale(value.recent_main_net_ratio, -2, 5, 7), 7))
     if candidate.turnover is not None:

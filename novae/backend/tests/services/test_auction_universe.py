@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 
 from novae_api.models.auction import LimitPoolItem, LimitPoolKind, LimitPoolSnapshot
-from novae_api.providers.astock.ths import HotReason
+from novae_api.providers.astock.ths import HotReason, ThsPopularityItem
 from novae_api.providers.base import ProviderResult
 from novae_api.services.auction_universe import AuctionUniverseService
 
@@ -62,6 +62,26 @@ class FakeHotReasonProvider:
             ],
         )
 
+    def fetch_popularity(self, period="day"):
+        return ProviderResult(
+            source="fake-popularity",
+            as_of=datetime(2026, 8, 3, tzinfo=timezone.utc),
+            data=[
+                ThsPopularityItem(
+                    code=f"300{index:03d}",
+                    exchange="SZ",
+                    name=f"人气候选{index}",
+                    rank=index + 1,
+                    heat=1_000_000 - index,
+                    rank_change=index % 5,
+                    pct=2.0,
+                    popularity_tag="5天4板" if index == 0 else None,
+                    concepts=["光通信"],
+                )
+                for index in range(100)
+            ],
+        )
+
 
 def test_universe_merges_sources_deduplicates_and_caps_at_eighty() -> None:
     service = AuctionUniverseService(
@@ -74,6 +94,24 @@ def test_universe_merges_sources_deduplicates_and_caps_at_eighty() -> None:
 
     assert len(result.data) == 80
     assert len({row.qualified_symbol for row in result.data}) == 80
-    assert result.data[0].qualified_symbol == "600000.SH"
-    assert result.data[0].sources == ["previous_limit_up", "hot_reason"]
+    merged = next(row for row in result.data if row.qualified_symbol == "600000.SH")
+    assert merged.sources == ["previous_limit_up", "hot_reason"]
     assert all("ST" not in row.name.upper() for row in result.data)
+
+
+def test_universe_reserves_twenty_popularity_only_slots() -> None:
+    service = AuctionUniverseService(
+        pool_provider=FakePoolProvider(),
+        hot_reason_provider=FakeHotReasonProvider(),
+        candidate_limit=80,
+    )
+
+    rows = service.build(date(2026, 8, 3)).data
+
+    popularity_only = [row for row in rows if row.sources == ["ths_popularity"]]
+    board_rows = [row for row in rows if row.sources != ["ths_popularity"]]
+    assert len(rows) == 80
+    assert len(board_rows) == 60
+    assert len(popularity_only) == 20
+    assert popularity_only[0].popularity_rank == 1
+    assert popularity_only[0].popularity_tag == "5天4板"

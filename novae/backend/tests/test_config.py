@@ -64,7 +64,7 @@ def test_auction_runtime_is_disabled_by_default_in_local_tests() -> None:
     settings = Settings(_env_file=None)
 
     assert settings.auction_runtime_enabled is False
-    assert settings.auction_strategy_version == "auction-board-v1.3.0"
+    assert settings.auction_strategy_version == "auction-board-v1.4.0"
     assert settings.auction_candidate_limit == 80
 
 
