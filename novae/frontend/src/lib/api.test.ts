@@ -166,11 +166,65 @@ describe("auction strategy APIs", () => {
 
     expect(result.data.rows).toEqual([]);
     expect(result.data.observation_rows).toEqual([]);
+    expect(result.data.review_rows).toEqual([]);
+    expect(result.data.trade_rows).toEqual([]);
+    expect(result.data.review_trade_date).toBeNull();
     expect(result.data.warnings).toEqual([]);
-    expect(result.data.view_mode).toBe("observation");
+    expect(result.data.view_mode).toBe("review");
     expect(result.data.target_trade_date).toBeNull();
     expect(result.phase).toBe("closed");
     expect(result.recommended_poll_ms).toBe(1000);
+  });
+
+  it("preserves the closed review payload and its simulated trades", async () => {
+    const trade = {
+      id: "trade-1",
+      signal_id: "signal-1",
+      strategy_version: "auction-board-v1.4.0",
+      code: "600001",
+      exchange: "SH",
+      name: "复盘先锋",
+      state: "closed",
+      entry_timestamp: "2026-08-10T09:30:00+08:00",
+      entry_price: 12.3,
+      highest_price: 13.2,
+      weakness_confirmations: 2,
+      pending_exit_reason: null,
+      exit_timestamp: "2026-08-11T14:55:00+08:00",
+      exit_price: 12.9,
+      exit_reason: "T+1 尾盘趋势转弱",
+      return_pct: 4.88,
+      holding_trade_days: 1,
+      last_evaluated_at: "2026-08-11T14:55:00+08:00",
+      created_at: "2026-08-10T09:30:01+08:00",
+      updated_at: "2026-08-11T14:55:01+08:00",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        data: {
+          strategy_version: "auction-board-v1.4.0",
+          phase: "closed",
+          view_mode: "review",
+          target_trade_date: "2026-08-12",
+          review_trade_date: "2026-08-11",
+          review_rows: [],
+          trade_rows: [trade],
+          observation_rows: [],
+          rows: [],
+          warnings: [],
+        },
+        phase: "closed",
+      }),
+    }));
+
+    const result = await getAuctionRanking();
+
+    expect(result.data.view_mode).toBe("review");
+    expect(result.data.review_trade_date).toBe("2026-08-11");
+    expect(result.data.review_rows).toEqual([]);
+    expect(result.data.trade_rows).toEqual([trade]);
   });
 
   it("preserves observation rows and stage metadata", async () => {

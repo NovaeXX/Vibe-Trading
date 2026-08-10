@@ -24,6 +24,9 @@ const ranking: AuctionRankingPayload = {
     phase: "open_execution",
     view_mode: "formal",
     target_trade_date: "2026-08-03",
+    review_trade_date: null,
+    review_rows: [],
+    trade_rows: [],
     observation_rows: [],
     rows: [
       {
@@ -114,7 +117,53 @@ const performance: AuctionPerformancePayload = {
   untradeable_count: 0,
   missed_opportunity_rate: null,
   maximum_drawdown_pct: null,
+  completed_trade_count: 0,
+  open_trade_count: 0,
+  trade_win_rate: null,
+  average_trade_return: null,
+  trade_maximum_drawdown_pct: null,
 };
+
+function reviewRanking(): AuctionRankingPayload {
+  const trade = {
+    id: "trade-1",
+    signal_id: "signal-1",
+    strategy_version: "auction-board-v1.4.0",
+    code: "600001",
+    exchange: "SH" as const,
+    name: "竞价先锋",
+    state: "closed" as const,
+    entry_timestamp: "2026-08-10T09:30:00+08:00",
+    entry_price: 12.3,
+    highest_price: 13.2,
+    weakness_confirmations: 2,
+    pending_exit_reason: null,
+    exit_timestamp: "2026-08-11T14:55:00+08:00",
+    exit_price: 12.9,
+    exit_reason: "T+1 尾盘趋势转弱",
+    return_pct: 4.88,
+    holding_trade_days: 1,
+    last_evaluated_at: "2026-08-11T14:55:00+08:00",
+    created_at: "2026-08-10T09:30:01+08:00",
+    updated_at: "2026-08-11T14:55:01+08:00",
+  };
+  return {
+    ...ranking,
+    data: {
+      ...ranking.data,
+      phase: "closed",
+      view_mode: "review",
+      review_trade_date: "2026-08-11",
+      review_rows: [{ ...ranking.data.rows[0], trade }],
+      trade_rows: [trade],
+      observation_rows: observationRanking().data.observation_rows,
+      rows: [],
+    },
+    phase: "closed",
+    updated_at: "2026-08-11T15:05:00+08:00",
+    recommended_poll_ms: 300_000,
+  } as AuctionRankingPayload;
+}
 
 const observation: AuctionObservation = {
   id: "observation-1",
@@ -194,6 +243,31 @@ afterEach(() => {
 });
 
 describe("AuctionBoardPage", () => {
+  it("defaults the closed market to review and exposes observation and trade tabs", async () => {
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(reviewRanking())}
+        loadPerformance={vi.fn().mockResolvedValue({
+          ...performance,
+          completed_trade_count: 1,
+          trade_win_rate: 100,
+        })}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "收盘复盘" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "今日复盘" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "次日观察" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "交易记录" })).toBeInTheDocument();
+    expect(screen.getByText("模拟交易胜率")).toBeInTheDocument();
+    expect(screen.getByText("已卖出")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "龙虎榜结论" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "次日观察" }));
+    expect(await screen.findByText("观察先锋")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "交易记录" }));
+    expect(screen.getByText("T+1 尾盘趋势转弱")).toBeInTheDocument();
+  });
   it("prioritizes the formal signal and live execution decision on desktop", async () => {
     render(
       <AuctionBoardPage

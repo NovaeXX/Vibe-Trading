@@ -31,6 +31,11 @@ const accumulating: AuctionPerformancePayload = {
   untradeable_count: 1,
   missed_opportunity_rate: null,
   maximum_drawdown_pct: null,
+  completed_trade_count: 2,
+  open_trade_count: 1,
+  trade_win_rate: 50,
+  average_trade_return: 1.2,
+  trade_maximum_drawdown_pct: 3.4,
 };
 
 describe("AuctionPerformance", () => {
@@ -38,11 +43,12 @@ describe("AuctionPerformance", () => {
     render(<AuctionPerformance loadPerformance={vi.fn().mockResolvedValue(accumulating)} />);
 
     expect(await screen.findByText("样本积累中")).toBeInTheDocument();
-    expect(screen.getByText("12 / 30")).toBeInTheDocument();
+    expect(screen.getByText("2 / 30")).toBeInTheDocument();
     expect(screen.getByText("6 / 10")).toBeInTheDocument();
     expect(screen.queryByText(/个股.*胜率/)).not.toBeInTheDocument();
-    expect(screen.getByText("试算胜率")).toBeInTheDocument();
-    expect(screen.getByText("58.33%")).toBeInTheDocument();
+    expect(screen.getByText("模拟交易胜率")).toBeInTheDocument();
+    expect(screen.getByText("50.00%")).toBeInTheDocument();
+    expect(screen.getByText("持仓中")).toBeInTheDocument();
   });
 
   it("reveals the strategy win rate only after the sample threshold", async () => {
@@ -59,13 +65,13 @@ describe("AuctionPerformance", () => {
     };
     render(<AuctionPerformance loadPerformance={vi.fn().mockResolvedValue(ready)} />);
 
-    expect(await screen.findByText("策略执行胜率")).toBeInTheDocument();
-    expect(await screen.findByText("58.33%")).toBeInTheDocument();
-    expect(screen.getByText("正式信号基准")).toBeInTheDocument();
-    expect(screen.getByText("51.20%")).toBeInTheDocument();
-    expect(screen.getByText("T+3 正收益率")).toBeInTheDocument();
+    expect(await screen.findByText("模拟交易胜率")).toBeInTheDocument();
+    expect(await screen.findByText("50.00%")).toBeInTheDocument();
+    expect(screen.getByText("平均交易收益")).toBeInTheDocument();
+    expect(screen.getByText("1.20%")).toBeInTheDocument();
     expect(screen.getByText("执行覆盖率")).toBeInTheDocument();
-    expect(screen.getByText("累计最大回撤")).toBeInTheDocument();
+    expect(screen.getByText("模拟最大回撤")).toBeInTheDocument();
+    expect(screen.getByText("3.40%")).toBeInTheDocument();
     expect(screen.getByText("55.20%")).toBeInTheDocument();
     expect(screen.getByText("策略整体表现")).toBeInTheDocument();
   });

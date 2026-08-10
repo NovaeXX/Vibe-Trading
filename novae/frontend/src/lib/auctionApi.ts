@@ -17,8 +17,10 @@ export type AuctionMarketPhase =
   | "early_intraday"
   | "intraday"
   | "closed";
-export type AuctionViewMode = "observation" | "preview" | "formal";
+export type AuctionViewMode = "observation" | "preview" | "formal" | "review";
 export type AuctionObservationTier = "core" | "reserve";
+export type AuctionTradeState = "open" | "exit_pending" | "closed";
+export type AuctionTradeEventKind = "entry" | "hold" | "exit_pending" | "exit";
 export type AuctionDragonTigerState =
   | "verified_not_listed"
   | "verified_listed"
@@ -72,6 +74,33 @@ export interface AuctionRow {
   quote: MarketQuote | null;
 }
 
+export interface AuctionSimulatedTrade {
+  id: string;
+  signal_id: string;
+  strategy_version: string;
+  code: string;
+  exchange: "SH" | "SZ";
+  name: string;
+  state: AuctionTradeState;
+  entry_timestamp: string;
+  entry_price: number;
+  highest_price: number;
+  weakness_confirmations: number;
+  pending_exit_reason: string | null;
+  exit_timestamp: string | null;
+  exit_price: number | null;
+  exit_reason: string | null;
+  return_pct: number | null;
+  holding_trade_days: number;
+  last_evaluated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuctionReviewRow extends AuctionRow {
+  trade: AuctionSimulatedTrade | null;
+}
+
 export interface AuctionCandidate {
   code: string;
   exchange: "SH" | "SZ";
@@ -81,6 +110,11 @@ export interface AuctionCandidate {
   industry?: string | null;
   reason?: string | null;
   hot_rank?: number | null;
+  popularity_rank?: number | null;
+  popularity_score?: number | null;
+  popularity_rank_change?: number | null;
+  popularity_change_pct?: number | null;
+  popularity_source?: string | null;
   previous_limit_days?: number | null;
   first_seal?: string | null;
   seal_fund?: number | null;
@@ -130,6 +164,9 @@ export interface AuctionRankingData {
   view_mode: AuctionViewMode;
   stale_from_phase?: AuctionMarketPhase;
   target_trade_date: string | null;
+  review_trade_date: string | null;
+  review_rows: AuctionReviewRow[];
+  trade_rows: AuctionSimulatedTrade[];
   observation_rows: AuctionObservationRow[];
   rows: AuctionRow[];
   warnings: string[];
@@ -152,6 +189,17 @@ export interface AuctionExecutionEvent {
   reference_price: number | null;
   reason: string;
   payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AuctionTradeEvent {
+  id: string;
+  trade_id: string;
+  kind: AuctionTradeEventKind;
+  source_timestamp: string;
+  reference_price: number | null;
+  reason: string;
+  evidence: Record<string, unknown>;
   created_at: string;
 }
 
@@ -181,6 +229,8 @@ export interface AuctionDetailPayload {
   signal: AuctionSignal;
   execution_events: AuctionExecutionEvent[];
   outcome: AuctionOutcome | null;
+  simulated_trade?: AuctionSimulatedTrade | null;
+  trade_events?: AuctionTradeEvent[];
 }
 
 export interface AuctionObservationDetailPayload {
@@ -214,6 +264,11 @@ export interface AuctionPerformancePayload {
   untradeable_count: number;
   missed_opportunity_rate: number | null;
   maximum_drawdown_pct: number | null;
+  completed_trade_count: number;
+  open_trade_count: number;
+  trade_win_rate: number | null;
+  average_trade_return: number | null;
+  trade_maximum_drawdown_pct: number | null;
 }
 
 export type AuctionLoader = (request?: ApiRequest) => Promise<AuctionRankingPayload>;
@@ -251,7 +306,7 @@ const auctionMarketPhases: AuctionMarketPhase[] = [
   "closed",
 ];
 
-const auctionViewModes: AuctionViewMode[] = ["observation", "preview", "formal"];
+const auctionViewModes: AuctionViewMode[] = ["observation", "preview", "formal", "review"];
 
 function isAuctionMarketPhase(value: unknown): value is AuctionMarketPhase {
   return typeof value === "string" && auctionMarketPhases.includes(value as AuctionMarketPhase);
@@ -262,7 +317,7 @@ function isAuctionViewMode(value: unknown): value is AuctionViewMode {
 }
 
 function defaultAuctionViewMode(phase: AuctionMarketPhase): AuctionViewMode {
-  if (phase === "closed") return "observation";
+  if (phase === "closed") return "review";
   if (phase === "auction_preview") return "preview";
   return "formal";
 }
@@ -295,6 +350,15 @@ function normalizeAuctionRanking(
       target_trade_date: typeof payload.data?.target_trade_date === "string"
         ? payload.data.target_trade_date
         : null,
+      review_trade_date: typeof payload.data?.review_trade_date === "string"
+        ? payload.data.review_trade_date
+        : null,
+      review_rows: Array.isArray(payload.data?.review_rows)
+        ? payload.data.review_rows
+        : [],
+      trade_rows: Array.isArray(payload.data?.trade_rows)
+        ? payload.data.trade_rows
+        : [],
       observation_rows: Array.isArray(payload.data?.observation_rows)
         ? payload.data.observation_rows
         : [],

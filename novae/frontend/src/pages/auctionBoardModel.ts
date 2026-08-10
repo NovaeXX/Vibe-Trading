@@ -6,7 +6,9 @@ import type {
   AuctionObservation,
   AuctionObservationRow,
   AuctionRankingPayload,
+  AuctionReviewRow,
   AuctionRow,
+  AuctionSimulatedTrade,
   DataMeta,
   MarketQuote,
   RiskGate,
@@ -63,6 +65,7 @@ export interface AuctionTableRow extends AuctionRow {
   sector: string | null;
   streak: number | null;
   previousPattern: string;
+  trade?: AuctionSimulatedTrade | null;
 }
 
 export interface AuctionObservationTableRow {
@@ -128,6 +131,13 @@ export function toTableRows(rows: AuctionRow[]): AuctionTableRow[] {
       previousPattern: candidate.board_stat ?? candidate.reason ?? "待补充",
     };
   });
+}
+
+export function toReviewRows(rows: AuctionReviewRow[]): AuctionTableRow[] {
+  return toTableRows(rows).map((row, index) => ({
+    ...row,
+    trade: rows[index]?.trade ?? null,
+  }));
 }
 
 function observationFallbackQuote(row: AuctionObservationRow): MarketQuote {
@@ -235,6 +245,13 @@ export const formalAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> =
   mobileLabels: { score: "打板分", current_change: "当前涨跌", action: "操作信号" },
 };
 
+export const reviewAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
+  primaryColumnIds: ["score", "current_change", "trade_state"],
+  secondaryColumnIds: ["sector", "trade_result", "risk"],
+  variant: "auction",
+  mobileLabels: { score: "打板分", current_change: "收盘涨跌", trade_state: "模拟状态" },
+};
+
 export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
   primaryColumnIds: ["score", "pattern", "dragon_tiger"],
   secondaryColumnIds: ["sector", "risk"],
@@ -244,6 +261,13 @@ export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRo
     pattern: "昨日板型",
     dragon_tiger: "龙虎榜",
   },
+};
+
+export const reviewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
+  primaryColumnIds: ["score", "pattern", "risk"],
+  secondaryColumnIds: ["sector"],
+  variant: "auction",
+  mobileLabels: { score: "观察分", pattern: "昨日板型" },
 };
 
 export const previewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {

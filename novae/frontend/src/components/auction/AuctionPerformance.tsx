@@ -65,42 +65,35 @@ export function AuctionPerformance({
         <InfoPopover label="查看策略统计口径">
           <strong>只统计当前策略版本</strong>
           <span>胜率属于整套打板策略，不代表单只股票。不可成交样本不计入执行胜率，但会保留在覆盖率统计中。</span>
-          {value.ready ? (
-            <dl className="auction-performance-detail-metrics">
-              <div><dt>T+3 正收益率</dt><dd>{pct(value.win_rate_3d)}</dd></div>
-              <div><dt>T+5 正收益率</dt><dd>{pct(value.win_rate_5d)}</dd></div>
-              <div><dt>中位次日收益</dt><dd>{pct(value.median_return_1d)}</dd></div>
-              <div><dt>执行覆盖率</dt><dd>{pct(value.execution_coverage_pct)}</dd></div>
-              <div><dt>次日连板率</dt><dd>{pct(value.next_day_limit_up_rate)}</dd></div>
-              <div><dt>累计最大回撤</dt><dd>{pct(value.maximum_drawdown_pct)}</dd></div>
-            </dl>
-          ) : null}
-        </InfoPopover>
-      </header>
-      {value.ready ? (
-        <div className="auction-performance-content">
-          <dl className="auction-performance-metrics">
-            <div><dt>策略执行胜率</dt><dd>{pct(value.win_rate_1d)}</dd></div>
-            <div><dt>正式信号基准</dt><dd>{pct(value.baseline_win_rate_1d)}</dd></div>
-            <div><dt>交易日等权</dt><dd>{pct(value.daily_equal_weight_win_rate)}</dd></div>
-            <div><dt>平均次日收益</dt><dd>{pct(value.average_return_1d)}</dd></div>
-          </dl>
-          <dl className="auction-performance-secondary">
+          <dl className="auction-performance-detail-metrics">
+            <div><dt>历史 T+1 正收益率</dt><dd>{pct(value.win_rate_1d)}</dd></div>
             <div><dt>T+3 正收益率</dt><dd>{pct(value.win_rate_3d)}</dd></div>
             <div><dt>T+5 正收益率</dt><dd>{pct(value.win_rate_5d)}</dd></div>
+            <div><dt>正式信号基准</dt><dd>{pct(value.baseline_win_rate_1d)}</dd></div>
             <div><dt>执行覆盖率</dt><dd>{pct(value.execution_coverage_pct)}</dd></div>
-            <div><dt>累计最大回撤</dt><dd>{pct(value.maximum_drawdown_pct)}</dd></div>
+            <div><dt>历史累计回撤</dt><dd>{pct(value.maximum_drawdown_pct)}</dd></div>
           </dl>
-        </div>
-      ) : (
+        </InfoPopover>
+      </header>
+      <div className="auction-performance-content">
+        <dl className="auction-performance-metrics">
+          <div><dt>模拟交易胜率</dt><dd>{pct(value.trade_win_rate)}</dd></div>
+          <div><dt>平均交易收益</dt><dd>{pct(value.average_trade_return)}</dd></div>
+          <div><dt>已完成</dt><dd>{value.completed_trade_count}</dd></div>
+          <div><dt>持仓中</dt><dd>{value.open_trade_count}</dd></div>
+        </dl>
+        {value.ready ? (
+          <dl className="auction-performance-secondary">
+            <div><dt>模拟最大回撤</dt><dd>{pct(value.trade_maximum_drawdown_pct)}</dd></div>
+            <div><dt>交易日等权</dt><dd>{pct(value.daily_equal_weight_win_rate)}</dd></div>
+            <div><dt>次日连板率</dt><dd>{pct(value.next_day_limit_up_rate)}</dd></div>
+            <div><dt>执行覆盖率</dt><dd>{pct(value.execution_coverage_pct)}</dd></div>
+          </dl>
+        ) : (
         <dl className="auction-performance-progress">
           <div>
-            <dt>试算胜率</dt>
-            <dd>{pct(value.win_rate_1d)}</dd>
-          </div>
-          <div>
-            <dt>可执行样本</dt>
-            <dd>{value.execution_sample_count} / {value.minimum_samples}</dd>
+            <dt>完成交易</dt>
+            <dd>{value.completed_trade_count} / {value.minimum_samples}</dd>
           </div>
           <div>
             <dt>覆盖交易日</dt>
@@ -111,7 +104,8 @@ export function AuctionPerformance({
             <dd>{value.formal_signal_count}</dd>
           </div>
         </dl>
-      )}
+        )}
+      </div>
     </section>
   );
 }

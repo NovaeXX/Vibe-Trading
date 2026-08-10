@@ -40,6 +40,7 @@ import {
   type AuctionPerformanceLoader,
   type AuctionRankingPayload,
   type AuctionRefreshLoader,
+  type AuctionSimulatedTrade,
   type AuctionViewMode,
   type DecisionSnapshot,
   type KlineLoader,
@@ -56,8 +57,11 @@ import {
   isLiveAuctionPhase,
   pollingTierLabel,
   previewObservationMobileLayout,
+  reviewAuctionMobileLayout,
+  reviewObservationMobileLayout,
   toAuctionMarketMeta,
   toObservationRows,
+  toReviewRows,
   toTableRows,
   type AuctionDisplayRow,
   type AuctionObservationTableRow,
@@ -84,6 +88,8 @@ function keepFocusInside(event: KeyboardEvent, container: HTMLElement | null) {
 
 type AuctionStreakFilter = "all" | "first" | "second" | "high";
 type AuctionRiskFilter = RiskGate | "all";
+type AuctionClosedTab = "review" | "observation" | "trades";
+type AuctionTradeFilter = "all" | "open" | "exit_pending" | "closed";
 
 interface AuctionFilters {
   query: string;
@@ -322,6 +328,70 @@ function AuctionSignalPanel({
   );
 }
 
+const auctionTradeStateLabels: Record<AuctionSimulatedTrade["state"], string> = {
+  open: "持仓中",
+  exit_pending: "等待卖出",
+  closed: "已卖出",
+};
+
+function AuctionTradeStatus({ trade }: { trade: AuctionSimulatedTrade | null | undefined }) {
+  if (!trade) return <span className="auction-trade-state" data-state="none">未执行</span>;
+  return <span className="auction-trade-state" data-state={trade.state}>{auctionTradeStateLabels[trade.state]}</span>;
+}
+
+function formatAuctionTime(value: string | null): string {
+  if (!value) return "--";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(parsed);
+}
+
+function AuctionTradeHistory({ trades }: { trades: AuctionSimulatedTrade[] }) {
+  const isMobile = useMobileBreakpoint();
+  if (isMobile) {
+    return (
+      <div className="auction-trade-cards" aria-label="策略模拟交易记录">
+        {trades.map((trade) => (
+          <article className="auction-trade-card" key={trade.id}>
+            <header><div><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></div><AuctionTradeStatus trade={trade} /></header>
+            <dl>
+              <div><dt>策略收益</dt><dd className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</dd></div>
+              <div><dt>买入 / 卖出</dt><dd>{formatNumber(trade.entry_price)} / {formatNumber(trade.exit_price)}</dd></div>
+              <div><dt>持有交易日</dt><dd>{trade.holding_trade_days}</dd></div>
+            </dl>
+            <footer><span>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</span><time>{formatAuctionTime(trade.exit_timestamp ?? trade.updated_at)}</time></footer>
+          </article>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="auction-trade-table-wrap">
+      <table className="auction-trade-table">
+        <thead><tr><th>股票</th><th>模拟状态</th><th>买入价</th><th>卖出价</th><th>策略收益</th><th>持有交易日</th><th>退出原因</th><th>更新时间</th></tr></thead>
+        <tbody>{trades.map((trade) => (
+          <tr key={trade.id}>
+            <td><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></td>
+            <td><AuctionTradeStatus trade={trade} /></td>
+            <td>{formatNumber(trade.entry_price)}</td>
+            <td>{formatNumber(trade.exit_price)}</td>
+            <td><strong className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</strong></td>
+            <td>{trade.holding_trade_days}</td>
+            <td>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</td>
+            <td>{formatAuctionTime(trade.exit_timestamp ?? trade.updated_at)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
 function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
   if (row.execution_state === "allow") {
     return <span className="auction-action" data-state="allow">执行买入</span>;
@@ -512,12 +582,33 @@ export function AuctionBoardPage({
   const [sort, setSort] = useState<RankingSort | null>({ columnId: "score", direction: "desc" });
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<AuctionObservationTier>("core");
+  const [closedTab, setClosedTab] = useState<AuctionClosedTab>("review");
+  const [tradeFilter, setTradeFilter] = useState<AuctionTradeFilter>("all");
   const autoSelectedTierStageRef = useRef<string | null>(null);
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
+  const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
+  const isClosedReview = viewMode === "review";
+  const isTradeView = isClosedReview && closedTab === "trades";
+  const isReviewList = isClosedReview && closedTab === "review";
+  const isObservationView = viewMode === "observation"
+    || viewMode === "preview"
+    || (isClosedReview && closedTab === "observation");
 
   const allRows = useMemo(() => {
     const runtimeRows = snapshot?.data as Partial<AuctionRankingPayload["data"]> | undefined;
     const mode = runtimeRows?.view_mode ?? "formal";
+    if (mode === "review") {
+      if (closedTab === "review") {
+        return toReviewRows(Array.isArray(runtimeRows?.review_rows) ? runtimeRows.review_rows : []);
+      }
+      if (closedTab === "observation") {
+        return toObservationRows(
+          Array.isArray(runtimeRows?.observation_rows) ? runtimeRows.observation_rows : [],
+          "observation",
+        );
+      }
+      return [];
+    }
     if (mode === "formal") {
       return toTableRows(Array.isArray(runtimeRows?.rows) ? runtimeRows.rows : []);
     }
@@ -525,9 +616,11 @@ export function AuctionBoardPage({
       Array.isArray(runtimeRows?.observation_rows) ? runtimeRows.observation_rows : [],
       mode,
     );
-  }, [snapshot?.data]);
-  const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
-  const isObservationView = viewMode === "observation" || viewMode === "preview";
+  }, [closedTab, snapshot?.data]);
+
+  useEffect(() => {
+    setSelectedCode(null);
+  }, [closedTab]);
 
   useEffect(() => {
     if (!isObservationView || allRows.length === 0) return;
@@ -562,6 +655,10 @@ export function AuctionBoardPage({
       : rows,
     [isObservationView, rows, selectedTier],
   );
+  const visibleTrades = useMemo(() => {
+    const trades = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
+    return tradeFilter === "all" ? trades : trades.filter((trade) => trade.state === tradeFilter);
+  }, [snapshot?.data.trade_rows, tradeFilter]);
   const sectors = useMemo(
     () => Array.from(new Set(allRows.map((row) => row.sector).filter((sector): sector is string => Boolean(sector)))).sort((left, right) => left.localeCompare(right, "zh-CN")),
     [allRows],
@@ -586,13 +683,26 @@ export function AuctionBoardPage({
     } satisfies RankingColumn<AuctionDisplayRow>;
     const leadingColumn = {
       id: "rank",
-      label: viewMode === "preview" ? "预览排序" : viewMode === "observation" ? "观察排序" : "排名",
+      label: viewMode === "preview" ? "预览排序" : isObservationView ? "观察排序" : isReviewList ? "复盘排序" : "排名",
       width: rankWidth,
       stickyLeft: 0,
       sortValue: (row: AuctionDisplayRow) => row.rank,
       render: (row: AuctionDisplayRow) => <div className="rank-cell"><strong>{row.rank}</strong></div>,
     } satisfies RankingColumn<AuctionDisplayRow>;
+    if (isReviewList) {
+      return [
+        leadingColumn,
+        stockColumn,
+        { id: "score", label: "打板机会分", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.score, render: (row: AuctionDisplayRow) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
+        { id: "current_change", label: "收盘涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
+        { id: "trade_state", label: "模拟状态", width: 112, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.trade?.state : null, render: (row: AuctionDisplayRow) => <AuctionTradeStatus trade={row.kind === "formal" ? row.trade : null} /> },
+        { id: "trade_result", label: "买入价 / 收益", width: 142, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.trade?.return_pct : null, render: (row: AuctionDisplayRow) => row.kind === "formal" && row.trade ? <span className="auction-trade-result"><span>{formatNumber(row.trade.entry_price)}</span><strong className={movementClass(row.trade.return_pct)}>{formatPct(row.trade.return_pct)}</strong></span> : "--" },
+        { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
+        { id: "risk", label: "风险提示", width: 104, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.risk_gate : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <span className="auction-risk" data-risk={row.signal.risk_gate}>{auctionRiskLabels[row.signal.risk_gate]}</span> : "--" },
+      ] satisfies RankingColumn<AuctionDisplayRow>[];
+    }
     if (isObservationView) {
+      const showDragonTiger = viewMode === "observation";
       return [
         leadingColumn,
         stockColumn,
@@ -602,7 +712,7 @@ export function AuctionBoardPage({
           { id: "quote_change", label: "预览涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
         ] : [
           { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
-          { id: "dragon_tiger", label: "龙虎榜结论", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? null : row.dragonTigerConclusion, render: (row: AuctionDisplayRow) => row.kind === "formal" ? "--" : row.dragonTigerConclusion },
+          ...(showDragonTiger ? [{ id: "dragon_tiger", label: "龙虎榜结论", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? null : row.dragonTigerConclusion, render: (row: AuctionDisplayRow) => row.kind === "formal" ? "--" : row.dragonTigerConclusion }] : []),
         ]),
         { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
         ...(viewMode === "preview" ? [
@@ -623,7 +733,7 @@ export function AuctionBoardPage({
       { id: "pattern", label: "昨日形态 / 风险", width: 180, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
       { id: "risk", label: "风险状态", width: 104, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.risk_gate : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <span className="auction-risk" data-risk={row.signal.risk_gate}>{auctionRiskLabels[row.signal.risk_gate]}</span> : "--" },
     ] satisfies RankingColumn<AuctionDisplayRow>[];
-  }, [isObservationView, viewMode]);
+  }, [isObservationView, isReviewList, viewMode]);
   const sortOptions = useMemo(
     () => columns.filter((column) => column.sortValue).map((column) => ({ id: column.id, label: column.label })),
     [columns],
@@ -644,11 +754,20 @@ export function AuctionBoardPage({
     ? { eyebrow: "闭市筛选 · 次交易日观察", heading: "次日观察", notice: "观察池，不是买入信号" }
     : viewMode === "preview"
       ? { eyebrow: "09:15-09:24:59 · 盘前报价参考", heading: "竞价预览", notice: "预览排序仅供观察，未形成正式买入信号" }
+      : viewMode === "review"
+        ? { eyebrow: `策略模拟复盘 · ${snapshot?.data.review_trade_date ?? "最近交易日"}`, heading: "收盘复盘", notice: "仅为策略模拟成交，不代表券商真实交易" }
       : { eyebrow: "Level-1 决策 · 高风险轻仓 · 09:25 正式冻结", heading: "竞价打板", notice: null };
-  const coreCount = allRows.filter((row) => row.kind !== "formal" && row.observation.tier === "core").length;
-  const reserveCount = allRows.filter((row) => row.kind !== "formal" && row.observation.tier === "reserve").length;
-  const mobileLayout = viewMode === "observation"
-    ? closedObservationMobileLayout
+  const observationRowsForCounts = Array.isArray(snapshot?.data.observation_rows) ? snapshot.data.observation_rows : [];
+  const coreCount = observationRowsForCounts.filter((row) => row.observation.tier === "core").length;
+  const reserveCount = observationRowsForCounts.filter((row) => row.observation.tier === "reserve").length;
+  const tradeRowsForCounts = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
+  const reviewRowsForCounts = Array.isArray(snapshot?.data.review_rows) ? snapshot.data.review_rows : [];
+  const mobileLayout = isReviewList
+    ? reviewAuctionMobileLayout
+    : isClosedReview && closedTab === "observation"
+      ? reviewObservationMobileLayout
+      : viewMode === "observation"
+        ? closedObservationMobileLayout
     : viewMode === "preview"
       ? previewObservationMobileLayout
       : formalAuctionMobileLayout;
@@ -675,7 +794,10 @@ export function AuctionBoardPage({
           <dl className="ranking-stats">
             <div><dt>当前阶段</dt><dd>{snapshot ? auctionPhaseLabels[snapshot.phase] : "连接中"}</dd></div>
             <div><dt>刷新档位</dt><dd>{pollingTierLabel(snapshot)}</dd></div>
-            {isObservationView ? <>
+            {isClosedReview ? <>
+              <div><dt>复盘信号</dt><dd>{reviewRowsForCounts.length}</dd></div>
+              <div><dt>模拟持仓</dt><dd>{tradeRowsForCounts.filter((trade) => trade.state !== "closed").length}</dd></div>
+            </> : isObservationView ? <>
               <div><dt>核心池</dt><dd>{coreCount}</dd></div>
               <div><dt>储备池</dt><dd>{reserveCount}</dd></div>
             </> : <>
@@ -685,7 +807,15 @@ export function AuctionBoardPage({
           </dl>
         </header>
 
-        {!isObservationView ? <AuctionPerformance loadPerformance={loadPerformance} refreshKey={performanceRefreshKey} /> : null}
+        {isClosedReview ? (
+          <div className="drawer-tabs auction-closed-tabs" role="tablist" aria-label="收盘策略视图">
+            <button type="button" role="tab" aria-selected={closedTab === "review"} onClick={() => setClosedTab("review")}>今日复盘</button>
+            <button type="button" role="tab" aria-selected={closedTab === "observation"} onClick={() => setClosedTab("observation")}>次日观察</button>
+            <button type="button" role="tab" aria-selected={closedTab === "trades"} onClick={() => setClosedTab("trades")}>交易记录</button>
+          </div>
+        ) : null}
+
+        <AuctionPerformance loadPerformance={loadPerformance} refreshKey={performanceRefreshKey} />
 
         {snapshot?.degraded || error ? (
           <div className="auction-degraded" role="status"><ShieldAlert aria-hidden="true" size={16} /><span>{degradedMessage}</span></div>
@@ -698,12 +828,25 @@ export function AuctionBoardPage({
           </div>
         ) : null}
 
-        <AuctionFilterBar value={filters} sectors={sectors} sort={sort} sortOptions={sortOptions} showFormalFilters={!isObservationView} onChange={setFilters} onSortChange={setSort} />
+        {isTradeView ? (
+          <div className="auction-trade-filters" role="group" aria-label="交易记录筛选">
+            {([
+              ["all", "全部"],
+              ["open", "持仓中"],
+              ["exit_pending", "等待卖出"],
+              ["closed", "已卖出"],
+            ] as const).map(([value, label]) => <button type="button" key={value} data-active={tradeFilter === value} onClick={() => setTradeFilter(value)}>{label}</button>)}
+          </div>
+        ) : <AuctionFilterBar value={filters} sectors={sectors} sort={sort} sortOptions={sortOptions} showFormalFilters={!isObservationView} onChange={setFilters} onSortChange={setSort} />}
 
         {loading && !snapshot ? (
           <div className="ranking-loading" role="status"><Cat aria-hidden="true" size={28} /><span>正在读取竞价策略快照...</span></div>
         ) : !snapshot ? (
           <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>竞价策略暂不可用</h2><p>{error ?? "服务器尚未生成快照"}</p></div></div>
+        ) : isTradeView ? (
+          visibleTrades.length
+            ? <AuctionTradeHistory trades={visibleTrades} />
+            : <div className="ranking-empty">当前筛选下暂无模拟交易记录</div>
         ) : visibleRows.length ? (
           <RankingTable
             rows={visibleRows}
@@ -717,7 +860,7 @@ export function AuctionBoardPage({
             hideMobileSortControls
           />
         ) : (
-          <div className="ranking-empty">{viewMode === "preview" ? "当前层级暂无竞价预览候选" : viewMode === "observation" ? "当前层级暂无次日观察候选" : "当前阶段暂无满足条件的竞价候选"}</div>
+          <div className="ranking-empty">{viewMode === "preview" ? "当前层级暂无竞价预览候选" : isObservationView ? "当前层级暂无次日观察候选" : isReviewList ? "当前交易日暂无正式复盘信号" : "当前阶段暂无满足条件的竞价候选"}</div>
         )}
       </main>
       <StockDrawer
