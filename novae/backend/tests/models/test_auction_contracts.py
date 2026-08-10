@@ -7,6 +7,8 @@ from novae_api.models.auction import (
     AuctionFormalState,
     AuctionScoreBreakdown,
     AuctionSignal,
+    AuctionSimulatedTrade,
+    AuctionTradeState,
     FinalAuctionSnapshot,
 )
 from novae_api.models.common import RiskGate
@@ -110,3 +112,24 @@ def test_incomplete_signal_may_keep_final_snapshot_missing() -> None:
     )
 
     assert signal.final_auction is None
+
+
+def test_simulated_trade_requires_complete_exit_tuple() -> None:
+    with pytest.raises(ValidationError, match="exit fields must be recorded together"):
+        AuctionSimulatedTrade(
+            id="trade-1",
+            signal_id="signal-1",
+            strategy_version="auction-board-v1.4.0",
+            code="600000",
+            exchange="SH",
+            name="浦发银行",
+            state=AuctionTradeState.CLOSED,
+            entry_timestamp=datetime(2026, 8, 3, 1, 30, tzinfo=timezone.utc),
+            entry_price=10.0,
+            highest_price=10.5,
+            exit_timestamp=datetime(2026, 8, 4, 6, 55, tzinfo=timezone.utc),
+            exit_price=None,
+            exit_reason="time_exit",
+            created_at=datetime(2026, 8, 3, 1, 30, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 8, 4, 6, 55, tzinfo=timezone.utc),
+        )

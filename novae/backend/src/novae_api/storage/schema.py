@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -256,5 +256,54 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE auction_outcomes ADD COLUMN exit_timestamp TEXT",
         "ALTER TABLE auction_outcomes ADD COLUMN exit_price REAL",
         "ALTER TABLE auction_outcomes ADD COLUMN exit_reason TEXT",
+    ),
+    12: (
+        """
+        CREATE TABLE auction_simulated_trades (
+            id TEXT PRIMARY KEY,
+            signal_id TEXT NOT NULL UNIQUE REFERENCES auction_signals(id) ON DELETE CASCADE,
+            strategy_version TEXT NOT NULL,
+            code TEXT NOT NULL,
+            exchange TEXT NOT NULL CHECK (exchange IN ('SH', 'SZ')),
+            name TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('open', 'exit_pending', 'closed')),
+            entry_timestamp TEXT NOT NULL,
+            entry_price REAL NOT NULL CHECK (entry_price > 0),
+            highest_price REAL NOT NULL CHECK (highest_price > 0),
+            weakness_confirmations INTEGER NOT NULL DEFAULT 0 CHECK (
+                weakness_confirmations >= 0 AND weakness_confirmations <= 2
+            ),
+            pending_exit_reason TEXT,
+            exit_timestamp TEXT,
+            exit_price REAL CHECK (exit_price IS NULL OR exit_price > 0),
+            exit_reason TEXT,
+            return_pct REAL,
+            holding_trade_days INTEGER NOT NULL DEFAULT 0 CHECK (holding_trade_days >= 0),
+            last_evaluated_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_trades_version_state_entry
+        ON auction_simulated_trades(strategy_version, state, entry_timestamp DESC)
+        """,
+        """
+        CREATE TABLE auction_trade_events (
+            id TEXT PRIMARY KEY,
+            trade_id TEXT NOT NULL REFERENCES auction_simulated_trades(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('entry', 'hold', 'exit_pending', 'exit')),
+            source_timestamp TEXT NOT NULL,
+            reference_price REAL CHECK (reference_price IS NULL OR reference_price > 0),
+            reason TEXT NOT NULL,
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            UNIQUE(trade_id, kind, source_timestamp, reason)
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_trade_events_trade_time
+        ON auction_trade_events(trade_id, source_timestamp ASC)
+        """,
     ),
 }

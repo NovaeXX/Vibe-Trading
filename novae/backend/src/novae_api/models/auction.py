@@ -23,6 +23,19 @@ class AuctionExecutionState(str, Enum):
     UNTRADEABLE = "untradeable"
 
 
+class AuctionTradeState(str, Enum):
+    OPEN = "open"
+    EXIT_PENDING = "exit_pending"
+    CLOSED = "closed"
+
+
+class AuctionTradeEventKind(str, Enum):
+    ENTRY = "entry"
+    HOLD = "hold"
+    EXIT_PENDING = "exit_pending"
+    EXIT = "exit"
+
+
 class LimitPoolKind(str, Enum):
     LIMIT_UP = "limit_up"
     BROKEN = "broken"
@@ -228,6 +241,71 @@ class AuctionExecutionEvent(ContractModel):
     reference_price: float | None = Field(default=None, gt=0)
     reason: str = Field(min_length=1)
     payload: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+    _validate_times = field_validator("source_timestamp", "created_at")(require_timezone)
+
+
+class AuctionSimulatedTrade(ContractModel):
+    id: str = Field(min_length=1)
+    signal_id: str = Field(min_length=1)
+    strategy_version: str = Field(min_length=1)
+    code: str = Field(pattern=r"^\d{6}$")
+    exchange: str = Field(pattern=r"^(SH|SZ)$")
+    name: str = Field(min_length=1, max_length=80)
+    state: AuctionTradeState
+    entry_timestamp: datetime
+    entry_price: float = Field(gt=0)
+    highest_price: float = Field(gt=0)
+    weakness_confirmations: int = Field(default=0, ge=0, le=2)
+    pending_exit_reason: str | None = None
+    exit_timestamp: datetime | None = None
+    exit_price: float | None = Field(default=None, gt=0)
+    exit_reason: str | None = None
+    return_pct: float | None = None
+    holding_trade_days: int = Field(default=0, ge=0)
+    last_evaluated_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    _validate_times = field_validator(
+        "entry_timestamp",
+        "exit_timestamp",
+        "last_evaluated_at",
+        "created_at",
+        "updated_at",
+    )(lambda value: require_timezone(value) if value is not None else value)
+
+    @model_validator(mode="after")
+    def validate_trade_state(self) -> "AuctionSimulatedTrade":
+        exit_values = (self.exit_timestamp, self.exit_price, self.exit_reason)
+        if any(value is not None for value in exit_values) and not all(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("exit fields must be recorded together")
+        if self.state is AuctionTradeState.CLOSED and not all(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("closed trade requires complete exit fields")
+        if self.state is not AuctionTradeState.CLOSED and any(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("open trade cannot contain exit fields")
+        if self.state is AuctionTradeState.EXIT_PENDING and not self.pending_exit_reason:
+            raise ValueError("pending trade requires an exit reason")
+        if self.highest_price < self.entry_price:
+            raise ValueError("highest price cannot be below entry price")
+        return self
+
+
+class AuctionTradeEvent(ContractModel):
+    id: str = Field(min_length=1)
+    trade_id: str = Field(min_length=1)
+    kind: AuctionTradeEventKind
+    source_timestamp: datetime
+    reference_price: float | None = Field(default=None, gt=0)
+    reason: str = Field(min_length=1)
+    evidence: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
     _validate_times = field_validator("source_timestamp", "created_at")(require_timezone)
