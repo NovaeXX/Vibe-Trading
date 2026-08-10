@@ -16,6 +16,7 @@ from novae_api.services.auction_runtime import (
 )
 from novae_api.storage.auction_observations import AuctionObservationStore
 from novae_api.storage.auction_signals import AuctionSignalStore
+from novae_api.storage.auction_trades import AuctionTradeStore
 from novae_api.storage.database import Database
 
 router = APIRouter(tags=["auction"])
@@ -54,13 +55,24 @@ def get_auction_observation_store(request: Request) -> AuctionObservationStore:
     return store
 
 
+def get_auction_trade_store(request: Request) -> AuctionTradeStore:
+    store = getattr(request.app.state, "auction_trade_store", None)
+    if store is None:
+        database = Database(get_settings().database_path)
+        database.initialize()
+        store = AuctionTradeStore(database)
+        request.app.state.auction_trade_store = store
+    return store
+
+
 def get_auction_performance_service(
     request: Request,
     store: AuctionSignalStore = Depends(get_auction_store),
+    trade_store: AuctionTradeStore = Depends(get_auction_trade_store),
 ) -> AuctionPerformanceService:
     service = getattr(request.app.state, "auction_performance_service", None)
     if service is None:
-        service = AuctionPerformanceService(store)
+        service = AuctionPerformanceService(store, trade_store)
         request.app.state.auction_performance_service = service
     return service
 
@@ -83,6 +95,9 @@ def _empty_stage_data(
         "phase": phase.value,
         "view_mode": _view_mode_for_phase(phase),
         "target_trade_date": None,
+        "review_trade_date": None,
+        "review_rows": [],
+        "trade_rows": [],
         "observation_rows": [],
         "rows": [],
         "warnings": [],
@@ -106,6 +121,9 @@ def _snapshot_response(snapshot: AuctionRuntimeSnapshot) -> dict[str, Any]:
             _view_mode_for_phase(AuctionMarketPhase(snapshot_phase)),
         )
         data.setdefault("target_trade_date", None)
+        data.setdefault("review_trade_date", None)
+        data["review_rows"] = list(data.get("review_rows") or [])
+        data["trade_rows"] = list(data.get("trade_rows") or [])
         data["observation_rows"] = list(data.get("observation_rows") or [])
         data["rows"] = list(data.get("rows") or [])
         data["warnings"] = list(data.get("warnings") or [])
@@ -200,6 +218,7 @@ def read_auction_detail(
     code: str = Path(pattern=r"^\d{6}$"),
     strategy_version: str | None = Query(default=None, min_length=1, max_length=80),
     store: AuctionSignalStore = Depends(get_auction_store),
+    trade_store: AuctionTradeStore = Depends(get_auction_trade_store),
 ) -> dict:
     version = strategy_version or get_settings().auction_strategy_version
     signal = next(
@@ -212,8 +231,11 @@ def read_auction_detail(
     )
     if signal is None:
         raise HTTPException(status_code=404, detail="暂无该股票的竞价策略记录")
+    trade = trade_store.get_for_signal(signal.id)
     return {
         "signal": signal,
         "execution_events": store.list_execution_events(signal.id),
         "outcome": store.get_outcome(signal.id),
+        "simulated_trade": trade,
+        "trade_events": trade_store.list_events(trade.id) if trade else [],
     }

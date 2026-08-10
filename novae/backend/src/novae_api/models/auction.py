@@ -386,3 +386,8 @@ class AuctionPerformance(ContractModel):
     untradeable_count: int = Field(ge=0)
     missed_opportunity_rate: float | None = Field(default=None, ge=0, le=100)
     maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
+    completed_trade_count: int = Field(default=0, ge=0)
+    open_trade_count: int = Field(default=0, ge=0)
+    trade_win_rate: float | None = Field(default=None, ge=0, le=100)
+    average_trade_return: float | None = None
+    trade_maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)

@@ -6,6 +6,8 @@ from novae_api.models.auction import (
     AuctionScoreBreakdown,
     AuctionSignal,
     FinalAuctionSnapshot,
+    AuctionSimulatedTrade,
+    AuctionTradeState,
 )
 from novae_api.models.common import RiskGate
 from novae_api.services.auction_performance import AuctionPerformanceService
@@ -95,8 +97,55 @@ class StaticStore:
         return []
 
 
+class StaticTradeStore:
+    def __init__(self, count: int) -> None:
+        self.trades = []
+        for index in range(count):
+            signal = make_signal(index)
+            entry = datetime.combine(
+                signal.trade_date,
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            )
+            return_pct = 2.0 if index % 2 == 0 else -1.0
+            self.trades.append(
+                AuctionSimulatedTrade(
+                    id=f"trade-{index}",
+                    signal_id=signal.id,
+                    strategy_version=signal.strategy_version,
+                    code=signal.code,
+                    exchange=signal.exchange,
+                    name=signal.name,
+                    state=AuctionTradeState.CLOSED,
+                    entry_timestamp=entry,
+                    entry_price=10,
+                    highest_price=10.5,
+                    exit_timestamp=entry + timedelta(days=1),
+                    exit_price=10 * (1 + return_pct / 100),
+                    exit_reason="time_exit",
+                    return_pct=return_pct,
+                    holding_trade_days=1,
+                    created_at=entry,
+                    updated_at=entry + timedelta(days=1),
+                )
+            )
+
+    def list_trades(self, strategy_version=None, *, limit=None):
+        rows = [
+            trade
+            for trade in self.trades
+            if strategy_version is None or trade.strategy_version == strategy_version
+        ]
+        return rows[:limit] if limit is not None else rows
+
+    def list_open(self, strategy_version=None):
+        return []
+
+
 def test_win_rate_is_visible_as_provisional_before_sample_threshold() -> None:
-    result = AuctionPerformanceService(StaticStore(29)).summarize(
+    result = AuctionPerformanceService(
+        StaticStore(29), StaticTradeStore(29)
+    ).summarize(
         "auction-board-v1.0.0"
     )
 
@@ -104,10 +153,14 @@ def test_win_rate_is_visible_as_provisional_before_sample_threshold() -> None:
     assert result.ready is False
     assert result.win_rate_1d == 51.72
     assert result.average_return_1d is not None
+    assert result.completed_trade_count == 29
+    assert result.trade_win_rate == 51.72
 
 
 def test_performance_is_strategy_wide_and_version_isolated() -> None:
-    result = AuctionPerformanceService(StaticStore(30)).summarize(
+    result = AuctionPerformanceService(
+        StaticStore(30), StaticTradeStore(30)
+    ).summarize(
         "auction-board-v1.0.0"
     )
 
@@ -115,6 +168,8 @@ def test_performance_is_strategy_wide_and_version_isolated() -> None:
     assert result.execution_sample_count == 30
     assert result.covered_trade_days == 10
     assert result.ready is True
+    assert result.trade_win_rate == 50.0
+    assert result.average_trade_return == 0.5
     assert result.win_rate_1d == 50.0
     assert result.daily_equal_weight_win_rate == 50.0
     assert not hasattr(result, "symbol")

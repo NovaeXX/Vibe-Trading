@@ -56,6 +56,20 @@ class FakeStore:
         return []
 
 
+class FakeTradeStore:
+    def get_for_signal(self, signal_id):
+        return None
+
+    def list_events(self, trade_id):
+        return []
+
+    def list_trades(self, strategy_version=None, *, limit=None):
+        return []
+
+    def list_open(self, strategy_version=None):
+        return []
+
+
 def observation(
     *,
     code: str = "600001",
@@ -139,6 +153,7 @@ def build_client(
     application.state.auction_observation_store = (
         observation_store or FakeObservationStore()
     )
+    application.state.auction_trade_store = FakeTradeStore()
     application.state.auction_performance_service = FakePerformance()
     application.state.job_authorizer = lambda request: authorized
     return TestClient(application), runtime
@@ -150,6 +165,7 @@ def build_runtime_client(runtime: AuctionRuntime) -> TestClient:
     application.state.auction_runtime = runtime
     application.state.auction_signal_store = FakeStore()
     application.state.auction_observation_store = FakeObservationStore()
+    application.state.auction_trade_store = FakeTradeStore()
     application.state.auction_performance_service = FakePerformance()
     application.state.job_authorizer = lambda request: False
     return TestClient(application)
@@ -182,10 +198,13 @@ def test_initial_snapshot_uses_complete_safe_observation_contract() -> None:
     body = response.json()
     assert body["phase"] == "closed"
     assert body["data"] == {
-            "strategy_version": "auction-board-v1.3.0",
+        "strategy_version": "auction-board-v1.4.0",
         "phase": "closed",
         "view_mode": "observation",
         "target_trade_date": None,
+        "review_trade_date": None,
+        "review_rows": [],
+        "trade_rows": [],
         "observation_rows": [],
         "rows": [],
         "warnings": [],
@@ -236,6 +255,8 @@ def test_degraded_cross_phase_snapshot_preserves_rows_and_marks_origin() -> None
     assert body["data"]["view_mode"] == "formal"
     assert body["data"]["target_trade_date"] == "2026-08-05"
     assert body["data"]["observation_rows"] == []
+    assert body["data"]["review_rows"] == []
+    assert body["data"]["trade_rows"] == []
     assert body["data"]["rows"] == [{"signal": {"code": "600001"}}]
     assert body["data"]["stale_from_phase"] == "auction_final"
     assert body["degraded"] is True
@@ -317,7 +338,7 @@ def test_performance_returns_strategy_level_sample_progress() -> None:
     response = client.get("/api/novae/v1/radar/auction/performance")
 
     assert response.status_code == 200
-    assert response.json()["strategy_version"] == "auction-board-v1.3.0"
+    assert response.json()["strategy_version"] == "auction-board-v1.4.0"
     assert response.json()["ready"] is False
     assert "symbol" not in response.json()
 

@@ -506,10 +506,13 @@ def test_exact_close_switches_to_next_session_observation_without_freeze() -> No
     snapshot = refresher()
 
     assert snapshot["phase"] == AuctionMarketPhase.CLOSED.value
-    assert snapshot["view_mode"] == AuctionViewMode.OBSERVATION.value
+    assert snapshot["view_mode"] == "review"
     assert snapshot["target_trade_date"] == "2026-08-06"
     assert snapshot["rows"] == []
     assert snapshot["observation_rows"]
+    assert snapshot["review_trade_date"] == "2026-08-05"
+    assert snapshot["review_rows"] == []
+    assert snapshot["trade_rows"] == []
     assert observation_store.calls == 1
     assert quotes.calls == 0
     assert freeze_calls == []

@@ -263,6 +263,7 @@ class AuctionExecutionRefresher:
         prepare_signals: Callable[[], object] | None = None,
         outcome_service=None,
         trade_lifecycle=None,
+        trade_store=None,
     ) -> None:
         """Initialize the stage-aware auction snapshot builder.
 
@@ -293,6 +294,7 @@ class AuctionExecutionRefresher:
         self._prepare_signals = prepare_signals
         self._outcome_service = outcome_service
         self._trade_lifecycle = trade_lifecycle
+        self._trade_store = trade_store
         self._frozen_targets: set[date] = set()
         self._outcome_backfilled_dates: set[date] = set()
 
@@ -331,6 +333,20 @@ class AuctionExecutionRefresher:
             self._outcome_backfilled_dates.add(local_date)
 
         if self._observation_store is not None:
+            if (
+                phase is AuctionMarketPhase.CLOSED
+                and view_mode is AuctionViewMode.OBSERVATION
+                and now.astimezone(SHANGHAI_TZ).timetz().replace(tzinfo=None)
+                >= time(15, 0)
+            ):
+                snapshot = self._build_closed_snapshot(
+                    session_dates=session_dates,
+                    observations=self._load_observations(session_dates),
+                )
+                snapshot["warnings"] = list(
+                    dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
+                )
+                return snapshot
             if view_mode in {AuctionViewMode.OBSERVATION, AuctionViewMode.PREVIEW}:
                 observations = self._load_observations(session_dates)
                 snapshot = self._build_observation_snapshot(
@@ -362,6 +378,73 @@ class AuctionExecutionRefresher:
             dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
         )
         return snapshot
+
+    def _build_closed_snapshot(
+        self,
+        *,
+        session_dates: AuctionSessionDates,
+        observations: Sequence[AuctionObservation],
+    ) -> dict[str, Any]:
+        signals = self._store.list_signals(
+            trade_date=session_dates.source_trade_date,
+            strategy_version=self._strategy_version,
+        )
+        quotes: dict[str, Quote] = {}
+        warnings: list[str] = []
+        if signals:
+            symbols = [
+                normalize_symbol(f"{signal.code}.{signal.exchange}")
+                for signal in signals
+            ]
+            try:
+                quote_result = self._quotes.fetch_quotes(symbols)
+            except ProviderError as error:
+                warnings.append(f"收盘复盘行情暂不可用: {error}")
+            else:
+                quotes = quote_result.data
+                warnings.extend(quote_result.warnings)
+        review_rows = []
+        for signal in signals:
+            events = self._store.list_execution_events(signal.id)
+            latest = events[-1] if events else None
+            trade = (
+                self._trade_store.get_for_signal(signal.id)
+                if self._trade_store is not None
+                else None
+            )
+            quote = quotes.get(f"{signal.code}.{signal.exchange}")
+            review_rows.append(
+                {
+                    "signal": signal.model_dump(mode="json"),
+                    "execution_state": latest.state.value if latest else None,
+                    "execution_reason": latest.reason if latest else None,
+                    "quote": quote.model_dump(mode="json") if quote else None,
+                    "trade": trade.model_dump(mode="json") if trade else None,
+                }
+            )
+        trades = (
+            self._trade_store.list_trades(self._strategy_version, limit=200)
+            if self._trade_store is not None
+            else []
+        )
+        return {
+            "strategy_version": self._strategy_version,
+            "phase": AuctionMarketPhase.CLOSED.value,
+            "view_mode": "review",
+            "target_trade_date": session_dates.target_trade_date.isoformat(),
+            "review_trade_date": session_dates.source_trade_date.isoformat(),
+            "review_rows": review_rows,
+            "trade_rows": [trade.model_dump(mode="json") for trade in trades],
+            "observation_rows": [
+                {
+                    "observation": observation.model_dump(mode="json"),
+                    "quote": None,
+                }
+                for observation in observations
+            ],
+            "rows": [],
+            "warnings": list(dict.fromkeys(warnings)),
+        }
 
     def _load_observations(
         self,
@@ -845,5 +928,6 @@ def create_auction_runtime(
             calendar=calendar,
             strategy_version=strategy_version,
         ),
+        trade_store=trade_store,
     )
     return AuctionRuntime(refresh=refresher, calendar=calendar, close=close)
