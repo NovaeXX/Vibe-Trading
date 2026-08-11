@@ -182,6 +182,13 @@ class FinalAuctionSnapshot(ContractModel):
 
     _validate_source_timestamp = field_validator("source_timestamp")(require_timezone)
 
+    @field_validator("volume", "amount", mode="before")
+    @classmethod
+    def legacy_zero_flow_is_missing(cls, value: Any) -> Any:
+        """Read historical zero-flow snapshots as unavailable evidence."""
+
+        return None if value == 0 else value
+
 
 class AuctionScoreBreakdown(ContractModel):
     market_sentiment: float | None = Field(default=None, ge=0, le=20)

@@ -133,3 +133,16 @@ def test_simulated_trade_requires_complete_exit_tuple() -> None:
             created_at=datetime(2026, 8, 3, 1, 30, tzinfo=timezone.utc),
             updated_at=datetime(2026, 8, 4, 6, 55, tzinfo=timezone.utc),
         )
+
+
+def test_final_auction_reads_legacy_zero_flow_as_missing() -> None:
+    snapshot = FinalAuctionSnapshot.model_validate(
+        {
+            **valid_final_auction().model_dump(),
+            "volume": 0,
+            "amount": 0.0,
+        }
+    )
+
+    assert snapshot.volume is None
+    assert snapshot.amount is None
