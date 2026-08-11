@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from novae_api.models.auction import (
@@ -43,6 +43,9 @@ from novae_api.storage.auction_signals import AuctionSignalStore
 from novae_api.storage.database import Database
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+COMPATIBLE_OBSERVATION_VERSIONS = {
+    "auction-board-v1.5.0": "auction-board-v1.4.0",
+}
 
 
 class AuctionViewMode(str, Enum):
@@ -355,13 +358,24 @@ class AuctionExecutionRefresher:
         )
         if existing:
             observations = existing
-        elif self._observation_service is not None:
+        else:
+            compatible_version = COMPATIBLE_OBSERVATION_VERSIONS.get(
+                self._strategy_version
+            )
+            compatible = (
+                self._observation_store.list_for_date(
+                    session_dates.target_trade_date,
+                    compatible_version,
+                )
+                if compatible_version is not None
+                else []
+            )
+            observations = self._clone_compatible_observations(compatible)
+        if not observations and self._observation_service is not None:
             observations = self._observation_service.ensure(
                 session_dates.target_trade_date,
                 session_dates.source_trade_date,
             )
-        else:
-            observations = []
         return [
             observation
             for observation in observations
@@ -370,6 +384,35 @@ class AuctionExecutionRefresher:
                 name=observation.candidate.name,
             )
         ]
+
+    def _clone_compatible_observations(
+        self,
+        observations: Sequence[AuctionObservation],
+    ) -> list[AuctionObservation]:
+        if self._observation_store is None or not observations:
+            return []
+        cloned = [
+            observation.model_copy(
+                update={
+                    "id": str(
+                        uuid5(
+                            NAMESPACE_URL,
+                            ":".join(
+                                (
+                                    "novae-auction-observation",
+                                    self._strategy_version,
+                                    observation.target_trade_date.isoformat(),
+                                    observation.candidate.qualified_symbol,
+                                )
+                            ),
+                        )
+                    ),
+                    "strategy_version": self._strategy_version,
+                }
+            )
+            for observation in observations
+        ]
+        return self._observation_store.upsert_many(cloned)
 
     def _freeze_formal_signals_if_needed(
         self,

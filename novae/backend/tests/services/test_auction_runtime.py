@@ -552,6 +552,23 @@ class ObservationServiceMustNotBuild:
         raise AssertionError("persisted observations must be restored before rebuild")
 
 
+class CompatibleObservationStore:
+    def __init__(self, row: AuctionObservation) -> None:
+        self.row = row
+        self.saved: list[AuctionObservation] = []
+        self.calls: list[tuple[date, str]] = []
+
+    def list_for_date(self, target_trade_date, strategy_version):
+        self.calls.append((target_trade_date, strategy_version))
+        if strategy_version == "auction-board-v1.4.0":
+            return [self.row]
+        return list(self.saved)
+
+    def upsert_many(self, rows):
+        self.saved = list(rows)
+        return self.saved
+
+
 class EmptySignals:
     def __init__(self) -> None:
         self.rows = []
@@ -630,6 +647,39 @@ def test_stage_aware_refresher_uses_persisted_observations_before_upstream_rebui
     assert snapshot["observation_rows"][0]["quote"] is not None
     assert round(snapshot["observation_rows"][0]["quote"]["pct"], 2) == 4.8
     assert quotes.calls == 1
+
+
+def test_stage_refresher_reuses_compatible_observation_pool_before_rebuild() -> None:
+    source = observation().model_copy(
+        update={"strategy_version": "auction-board-v1.4.0"}
+    )
+    observation_store = CompatibleObservationStore(source)
+    refresher = AuctionExecutionRefresher(
+        store=EmptySignals(),
+        observation_store=observation_store,
+        observation_service=ObservationServiceMustNotBuild(),
+        quote_provider=PreviewQuotes(),
+        transaction_provider=StaticTransactions(),
+        strategy_version="auction-board-v1.5.0",
+        calendar=ChinaTradingCalendar(),
+        now=lambda: datetime(2026, 8, 5, 8, 30, tzinfo=SHANGHAI),
+        id_factory=lambda: "event-1",
+    )
+
+    snapshot = refresher()
+
+    assert observation_store.calls == [
+        (date(2026, 8, 5), "auction-board-v1.5.0"),
+        (date(2026, 8, 5), "auction-board-v1.4.0"),
+    ]
+    assert len(observation_store.saved) == 1
+    assert observation_store.saved[0].strategy_version == "auction-board-v1.5.0"
+    assert observation_store.saved[0].candidate == source.candidate
+    assert observation_store.saved[0].evidence == source.evidence
+    assert observation_store.saved[0].created_at == source.created_at
+    assert snapshot["observation_rows"][0]["observation"]["strategy_version"] == (
+        "auction-board-v1.5.0"
+    )
 
 
 def test_persisted_observation_snapshot_hides_non_main_board_candidates() -> None:
