@@ -64,8 +64,8 @@ journalctl -u novae-daily-report.service -n 50 --no-pager
 
 短线页的“竞价打板”使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告等公开数据。系统不会把 Level-1 数据描述为逐笔成交、精确撤单或未匹配买卖量；这些能力只有后续接入合规的券商 Level-2 后才能启用。
 
-- 闭市后根据上一交易日证据生成下一交易日观察池；09:15-09:25 叠加实时行情形成竞价预览；09:25 冻结正式信号；09:30 后只更新执行状态，不倒改正式信号。
-- 同花顺人气榜仅用于扩大热门连板股召回和人气资金评分，最高贡献 10 分，不能绕过正式信号、风险和流动性闸门；涨停原因/强势股来源仍作为独立的题材证据，不与人气排名混用。
+- 闭市后根据上一交易日证据生成下一交易日观察池；09:15-09:25 叠加实时行情形成竞价预览；09:25 冻结正式信号。09:30-10:30 可对风险、市场、板块、昨日板型及实时量价证据完整且尚可成交的候选进行盘中二次确认；只新增执行事件，不倒改 09:25 正式信号。
+- 同花顺人气榜仅用于扩大热门连板股召回和人气资金评分，最高贡献 10 分，不能单独触发正式信号或盘中晋级，也不能绕过风险和流动性闸门；涨停原因/强势股来源仍作为独立的题材证据，不与人气排名混用。
 - 第一次出现可执行信号时记录不可修改的策略模拟买入时间与价格。信号当日不卖出；之后综合 ATR、RSI、MA5、VWAP、量价弱化判断退出，极端风险优先，普通弱化需连续两轮确认；T+1 14:55 仍未触发退出时执行尾盘退出，封死涨停除外，最长持有到 T+3。
 - 所有买入、持仓和卖出均为策略模拟成交，不连接券商交易接口，也不代表真实账户持仓。不可成交或行情过期时不会伪造成交。
 - 09:15-09:25 每 2 秒刷新候选，09:25-09:35 每 1 秒刷新，09:35-10:30 每 4 秒刷新，其他盘中每 20 秒刷新，闭市后每 300 秒检查一次。
@@ -74,14 +74,14 @@ journalctl -u novae-daily-report.service -n 50 --no-pager
 - `GET /api/novae/v1/radar/auction` 返回当前阶段快照。上游异常时保留最后有效数据和原 `updated_at`；跨阶段旧快照通过 `data.stale_from_phase` 与 `data.warnings` 明示来源，且 `degraded=true`。
 - `GET /api/novae/v1/radar/auction/observations/{code}` 返回个股最近的竞价观察证据；`GET /api/novae/v1/radar/auction/performance` 返回策略级样本进度与胜率。
 - 收盘快照同时返回当日复盘、次日观察和模拟交易记录；龙虎榜证据保留在个股详情，不占用收盘卡片的主判断区。
-- 胜率只统计整个 `auction-board-v1.4.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且完成 30 笔模拟交易后标记为正式统计；积累期仍显示样本进度和试算结果。
+- 胜率只统计整个 `auction-board-v1.5.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且完成 30 笔模拟交易后标记为正式统计；积累期仍显示样本进度和试算结果。
 - 旧版本信号保留为历史证据，但不会被追溯转换为模拟交易，避免制造不存在的买卖记录。
 
 生产环境必须显式配置：
 
 ```bash
 NOVAE_AUCTION_RUNTIME_ENABLED=true
-NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.4.0
+NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.5.0
 NOVAE_AUCTION_CANDIDATE_LIMIT=80
 ```
 
@@ -94,5 +94,7 @@ curl -fsS http://127.0.0.1:8770/api/novae/v1/radar/auction
 curl -fsS http://127.0.0.1:8770/api/novae/v1/radar/auction/performance
 journalctl -u novae-api.service -n 100 --no-pager
 ```
+
+需要紧急停止盘中晋级时，原子切回不含该功能的上一 release 的 `backend`、`frontend` 和 `deploy` 软链接并重启 `novae-api.service`；仅修改策略版本号不会停用代码。需要停止整个竞价后台时设置 `NOVAE_AUCTION_RUNTIME_ENABLED=false`。旧版本信号和模拟交易保留在数据库中，不做追溯改写。
 
 IP 证书要求 Certbot 5.4 或更高版本。服务器使用 `/opt/novae/certbot-ip` 独立虚拟环境，避免影响系统 Certbot；首次签发使用 webroot `/var/www/html`，续期成功后由 Certbot deploy hook 重载 Nginx。

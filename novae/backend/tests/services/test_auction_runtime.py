@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from threading import Event, Thread
 from zoneinfo import ZoneInfo
 
 from novae_api.models.auction import (
@@ -28,11 +29,13 @@ from novae_api.services.auction_runtime import (
     phase_for,
     view_mode_for,
 )
+from novae_api.services.auction_trade_lifecycle import AuctionTradeLifecycle
 from novae_api.services.trading_calendar import (
     ChinaTradingCalendar,
     resolve_auction_session_dates,
 )
 from novae_api.storage.auction_signals import AuctionSignalStore
+from novae_api.storage.auction_trades import AuctionTradeStore
 from novae_api.storage.database import Database
 
 
@@ -107,6 +110,39 @@ def test_runtime_keeps_last_snapshot_when_refresh_fails() -> None:
     assert second.data == first.data
     assert second.degraded is True
     assert second.last_error == "provider unavailable"
+
+
+def test_runtime_serializes_background_and_manual_refreshes() -> None:
+    entered = Event()
+    release = Event()
+    calls = 0
+    active = 0
+    maximum_active = 0
+
+    def refresh():
+        nonlocal calls, active, maximum_active
+        calls += 1
+        active += 1
+        maximum_active = max(maximum_active, active)
+        if calls == 1:
+            entered.set()
+            assert release.wait(timeout=2)
+        active -= 1
+        return {"rows": [calls]}
+
+    runtime = AuctionRuntime(refresh=refresh)
+    first = Thread(target=runtime.refresh_once)
+    second = Thread(target=runtime.refresh_once)
+
+    first.start()
+    assert entered.wait(timeout=2)
+    second.start()
+    release.set()
+    first.join(timeout=2)
+    second.join(timeout=2)
+
+    assert maximum_active == 1
+    assert calls == 2
 
 
 def test_runtime_uses_exchange_calendar_for_outer_phase_and_closed_cadence() -> None:
@@ -290,6 +326,150 @@ def test_execution_refresher_never_fetches_transactions_outside_execution_window
 
     assert snapshot["phase"] == AuctionMarketPhase.EARLY_INTRADAY.value
     assert transactions.calls == 0
+
+
+def test_early_intraday_refresher_promotes_confirmed_weak_signal_once(tmp_path) -> None:
+    moment = datetime(2026, 8, 3, 1, 40, tzinfo=timezone.utc)
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionSignalStore(database)
+    weak = frozen_signal().model_copy(
+        update={
+            "score": 40,
+            "formal_state": AuctionFormalState.WEAK,
+            "breakdown": frozen_signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 13.5,
+                    "sector_strength": 7,
+                    "previous_board": 12.5,
+                    "final_auction": 3,
+                    "popularity_fund": 4,
+                    "total": 40,
+                }
+            ),
+        }
+    )
+    store.insert_signal_once(weak)
+
+    class PromotionQuotes:
+        def fetch_quotes(self, symbols):
+            return ProviderResult(
+                source="promotion-quotes",
+                as_of=moment,
+                data={
+                    symbols[0].qualified: Quote(
+                        code=weak.code,
+                        exchange=weak.exchange,
+                        name=weak.name,
+                        price=10.68,
+                        pct=6.8,
+                        previous_close=10,
+                        open=10.3,
+                        high=10.72,
+                        low=10.25,
+                        limit_up=11,
+                        turnover=3.2,
+                        volume_ratio=1.6,
+                        timestamp=moment,
+                    )
+                },
+            )
+
+    transactions = StaticTransactions()
+    ids = iter(("promotion-event-1", "promotion-event-2"))
+    refresher = AuctionExecutionRefresher(
+        store=store,
+        quote_provider=PromotionQuotes(),
+        transaction_provider=transactions,
+        strategy_version="auction-board-v1.0.0",
+        now=lambda: moment,
+        id_factory=ids.__next__,
+    )
+
+    first = refresher()
+    second = refresher()
+
+    assert first["rows"][0]["execution_state"] == "allow"
+    assert second["rows"][0]["execution_state"] == "allow"
+    events = store.list_execution_events(weak.id)
+    assert len(events) == 1
+    assert events[0].payload["trigger_path"] == "intraday_promotion"
+    assert transactions.calls == 0
+
+
+def test_intraday_promotion_creates_simulated_trade_on_next_refresh(tmp_path) -> None:
+    moment = datetime(2026, 8, 3, 1, 40, tzinfo=timezone.utc)
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    signal_store = AuctionSignalStore(database)
+    trade_store = AuctionTradeStore(database)
+    weak = frozen_signal().model_copy(
+        update={
+            "score": 40,
+            "formal_state": AuctionFormalState.WEAK,
+            "breakdown": frozen_signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 13.5,
+                    "sector_strength": 7,
+                    "previous_board": 12.5,
+                    "final_auction": 3,
+                    "popularity_fund": 4,
+                    "total": 40,
+                }
+            ),
+        }
+    )
+    signal_store.insert_signal_once(weak)
+
+    class PromotionQuotes:
+        def fetch_quotes(self, symbols):
+            return ProviderResult(
+                source="promotion-quotes",
+                as_of=moment,
+                data={
+                    symbols[0].qualified: Quote(
+                        code=weak.code,
+                        exchange=weak.exchange,
+                        name=weak.name,
+                        price=10.68,
+                        pct=6.8,
+                        previous_close=10,
+                        open=10.3,
+                        high=10.72,
+                        low=10.25,
+                        limit_up=11,
+                        turnover=3.2,
+                        volume_ratio=1.6,
+                        timestamp=moment,
+                    )
+                },
+            )
+
+    quotes = PromotionQuotes()
+    lifecycle = AuctionTradeLifecycle(
+        signal_store=signal_store,
+        trade_store=trade_store,
+        quote_provider=quotes,
+        strategy_version=weak.strategy_version,
+    )
+    refresher = AuctionExecutionRefresher(
+        store=signal_store,
+        quote_provider=quotes,
+        transaction_provider=StaticTransactions(),
+        strategy_version=weak.strategy_version,
+        now=lambda: moment,
+        id_factory=iter(("promotion-event", "unused-event")).__next__,
+        trade_store=trade_store,
+        trade_lifecycle=lifecycle,
+    )
+
+    first = refresher()
+    second = refresher()
+
+    assert first["rows"][0]["execution_state"] == "allow"
+    assert first["rows"][0]["trade"] is None
+    assert second["rows"][0]["trade"]["state"] == "open"
+    assert second["rows"][0]["trade"]["entry_price"] == 10.68
 
 
 def test_closed_refresher_backfills_strategy_outcomes_once_per_day(tmp_path) -> None:

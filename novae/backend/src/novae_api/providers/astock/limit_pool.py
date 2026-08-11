@@ -134,7 +134,9 @@ class EastmoneyLimitPoolProvider:
             first_seal=_format_time(raw.get(first_key)),
             last_seal=_format_time(raw.get("lbt")),
             seal_fund=_number(raw.get("fund")),
-            break_times=_integer(raw.get("zbc") or raw.get("oc")),
+            break_times=_integer(
+                raw.get("zbc") if "zbc" in raw else raw.get("oc")
+            ),
             amplitude=_number(raw.get("zf")),
             speed=_number(raw.get("zs")),
             industry=str(raw.get("hybk") or "").strip() or None,

@@ -32,8 +32,8 @@ export interface FinalAuctionSnapshot {
   price: number;
   previous_close: number;
   limit_up: number;
-  volume: number;
-  amount: number;
+  volume: number | null;
+  amount: number | null;
   source: string;
 }
 

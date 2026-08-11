@@ -137,31 +137,42 @@ def _previous_board_score(value: AuctionScoreInput) -> tuple[float | None, str |
     return round(score, 4), None
 
 
-def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+def _final_auction_components(
+    value: AuctionScoreInput,
+) -> tuple[list[tuple[float, float]], str | None]:
     snapshot = value.final_auction
     if snapshot is None:
-        return None, "缺少最终竞价快照"
+        return [], "缺少最终竞价快照"
     if snapshot.previous_close <= 0:
-        return None, "最终竞价昨收无效"
-    if value.yesterday_amount is None or value.yesterday_amount <= 0:
-        return None, "缺少昨日成交额"
-    if value.float_shares is None or value.float_shares <= 0:
-        return None, "缺少流通股本"
+        return [], "最终竞价昨收无效"
     change_pct = (snapshot.price / snapshot.previous_close - 1) * 100
-    amount_ratio = snapshot.amount / value.yesterday_amount
-    volume_ratio = snapshot.volume / value.float_shares
-    components = [
-        (_auction_change_score(change_pct), 8),
-        (_scale(amount_ratio, 0, 0.1, 7), 7),
-        (_scale(volume_ratio, 0, 0.02, 5), 5),
-    ]
+    components = [(_auction_change_score(change_pct), 8.0)]
+    if (
+        snapshot.amount is not None
+        and value.yesterday_amount is not None
+        and value.yesterday_amount > 0
+    ):
+        amount_ratio = snapshot.amount / value.yesterday_amount
+        components.append((_scale(amount_ratio, 0, 0.1, 7), 7.0))
+    if (
+        snapshot.volume is not None
+        and value.float_shares is not None
+        and value.float_shares > 0
+    ):
+        volume_ratio = snapshot.volume / value.float_shares
+        components.append((_scale(volume_ratio, 0, 0.02, 5), 5.0))
     if value.sector_change_pct is not None:
-        components.append((_scale(change_pct - value.sector_change_pct, -1, 3, 5), 5))
-    score = (
-        sum(points for points, _ in components)
-        * 25
-        / sum(weight for _, weight in components)
-    )
+        components.append(
+            (_scale(change_pct - value.sector_change_pct, -1, 3, 5), 5.0)
+        )
+    return components, None
+
+
+def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    components, error = _final_auction_components(value)
+    if error is not None:
+        return None, error
+    score = sum(points for points, _ in components)
     return round(score, 4), None
 
 
@@ -218,6 +229,21 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
     }
     if value.sector_change_pct is None and scores["final_auction"] is not None:
         auxiliary_missing["final_auction_relative"] = "缺少板块竞价涨幅"
+    if value.final_auction is not None:
+        if value.final_auction.amount is None:
+            auxiliary_missing["final_auction_amount"] = "缺少最终竞价成交额"
+        if value.final_auction.volume is None:
+            auxiliary_missing["final_auction_volume"] = "缺少最终竞价成交量"
+        if (
+            value.final_auction.amount is not None
+            and (value.yesterday_amount is None or value.yesterday_amount <= 0)
+        ):
+            auxiliary_missing["final_auction_amount_ratio"] = "缺少昨日成交额，无法计算竞价金额比"
+        if (
+            value.final_auction.volume is not None
+            and (value.float_shares is None or value.float_shares <= 0)
+        ):
+            auxiliary_missing["final_auction_volume_ratio"] = "缺少流通股本，无法计算竞价量比"
 
     coverage = sum(
         weight
@@ -229,10 +255,9 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
         )
         if scores[name] is not None
     )
-    if scores["final_auction"] is not None:
-        coverage += 20
-        if value.sector_change_pct is not None:
-            coverage += 5
+    if scores["final_auction"] is not None and value.final_auction is not None:
+        final_components, _ = _final_auction_components(value)
+        coverage += sum(maximum for _, maximum in final_components)
     missing = {**critical_missing, **auxiliary_missing}
     return AuctionScoreBreakdown(
         **scores,

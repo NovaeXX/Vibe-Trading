@@ -7,6 +7,7 @@ from novae_api.models.auction import (
     AuctionSignal,
     TradePrint,
 )
+from novae_api.models.common import RiskGate
 from novae_api.models.market import Quote
 
 
@@ -17,6 +18,27 @@ class AuctionExecutionDecision:
     reference_price: float | None
     reason: str
     payload: dict[str, float | bool | str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class IntradayPromotionPolicy:
+    """Named thresholds for the versioned early-session promotion path."""
+
+    passed_minimum_pct: float = 4.0
+    caution_minimum_pct: float = 6.0
+    passed_minimum_base_score: float = 27.0
+    caution_minimum_base_score: float = 32.0
+    minimum_market_score: float = 10.0
+    minimum_sector_score: float = 4.0
+    minimum_previous_board_score: float = 9.0
+    minimum_price_vs_auction_pct: float = 1.5
+    minimum_volume_ratio: float = 1.15
+    minimum_turnover_pct: float = 2.0
+    maximum_pullback_from_high_pct: float = 1.8
+    limit_up_proximity: float = 0.999
+
+
+INTRADAY_PROMOTION_POLICY_V1_5 = IntradayPromotionPolicy()
 
 
 def _sell_pressure(prints: list[TradePrint]) -> float | None:
@@ -78,6 +100,14 @@ def evaluate_execution(
             now=now,
             reason="开盘行情字段不完整",
             payload={"data_delayed": True},
+        )
+    if quote.limit_up in (None, 0):
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="缺少涨停价，无法确认当前仍可成交",
+            payload={"data_delayed": False},
         )
 
     age_seconds = max(0.0, (now - quote.timestamp).total_seconds())
@@ -154,6 +184,233 @@ def evaluate_execution(
         now=now,
         reason="开盘价格与成交压力确认，可按轻仓计划执行",
         payload=payload,
+    )
+
+
+def evaluate_intraday_promotion(
+    signal: AuctionSignal,
+    quote: Quote | None,
+    *,
+    now: datetime,
+    freshness_seconds: float,
+    policy: IntradayPromotionPolicy = INTRADAY_PROMOTION_POLICY_V1_5,
+) -> AuctionExecutionDecision:
+    """Promote a pre-open candidate after fresh, tradeable live confirmation.
+
+    Args:
+        signal: Frozen 09:25 signal used as the auditable pre-open baseline.
+        quote: Current Level-1 quote for tradeability and momentum checks.
+        now: Timezone-aware evaluation time.
+        freshness_seconds: Expected quote cadence for stale-data rejection.
+        policy: Versioned thresholds for this promotion path.
+
+    Returns:
+        A wait, allow, or untradeable decision with auditable evidence.
+
+    Raises:
+        ValueError: If ``now`` is naive or the freshness threshold is invalid.
+    """
+
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("execution clock must include timezone")
+    if freshness_seconds <= 0:
+        raise ValueError("freshness_seconds must be positive")
+    if signal.formal_state in {
+        AuctionFormalState.BLOCKED,
+        AuctionFormalState.UNTRADEABLE,
+    } or signal.risk_gate is RiskGate.BLOCKED:
+        return _decision(
+            AuctionExecutionState.UNTRADEABLE,
+            quote=quote,
+            now=now,
+            reason="风险闸门阻断，不能盘中晋级",
+        )
+    if signal.formal_state is AuctionFormalState.INCOMPLETE:
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="竞价基准不完整，暂不允许盘中晋级",
+        )
+    if (
+        quote is None
+        or quote.price in (None, 0)
+        or quote.timestamp is None
+        or quote.high in (None, 0)
+        or quote.limit_up in (None, 0)
+    ):
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="盘中行情字段不完整",
+            payload={"data_delayed": True, "trigger_path": "intraday_promotion"},
+        )
+
+    age_seconds = max(0.0, (now - quote.timestamp).total_seconds())
+    pct = quote.pct
+    if pct is None and quote.previous_close not in (None, 0):
+        pct = (quote.price / quote.previous_close - 1) * 100
+    payload: dict[str, float | bool | str | None] = {
+        "trigger_path": "intraday_promotion",
+        "quote_age_seconds": round(age_seconds, 3),
+        "live_pct": round(pct, 4) if pct is not None else None,
+        "volume_ratio": quote.volume_ratio,
+        "turnover": quote.turnover,
+        "data_delayed": age_seconds > freshness_seconds * 2,
+    }
+    if payload["data_delayed"]:
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="盘中行情延迟，暂停晋级判断",
+            payload=payload,
+        )
+    if quote.price >= quote.limit_up * policy.limit_up_proximity:
+        return _decision(
+            AuctionExecutionState.UNTRADEABLE,
+            quote=quote,
+            now=now,
+            reason="已封涨停，Level-1 无法确认可成交排位，不补记买入",
+            payload=payload,
+        )
+    if signal.final_auction is None or pct is None:
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="缺少竞价基准或实时涨幅",
+            payload=payload,
+        )
+
+    price_vs_auction = (quote.price / signal.final_auction.price - 1) * 100
+    pullback_from_high = (quote.high - quote.price) / quote.high * 100
+    required_scores = (
+        signal.breakdown.market_sentiment,
+        signal.breakdown.sector_strength,
+        signal.breakdown.previous_board,
+    )
+    if any(value is None for value in required_scores):
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="盘中晋级所需的市场、板块或板型证据不完整",
+            payload=payload,
+        )
+    base_score = sum(required_scores) + (signal.breakdown.popularity_fund or 0)
+    payload.update(
+        {
+            "price_vs_auction_pct": round(price_vs_auction, 4),
+            "pullback_from_high_pct": round(pullback_from_high, 4),
+            "preopen_base_score": round(base_score, 4),
+        }
+    )
+
+    minimum_pct = (
+        policy.caution_minimum_pct
+        if signal.risk_gate is RiskGate.CAUTION
+        else policy.passed_minimum_pct
+    )
+    minimum_base = (
+        policy.caution_minimum_base_score
+        if signal.risk_gate is RiskGate.CAUTION
+        else policy.passed_minimum_base_score
+    )
+    payload.update(
+        {
+            "minimum_live_pct": minimum_pct,
+            "minimum_preopen_base_score": minimum_base,
+            "minimum_market_score": policy.minimum_market_score,
+            "minimum_sector_score": policy.minimum_sector_score,
+            "minimum_previous_board_score": policy.minimum_previous_board_score,
+            "minimum_price_vs_auction_pct": policy.minimum_price_vs_auction_pct,
+            "minimum_volume_ratio": policy.minimum_volume_ratio,
+            "minimum_turnover_pct": policy.minimum_turnover_pct,
+            "maximum_pullback_from_high_pct": policy.maximum_pullback_from_high_pct,
+        }
+    )
+    market_confirmed = (
+        signal.breakdown.market_sentiment >= policy.minimum_market_score
+    )
+    sector_confirmed = (
+        signal.breakdown.sector_strength >= policy.minimum_sector_score
+    )
+    board_confirmed = (
+        signal.breakdown.previous_board >= policy.minimum_previous_board_score
+    )
+    flow_confirmed = (
+        quote.volume_ratio is not None
+        and quote.volume_ratio >= policy.minimum_volume_ratio
+    ) or (
+        quote.turnover is not None
+        and quote.turnover >= policy.minimum_turnover_pct
+    )
+    near_high = pullback_from_high <= policy.maximum_pullback_from_high_pct
+
+    if not (
+        base_score >= minimum_base
+        and market_confirmed
+        and sector_confirmed
+        and board_confirmed
+        and pct >= minimum_pct
+        and price_vs_auction >= policy.minimum_price_vs_auction_pct
+        and flow_confirmed
+        and near_high
+    ):
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="盘中量价、板型或市场条件尚未共同确认",
+            payload=payload,
+        )
+    return _decision(
+        AuctionExecutionState.ALLOW,
+        quote=quote,
+        now=now,
+        reason="盘中强势二次确认，可按轻仓策略模拟买入",
+        payload=payload,
+    )
+
+
+def evaluate_current_execution(
+    signal: AuctionSignal,
+    quote: Quote | None,
+    prints: list[TradePrint],
+    *,
+    now: datetime,
+    freshness_seconds: float,
+    opening_window: bool,
+) -> AuctionExecutionDecision:
+    """Select the execution path without mutating the frozen signal.
+
+    Args:
+        signal: Frozen 09:25 signal and its pre-open evidence.
+        quote: Current Level-1 quote.
+        prints: Available opening transaction evidence for formal triggers.
+        now: Timezone-aware evaluation time.
+        freshness_seconds: Expected quote cadence for stale-data rejection.
+        opening_window: Whether opening transaction evidence remains authoritative.
+
+    Returns:
+        The formal-trigger execution decision or intraday promotion decision.
+    """
+
+    if opening_window and signal.formal_state is AuctionFormalState.TRIGGERED:
+        return evaluate_execution(
+            signal,
+            quote,
+            prints,
+            now=now,
+            freshness_seconds=freshness_seconds,
+        )
+    return evaluate_intraday_promotion(
+        signal,
+        quote,
+        now=now,
+        freshness_seconds=freshness_seconds,
     )
 
 

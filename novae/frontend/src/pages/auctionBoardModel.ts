@@ -23,6 +23,12 @@ export const formalStateLabels: Record<AuctionFormalState, string> = {
   incomplete: "数据待完整",
 };
 
+export function auctionSignalLabel(
+  state: AuctionFormalState,
+): string {
+  return formalStateLabels[state];
+}
+
 export const executionStateLabels: Record<AuctionExecutionState, string> = {
   allow: "执行条件已确认",
   wait: "等待确认",

@@ -162,3 +162,58 @@ def test_universe_keeps_only_shanghai_and_shenzhen_main_board_candidates() -> No
 
     assert {row.qualified_symbol for row in rows} == {"600001.SH", "002001.SZ"}
     assert all(normalize_symbol(row.qualified_symbol).board is Board.MAIN for row in rows)
+
+
+def test_pool_mapper_preserves_zero_break_times() -> None:
+    from novae_api.providers.astock.limit_pool import EastmoneyLimitPoolProvider
+
+    item = EastmoneyLimitPoolProvider._map_item(
+        LimitPoolKind.LIMIT_UP,
+        {
+            "c": "002345",
+            "n": "潮宏基",
+            "p": 11650,
+            "zdp": 10.0,
+            "amount": 393_649_408,
+            "ltsz": 10_103_222_102.25,
+            "hs": 4.0,
+            "lbc": 1,
+            "fbt": 95715,
+            "fund": 73_898_687,
+            "zbc": 0,
+            "hybk": "饰品",
+        },
+    )
+
+    assert item is not None
+    assert item.break_times == 0
+
+
+def test_universe_merge_fills_missing_board_evidence_from_later_pool() -> None:
+    candidates = {}
+    first = LimitPoolItem(
+        kind=LimitPoolKind.LIMIT_UP,
+        code="600001",
+        exchange="SH",
+        name="测试股份",
+        price=10,
+        limit_days=1,
+        break_times=None,
+        seal_fund=None,
+    )
+    later = first.model_copy(
+        update={
+            "kind": LimitPoolKind.PREVIOUS_LIMIT_UP,
+            "break_times": 0,
+            "seal_fund": 20_000_000,
+            "board_stat": "2天2板",
+        }
+    )
+
+    AuctionUniverseService._merge_pool_item(candidates, first, "previous_limit_up")
+    AuctionUniverseService._merge_pool_item(candidates, later, "previous_pool")
+
+    merged = candidates["600001.SH"]
+    assert merged.break_times == 0
+    assert merged.seal_fund == 20_000_000
+    assert merged.board_stat == "2天2板"

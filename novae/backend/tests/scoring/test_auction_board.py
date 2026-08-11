@@ -178,29 +178,33 @@ def test_blocked_and_untradeable_precede_final_auction_completeness() -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "replacement"),
+    ("field", "replacement", "missing_key"),
     [
-        ("yesterday_amount", None),
-        ("yesterday_amount", 0),
-        ("float_shares", None),
-        ("float_shares", 0),
+        ("yesterday_amount", None, "final_auction_amount_ratio"),
+        ("yesterday_amount", 0, "final_auction_amount_ratio"),
+        ("float_shares", None, "final_auction_volume_ratio"),
+        ("float_shares", 0, "final_auction_volume_ratio"),
     ],
 )
-def test_missing_final_auction_comparison_bases_are_critical(
+def test_missing_final_auction_comparison_bases_keep_price_evidence(
     field: str,
     replacement: float | None,
+    missing_key: str,
 ) -> None:
     result = score_auction_candidate(
         replace(score_input(), **{field: replacement})
     )
 
-    assert result.final_auction is None
-    assert "final_auction" in result.critical_missing_reasons
+    assert result.final_auction is not None
+    assert result.final_auction > 0
+    assert missing_key in result.auxiliary_missing_reasons
+    assert not result.critical_missing_reasons
+    assert result.coverage_pct < 100
     assert classify_formal_state(
         result,
         risk_gate=RiskGate.PASSED,
         complete=True,
-    ) is AuctionFormalState.INCOMPLETE
+    ) is not AuctionFormalState.INCOMPLETE
 
 
 def test_missing_auxiliary_sector_does_not_raise_or_trigger() -> None:

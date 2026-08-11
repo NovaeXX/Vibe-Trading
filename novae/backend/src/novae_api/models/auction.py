@@ -176,8 +176,8 @@ class FinalAuctionSnapshot(ContractModel):
     price: float = Field(gt=0)
     previous_close: float = Field(gt=0)
     limit_up: float = Field(gt=0)
-    volume: float = Field(ge=0)
-    amount: float = Field(ge=0)
+    volume: float | None = Field(default=None, gt=0)
+    amount: float | None = Field(default=None, gt=0)
     source: str = Field(min_length=1)
 
     _validate_source_timestamp = field_validator("source_timestamp")(require_timezone)

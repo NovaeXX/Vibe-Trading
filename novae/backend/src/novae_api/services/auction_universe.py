@@ -196,10 +196,28 @@ class AuctionUniverseService:
     ) -> None:
         existing = candidates.get(item.qualified_symbol)
         if existing is not None:
+            evidence_fields = (
+                "previous_limit_days",
+                "first_seal",
+                "seal_fund",
+                "break_times",
+                "amount",
+                "float_cap",
+                "turnover",
+                "board_stat",
+            )
             candidates[item.qualified_symbol] = existing.model_copy(
                 update={
                     "sources": list(dict.fromkeys((*existing.sources, source))),
                     "industry": existing.industry or item.industry,
+                    **{
+                        field: (
+                            getattr(existing, field)
+                            if getattr(existing, field) is not None
+                            else getattr(item, field if field != "previous_limit_days" else "limit_days")
+                        )
+                        for field in evidence_fields
+                    },
                 }
             )
             return

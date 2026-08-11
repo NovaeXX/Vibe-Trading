@@ -1,5 +1,7 @@
 from datetime import date, datetime, timezone
 
+import pytest
+
 from novae_api.models.auction import (
     AuctionExecutionState,
     AuctionFormalState,
@@ -10,6 +12,7 @@ from novae_api.models.auction import (
 )
 from novae_api.models.common import RiskGate
 from novae_api.models.market import Quote
+import novae_api.services.auction_execution as execution_module
 from novae_api.services.auction_execution import (
     AuctionExecutionTracker,
     evaluate_execution,
@@ -163,3 +166,157 @@ def test_cancel_is_terminal_for_the_trading_day() -> None:
 
     assert tracker.apply("signal-1", cancel).state is AuctionExecutionState.CANCEL
     assert tracker.apply("signal-1", allow).state is AuctionExecutionState.CANCEL
+
+
+def test_weak_signal_can_promote_when_early_intraday_strength_is_confirmed() -> None:
+    candidate = signal(AuctionFormalState.WEAK).model_copy(
+        update={
+            "score": 40,
+            "breakdown": signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 13.5,
+                    "sector_strength": 7,
+                    "previous_board": 12.5,
+                    "final_auction": 3,
+                    "popularity_fund": 4,
+                    "total": 40,
+                }
+            ),
+        }
+    )
+    live = quote(price=10.68).model_copy(
+        update={
+            "pct": 6.8,
+            "high": 10.72,
+            "turnover": 3.2,
+            "volume_ratio": 1.6,
+        }
+    )
+
+    decision = execution_module.evaluate_intraday_promotion(
+        candidate,
+        live,
+        now=NOW,
+        freshness_seconds=4,
+    )
+
+    assert decision.state is AuctionExecutionState.ALLOW
+    assert decision.payload["trigger_path"] == "intraday_promotion"
+
+
+def test_intraday_promotion_never_backfills_a_stock_already_at_limit_up() -> None:
+    candidate = signal(AuctionFormalState.WEAK).model_copy(
+        update={
+            "score": 40,
+            "breakdown": signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 13.5,
+                    "sector_strength": 7,
+                    "previous_board": 12.5,
+                    "final_auction": 3,
+                    "popularity_fund": 4,
+                    "total": 40,
+                }
+            ),
+        }
+    )
+    sealed = quote(price=11).model_copy(
+        update={"pct": 10, "high": 11, "turnover": 4, "volume_ratio": 2}
+    )
+
+    decision = execution_module.evaluate_intraday_promotion(
+        candidate,
+        sealed,
+        now=NOW,
+        freshness_seconds=4,
+    )
+
+    assert decision.state is AuctionExecutionState.UNTRADEABLE
+    assert "涨停" in decision.reason
+
+
+@pytest.mark.parametrize(
+    ("signal_update", "quote_update"),
+    [
+        ({"sector_strength": None}, {}),
+        ({}, {"high": None}),
+        ({}, {"limit_up": None}),
+    ],
+)
+def test_intraday_promotion_requires_complete_tradeability_evidence(
+    signal_update: dict[str, float | None],
+    quote_update: dict[str, float | None],
+) -> None:
+    candidate = signal(AuctionFormalState.WEAK).model_copy(
+        update={
+            "score": 40,
+            "breakdown": signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 13.5,
+                    "sector_strength": 7,
+                    "previous_board": 12.5,
+                    "final_auction": 3,
+                    "popularity_fund": 4,
+                    "total": 40,
+                    **signal_update,
+                }
+            ),
+        }
+    )
+    live = quote(price=10.68).model_copy(
+        update={
+            "pct": 6.8,
+            "high": 10.72,
+            "turnover": 3.2,
+            "volume_ratio": 1.6,
+            **quote_update,
+        }
+    )
+
+    decision = execution_module.evaluate_intraday_promotion(
+        candidate,
+        live,
+        now=NOW,
+        freshness_seconds=4,
+    )
+
+    assert decision.state is AuctionExecutionState.WAIT
+
+
+def test_formal_execution_waits_when_limit_up_price_is_missing() -> None:
+    live = quote().model_copy(update={"limit_up": None})
+
+    decision = evaluate_execution(
+        signal(),
+        live,
+        prints(),
+        now=NOW,
+        freshness_seconds=2,
+    )
+
+    assert decision.state is AuctionExecutionState.WAIT
+    assert "涨停价" in decision.reason
+
+
+def test_formal_signal_uses_intraday_promotion_after_opening_window() -> None:
+    candidate = signal(AuctionFormalState.TRIGGERED)
+    live = quote(price=10.68).model_copy(
+        update={
+            "pct": 6.8,
+            "high": 10.72,
+            "turnover": 3.2,
+            "volume_ratio": 1.6,
+        }
+    )
+
+    decision = execution_module.evaluate_current_execution(
+        candidate,
+        live,
+        [],
+        now=NOW,
+        freshness_seconds=4,
+        opening_window=False,
+    )
+
+    assert decision.state is AuctionExecutionState.ALLOW
+    assert decision.payload["trigger_path"] == "intraday_promotion"

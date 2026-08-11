@@ -50,6 +50,7 @@ import { formatNumber, formatPct, movementClass } from "../lib/format";
 import {
   auctionPhaseLabels,
   auctionRiskLabels,
+  auctionSignalLabel,
   closedObservationMobileLayout,
   executionStateLabels,
   formalAuctionMobileLayout,
@@ -213,7 +214,7 @@ function AuctionFilterBar({
 }
 
 function AuctionStatus({ state }: { state: AuctionFormalState }) {
-  return <span className="auction-state" data-state={state}>{formalStateLabels[state]}</span>;
+  return <span className="auction-state" data-state={state}>{auctionSignalLabel(state)}</span>;
 }
 
 function ExecutionStatus({ state }: { state: AuctionExecutionState | null }) {
@@ -881,7 +882,7 @@ export function AuctionBoardPage({
             <div className="drawer-summary-strip auction-summary-strip">
               <div><span>{selected.kind === "formal" ? "打板机会分" : "观察评分"}</span><strong>{selected.score.toFixed(2)}</strong></div>
               {selected.kind === "formal" ? <>
-                <div><span>正式信号</span><strong><AuctionStatus state={selected.signal.formal_state} /></strong></div>
+                <div><span>09:25 信号</span><strong><AuctionStatus state={selected.signal.formal_state} /></strong></div>
                 <div><span>当前执行</span><strong><ExecutionStatus state={selected.execution_state} /></strong></div>
                 <div><span>风险</span><strong>{auctionRiskLabels[selected.signal.risk_gate]}</strong></div>
               </> : <>
