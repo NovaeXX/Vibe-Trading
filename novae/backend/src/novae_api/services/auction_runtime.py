@@ -64,6 +64,19 @@ BASE_INTERVALS: dict[AuctionMarketPhase, float] = {
 BACKOFF_STEPS = (1.0, 2.0, 5.0, 10.0)
 
 
+def _quote_payload(quote: Quote | None) -> dict[str, Any] | None:
+    if quote is None:
+        return None
+    payload = quote.model_dump(mode="json")
+    if (
+        payload.get("pct") is None
+        and quote.price is not None
+        and quote.previous_close not in (None, 0)
+    ):
+        payload["pct"] = ((quote.price / quote.previous_close) - 1) * 100
+    return payload
+
+
 class _AuctionObservationBuilder(Protocol):
     """Build a persisted observation pool for a target trading date."""
 
@@ -354,7 +367,7 @@ class AuctionExecutionRefresher:
                     view_mode=view_mode,
                     session_dates=session_dates,
                     observations=observations,
-                    with_quotes=view_mode is AuctionViewMode.PREVIEW,
+                    with_quotes=True,
                 )
                 snapshot["warnings"] = list(
                     dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
@@ -391,13 +404,18 @@ class AuctionExecutionRefresher:
         )
         quotes: dict[str, Quote] = {}
         warnings: list[str] = []
-        if signals:
-            symbols = [
-                normalize_symbol(f"{signal.code}.{signal.exchange}")
-                for signal in signals
-            ]
+        symbols_by_qualified = {}
+        for signal in signals:
+            symbol = normalize_symbol(f"{signal.code}.{signal.exchange}")
+            symbols_by_qualified[symbol.qualified] = symbol
+        for observation in observations:
+            symbol = normalize_symbol(observation.candidate.qualified_symbol)
+            symbols_by_qualified[symbol.qualified] = symbol
+        if symbols_by_qualified:
             try:
-                quote_result = self._quotes.fetch_quotes(symbols)
+                quote_result = self._quotes.fetch_quotes(
+                    list(symbols_by_qualified.values())
+                )
             except ProviderError as error:
                 warnings.append(f"收盘复盘行情暂不可用: {error}")
             else:
@@ -418,7 +436,7 @@ class AuctionExecutionRefresher:
                     "signal": signal.model_dump(mode="json"),
                     "execution_state": latest.state.value if latest else None,
                     "execution_reason": latest.reason if latest else None,
-                    "quote": quote.model_dump(mode="json") if quote else None,
+                    "quote": _quote_payload(quote),
                     "trade": trade.model_dump(mode="json") if trade else None,
                 }
             )
@@ -438,7 +456,9 @@ class AuctionExecutionRefresher:
             "observation_rows": [
                 {
                     "observation": observation.model_dump(mode="json"),
-                    "quote": None,
+                    "quote": _quote_payload(
+                        quotes.get(observation.candidate.qualified_symbol)
+                    ),
                 }
                 for observation in observations
             ],
@@ -517,12 +537,8 @@ class AuctionExecutionRefresher:
             "observation_rows": [
                 {
                     "observation": observation.model_dump(mode="json"),
-                    "quote": (
-                        quotes[observation.candidate.qualified_symbol].model_dump(
-                            mode="json"
-                        )
-                        if observation.candidate.qualified_symbol in quotes
-                        else None
+                    "quote": _quote_payload(
+                        quotes.get(observation.candidate.qualified_symbol)
                     ),
                 }
                 for observation in observations
@@ -559,6 +575,11 @@ class AuctionExecutionRefresher:
         for signal, symbol in zip(signals, symbols, strict=True):
             existing = self._store.list_execution_events(signal.id)
             latest = existing[-1] if existing else None
+            trade = (
+                self._trade_store.get_for_signal(signal.id)
+                if self._trade_store is not None
+                else None
+            )
             decision: AuctionExecutionDecision | None = None
             quote = quote_result.data.get(symbol.qualified)
 
@@ -617,9 +638,8 @@ class AuctionExecutionRefresher:
                         if decision is not None
                         else latest.reason if latest is not None else None
                     ),
-                    "quote": (
-                        quote.model_dump(mode="json") if quote is not None else None
-                    ),
+                    "quote": _quote_payload(quote),
+                    "trade": trade.model_dump(mode="json") if trade else None,
                 }
             )
         return {

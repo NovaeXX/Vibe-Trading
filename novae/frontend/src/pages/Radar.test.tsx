@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -411,6 +411,17 @@ describe("RadarPage", () => {
     const watchButton = within(firstCard).getByRole("button", { name: "关注 甲公司" });
     await user.click(watchButton);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const viewport = container.querySelector<HTMLElement>(".mobile-ranking-viewport");
+    expect(viewport).not.toBeNull();
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 48 });
+    fireEvent.scroll(viewport!);
+    expect(container.querySelector(".ranking-page")).toHaveAttribute("data-list-scrolled", "true");
+
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 0 });
+    fireEvent.scroll(viewport!);
+    expect(container.querySelector(".ranking-page")).toHaveAttribute("data-list-scrolled", "false");
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
   });
 
   it("filters the radar by entry state", async () => {

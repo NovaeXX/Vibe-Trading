@@ -524,7 +524,7 @@ export function WatchlistPage({
   return (
     <>
       <MarketStatusBar meta={meta} dataMode={modeForPhase(meta?.market_phase)} refreshing={loading || live.refreshing} onRefresh={() => void Promise.all([refresh(), refreshPositions()])} onOpenSettings={onOpenSettings} />
-      <main className="workspace-content ranking-page watchlist-page">
+      <main className="workspace-content ranking-page watchlist-page" data-list-scrolled={preferences.scrollOffset > 8}>
         <header className="ranking-heading">
           <div><p>A股 · 本地优先</p><h1>自选股</h1></div>
           <div className="watchlist-heading-actions">

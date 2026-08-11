@@ -222,7 +222,7 @@ function TrendRadarPage({
         onRefresh={() => void feed.refresh()}
         onOpenSettings={onOpenSettings}
       />
-      <main className="workspace-content ranking-page">
+      <main className="workspace-content ranking-page" data-list-scrolled={preferences.scrollOffset > 8}>
         {modeTabs}
         <header className="ranking-heading">
           <div><p>短周期 · 未来 1-5 个交易日</p><h1>实时雷达</h1></div>

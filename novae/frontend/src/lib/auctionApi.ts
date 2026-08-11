@@ -72,6 +72,7 @@ export interface AuctionRow {
   execution_state: AuctionExecutionState | null;
   execution_reason: string | null;
   quote: MarketQuote | null;
+  trade?: AuctionSimulatedTrade | null;
 }
 
 export interface AuctionSimulatedTrade {

@@ -215,17 +215,17 @@ function observationRanking(
       target_trade_date: "2026-08-04",
       observation_rows: [{
         observation: { ...observation, tier },
-        quote: viewMode === "preview" ? {
+        quote: {
           code: "600001",
           exchange: "SH",
           name: "观察先锋",
-          price: 12.16,
-          pct: 3.05,
+          price: viewMode === "preview" ? 12.16 : 12.3,
+          pct: viewMode === "preview" ? 3.05 : 4.24,
           volume: 900_000,
           amount: 10_944_000,
           turnover: 1.1,
-          timestamp: "2026-08-04T09:18:00+08:00",
-        } : null,
+          timestamp: viewMode === "preview" ? "2026-08-04T09:18:00+08:00" : "2026-08-03T15:00:00+08:00",
+        },
       }],
       rows: [],
     },
@@ -365,6 +365,48 @@ describe("AuctionBoardPage", () => {
     expect(within(card).getByText("买入信号")).toBeInTheDocument();
   });
 
+  it("shows the simulated holding state instead of another buy prompt during the session", async () => {
+    window.matchMedia = () => ({
+      matches: true,
+      media: "(max-width: 767px)",
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as MediaQueryList);
+    const closedTrade = reviewRanking().data.trade_rows[0];
+    const liveRanking = {
+      ...ranking,
+      data: {
+        ...ranking.data,
+        rows: ranking.data.rows.map((row) => ({
+          ...row,
+          trade: {
+            ...closedTrade,
+            state: "open" as const,
+            exit_timestamp: null,
+            exit_price: null,
+            exit_reason: null,
+            return_pct: null,
+          },
+        })),
+      },
+    };
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(liveRanking)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
+    expect(within(card).getByText("持仓中")).toBeInTheDocument();
+    expect(within(card).queryByText("执行买入")).not.toBeInTheDocument();
+  });
+
   it("reserves mobile viewport height for auction candidates and centers the search icon", () => {
     const pageRule = lastCssRule(".auction-page");
     expect(pageRule).toContain("padding-bottom: calc(72px + env(safe-area-inset-bottom))");
@@ -376,6 +418,35 @@ describe("AuctionBoardPage", () => {
 
     expect(lastCssRule(".auction-performance-progress > div:nth-child(n + 3)")).toContain("display: none");
     expect(lastCssRule(".auction-performance-secondary")).toContain("display: none");
+  });
+
+  it("keeps win-rate analysis and pool tabs while compacting auction list chrome", async () => {
+    window.matchMedia = vi.fn().mockImplementation(() => ({
+      matches: true,
+      media: "(max-width: 767px)",
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as MediaQueryList));
+    const { container } = render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(observationRanking("observation"))}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect(await screen.findByText("胜率分析")).toBeInTheDocument();
+    const viewport = container.querySelector<HTMLElement>(".mobile-ranking-viewport");
+    expect(viewport).not.toBeNull();
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 48 });
+    fireEvent.scroll(viewport!);
+
+    expect(container.querySelector(".auction-page")).toHaveAttribute("data-list-scrolled", "true");
+    expect(screen.getByRole("tab", { name: "核心池" })).toBeInTheDocument();
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
   });
 
   it("treats the early intraday window as live intraday market data", async () => {
@@ -574,9 +645,11 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByText("观察池，不是买入信号")).toBeInTheDocument();
     expect(screen.queryByText("正式触发")).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "最终竞价" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "当前涨跌" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "当前报价" })).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "昨日板型" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "龙虎榜结论" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "龙虎榜结论" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "题材" })).not.toBeInTheDocument();
     expect(screen.getByText("观察先锋")).toBeInTheDocument();
   });
 
@@ -633,7 +706,7 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("uses observation score, yesterday pattern and dragon-tiger conclusion on closed mobile cards", async () => {
+  it("uses score, latest change, yesterday pattern and risk on closed mobile cards", async () => {
     window.matchMedia = () => ({
       matches: true,
       media: "(max-width: 767px)",
@@ -654,12 +727,20 @@ describe("AuctionBoardPage", () => {
 
     const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
     expect(within(card).getByText("观察分")).toBeInTheDocument();
+    expect(within(card).getByText("当前涨跌")).toBeInTheDocument();
+    expect(within(card).getByText("+4.24%")).toBeInTheDocument();
     expect(within(card).getByText("昨日板型")).toBeInTheDocument();
-    expect(within(card).getByText("龙虎榜")).toBeInTheDocument();
-    expect(within(card).queryByText("龙虎榜结论")).not.toBeInTheDocument();
     expect(within(card).getByText("2天2板")).toBeInTheDocument();
-    expect(within(card).getByText("未上榜")).toBeInTheDocument();
-    expect(within(card).queryByText("当前报价")).not.toBeInTheDocument();
+    expect(within(card).getByText("风险提示")).toBeInTheDocument();
+    expect(within(card).queryByText("题材")).not.toBeInTheDocument();
+    expect(within(card).queryByText("光模块")).not.toBeInTheDocument();
+    expect(within(card).queryByText("龙虎榜")).not.toBeInTheDocument();
+    expect(within(card).queryByText("未上榜")).not.toBeInTheDocument();
+
+    const primaryRule = lastCssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-primary > div');
+    const metaRule = lastCssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-meta > span:not(.mobile-ranking-alert)');
+    expect(primaryRule).toContain("justify-items: start");
+    expect(metaRule).toContain("justify-items: start");
   });
 
   it("shows preview quotes and routes observation rows to observation detail", async () => {

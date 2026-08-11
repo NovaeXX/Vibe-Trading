@@ -10,6 +10,8 @@ from novae_api.models.auction import (
     AuctionObservationTier,
     AuctionScoreBreakdown,
     AuctionSignal,
+    AuctionSimulatedTrade,
+    AuctionTradeState,
     FinalAuctionSnapshot,
     TradePrint,
 )
@@ -389,7 +391,14 @@ class PreviewQuotes(StaticQuotes):
         return super().fetch_quotes(symbols)
 
 
-def stage_refresher(moment, *, signals=None, freeze_calls=None, target_trade_date=date(2026, 8, 5)):
+def stage_refresher(
+    moment,
+    *,
+    signals=None,
+    freeze_calls=None,
+    target_trade_date=date(2026, 8, 5),
+    trade_store=None,
+):
     signal_store = EmptySignals()
     signal_store.rows = list(signals or [])
     quotes = PreviewQuotes()
@@ -417,6 +426,7 @@ def stage_refresher(moment, *, signals=None, freeze_calls=None, target_trade_dat
         now=lambda: moment,
         id_factory=lambda: "event-1",
         freeze_observations=freeze if freeze_calls is not None else None,
+        trade_store=trade_store,
     ), quotes, observation_store
 
 
@@ -431,8 +441,9 @@ def test_stage_aware_refresher_uses_persisted_observations_before_upstream_rebui
     assert snapshot["view_mode"] == AuctionViewMode.OBSERVATION.value
     assert snapshot["target_trade_date"] == "2026-08-05"
     assert snapshot["rows"] == []
-    assert snapshot["observation_rows"][0]["quote"] is None
-    assert quotes.calls == 0
+    assert snapshot["observation_rows"][0]["quote"] is not None
+    assert round(snapshot["observation_rows"][0]["quote"]["pct"], 2) == 4.8
+    assert quotes.calls == 1
 
 
 def test_preview_quotes_observations_without_formal_freeze() -> None:
@@ -475,6 +486,44 @@ def test_formal_boundary_freezes_persisted_candidates_and_lunch_keeps_formal_vie
     assert lunch["rows"]
 
 
+def test_formal_snapshot_exposes_an_existing_simulated_trade() -> None:
+    signal = frozen_signal().model_copy(
+        update={
+            "strategy_version": "auction-board-v1.1.0",
+            "trade_date": date(2026, 8, 5),
+        }
+    )
+    trade = AuctionSimulatedTrade(
+        id="trade-1",
+        signal_id=signal.id,
+        strategy_version=signal.strategy_version,
+        code=signal.code,
+        exchange=signal.exchange,
+        name=signal.name,
+        state=AuctionTradeState.OPEN,
+        entry_timestamp=datetime(2026, 8, 5, 9, 31, tzinfo=SHANGHAI),
+        entry_price=10.40,
+        highest_price=10.48,
+        created_at=datetime(2026, 8, 5, 9, 31, tzinfo=SHANGHAI),
+        updated_at=datetime(2026, 8, 5, 9, 35, tzinfo=SHANGHAI),
+    )
+
+    class ExistingTradeStore:
+        def get_for_signal(self, signal_id):
+            assert signal_id == signal.id
+            return trade
+
+    refresher, _, _ = stage_refresher(
+        datetime(2026, 8, 5, 9, 35, tzinfo=SHANGHAI),
+        signals=[signal],
+        trade_store=ExistingTradeStore(),
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["rows"][0]["trade"]["state"] == "open"
+
+
 def test_formal_view_after_final_window_never_rebuilds_or_freezes_on_restart() -> None:
     for moment in (
         datetime(2026, 8, 5, 9, 30, tzinfo=SHANGHAI),
@@ -514,5 +563,5 @@ def test_exact_close_switches_to_next_session_observation_without_freeze() -> No
     assert snapshot["review_rows"] == []
     assert snapshot["trade_rows"] == []
     assert observation_store.calls == 1
-    assert quotes.calls == 0
+    assert quotes.calls == 1
     assert freeze_calls == []

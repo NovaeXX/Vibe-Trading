@@ -39,7 +39,7 @@ export function AuctionPerformance({
 
   if (!value && !error) {
     return (
-      <section className="auction-performance is-loading" aria-label="策略整体表现">
+      <section className="auction-performance is-loading" aria-label="胜率分析">
         <LoaderCircle aria-hidden="true" className="is-spinning" size={16} />
         <span>正在读取策略样本...</span>
       </section>
@@ -47,7 +47,7 @@ export function AuctionPerformance({
   }
   if (!value) {
     return (
-      <section className="auction-performance is-error" aria-label="策略整体表现">
+      <section className="auction-performance is-error" aria-label="胜率分析">
         <ShieldAlert aria-hidden="true" size={16} />
         <span>{error}</span>
       </section>
@@ -55,11 +55,11 @@ export function AuctionPerformance({
   }
 
   return (
-    <section className="auction-performance" aria-label="策略整体表现" data-ready={value.ready}>
+    <section className="auction-performance" aria-label="胜率分析" data-ready={value.ready}>
       <header>
         <div>
           <Activity aria-hidden="true" size={16} />
-          <strong>{value.ready ? "策略整体表现" : "样本积累中"}</strong>
+          <strong>胜率分析</strong>
           {error ? <span className="auction-performance-stale">更新失败，显示上次结果</span> : null}
         </div>
         <InfoPopover label="查看策略统计口径">

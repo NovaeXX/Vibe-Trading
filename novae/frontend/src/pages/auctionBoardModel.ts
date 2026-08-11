@@ -253,21 +253,21 @@ export const reviewAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> =
 };
 
 export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
-  primaryColumnIds: ["score", "pattern", "dragon_tiger"],
-  secondaryColumnIds: ["sector", "risk"],
+  primaryColumnIds: ["score", "current_change", "pattern"],
+  secondaryColumnIds: ["risk"],
   variant: "auction",
   mobileLabels: {
     score: "观察分",
+    current_change: "当前涨跌",
     pattern: "昨日板型",
-    dragon_tiger: "龙虎榜",
   },
 };
 
 export const reviewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
-  primaryColumnIds: ["score", "pattern", "risk"],
-  secondaryColumnIds: ["sector"],
+  primaryColumnIds: ["score", "current_change", "pattern"],
+  secondaryColumnIds: ["risk"],
   variant: "auction",
-  mobileLabels: { score: "观察分", pattern: "昨日板型" },
+  mobileLabels: { score: "观察分", current_change: "当前涨跌", pattern: "昨日板型" },
 };
 
 export const previewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {

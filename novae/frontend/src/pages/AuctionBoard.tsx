@@ -393,6 +393,9 @@ function AuctionTradeHistory({ trades }: { trades: AuctionSimulatedTrade[] }) {
 }
 
 function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
+  if (row.trade) {
+    return <AuctionTradeStatus trade={row.trade} />;
+  }
   if (row.execution_state === "allow") {
     return <span className="auction-action" data-state="allow">执行买入</span>;
   }
@@ -584,6 +587,7 @@ export function AuctionBoardPage({
   const [selectedTier, setSelectedTier] = useState<AuctionObservationTier>("core");
   const [closedTab, setClosedTab] = useState<AuctionClosedTab>("review");
   const [tradeFilter, setTradeFilter] = useState<AuctionTradeFilter>("all");
+  const [listScrollOffset, setListScrollOffset] = useState(0);
   const autoSelectedTierStageRef = useRef<string | null>(null);
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
   const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
@@ -702,7 +706,6 @@ export function AuctionBoardPage({
       ] satisfies RankingColumn<AuctionDisplayRow>[];
     }
     if (isObservationView) {
-      const showDragonTiger = viewMode === "observation";
       return [
         leadingColumn,
         stockColumn,
@@ -711,10 +714,12 @@ export function AuctionBoardPage({
           { id: "quote", label: "当前报价", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.price, render: (row: AuctionDisplayRow) => formatNumber(row.quoteForDisplay.price) },
           { id: "quote_change", label: "预览涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
         ] : [
+          { id: "current_change", label: "当前涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
           { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
-          ...(showDragonTiger ? [{ id: "dragon_tiger", label: "龙虎榜结论", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? null : row.dragonTigerConclusion, render: (row: AuctionDisplayRow) => row.kind === "formal" ? "--" : row.dragonTigerConclusion }] : []),
         ]),
-        { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
+        ...(viewMode === "preview" ? [
+          { id: "sector", label: "题材", width: 128, sortValue: (row: AuctionDisplayRow) => row.sector, render: (row: AuctionDisplayRow) => row.sector ?? "待映射" },
+        ] : []),
         ...(viewMode === "preview" ? [
           { id: "pattern", label: "昨日板型", width: 154, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
         ] : []),
@@ -787,7 +792,7 @@ export function AuctionBoardPage({
         onRefresh={() => void handleRefresh()}
         onOpenSettings={onOpenSettings}
       />
-      <main className="workspace-content ranking-page auction-page">
+      <main className="workspace-content ranking-page auction-page" data-list-scrolled={listScrollOffset > 8}>
         {modeTabs}
         <header className="ranking-heading auction-heading">
           <div><p>{stageCopy.eyebrow}</p><h1>{stageCopy.heading}</h1>{stageCopy.notice ? <span className="auction-stage-notice">{stageCopy.notice}</span> : null}</div>
@@ -858,6 +863,7 @@ export function AuctionBoardPage({
             emptyMessage={isObservationView ? "当前层级暂无观察候选" : "当前条件下暂无竞价候选"}
             mobileLayout={mobileLayout}
             hideMobileSortControls
+            onScrollOffsetChange={setListScrollOffset}
           />
         ) : (
           <div className="ranking-empty">{viewMode === "preview" ? "当前层级暂无竞价预览候选" : isObservationView ? "当前层级暂无次日观察候选" : isReviewList ? "当前交易日暂无正式复盘信号" : "当前阶段暂无满足条件的竞价候选"}</div>

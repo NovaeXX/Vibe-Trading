@@ -42,7 +42,7 @@ describe("AuctionPerformance", () => {
   it("shows a provisional strategy win rate with its sample progress", async () => {
     render(<AuctionPerformance loadPerformance={vi.fn().mockResolvedValue(accumulating)} />);
 
-    expect(await screen.findByText("样本积累中")).toBeInTheDocument();
+    expect(await screen.findByText("胜率分析")).toBeInTheDocument();
     expect(screen.getByText("2 / 30")).toBeInTheDocument();
     expect(screen.getByText("6 / 10")).toBeInTheDocument();
     expect(screen.queryByText(/个股.*胜率/)).not.toBeInTheDocument();
@@ -73,6 +73,6 @@ describe("AuctionPerformance", () => {
     expect(screen.getByText("模拟最大回撤")).toBeInTheDocument();
     expect(screen.getByText("3.40%")).toBeInTheDocument();
     expect(screen.getByText("55.20%")).toBeInTheDocument();
-    expect(screen.getByText("策略整体表现")).toBeInTheDocument();
+    expect(screen.getByText("胜率分析")).toBeInTheDocument();
   });
 });

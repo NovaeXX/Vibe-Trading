@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -309,18 +309,18 @@ describe("WatchlistPage", () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it("lets a short mobile watchlist shrink to its content instead of framing empty space", () => {
+  it("lets the mobile watchlist use the remaining viewport instead of capping its height", () => {
     expect(styles).toMatch(
-      /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-list\s*\{[\s\S]*?flex: 0 1 auto;[\s\S]*?max-height: calc\(100dvh - 260px\);/,
+      /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-list\s*\{[\s\S]*?flex: 1 1 0;[\s\S]*?max-height: none;/,
     );
     expect(styles).toMatch(
-      /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-viewport\s*\{[\s\S]*?flex: 0 1 auto;/,
+      /@media \(max-width: 767px\)[\s\S]*?\.watchlist-page \.mobile-ranking-viewport\s*\{[\s\S]*?flex: 1 1 auto;/,
     );
   });
 
   it("uses score, price, action, and sector as the mobile watchlist decision hierarchy", async () => {
     useMobileViewport();
-    render(
+    const { container } = render(
       <WatchlistProvider api={offlineApi}>
         <WatchlistPage
           loadRadar={vi.fn().mockResolvedValue({ data: null, refresh_job: null, message: "暂无" })}
@@ -342,6 +342,13 @@ describe("WatchlistPage", () => {
     expect(within(firstCard).getByText("进场条件已确认")).toBeInTheDocument();
     expect(within(firstCard).getByText("板块")).toBeInTheDocument();
     expect(within(firstCard).getByText("半导体")).toBeInTheDocument();
+
+    const viewport = container.querySelector<HTMLElement>(".mobile-ranking-viewport");
+    expect(viewport).not.toBeNull();
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 48 });
+    fireEvent.scroll(viewport!);
+    expect(container.querySelector(".ranking-page")).toHaveAttribute("data-list-scrolled", "true");
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
   });
 
   it("separates holdings from watched stocks and supports manual position entry", async () => {

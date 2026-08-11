@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 
 from novae_api.models.auction import LimitPoolItem, LimitPoolKind, LimitPoolSnapshot
 from novae_api.providers.astock.ths import HotReason, ThsPopularityItem
+from novae_api.providers.astock.symbols import Board, normalize_symbol
 from novae_api.providers.base import ProviderResult
 from novae_api.services.auction_universe import AuctionUniverseService
 
@@ -68,7 +69,7 @@ class FakeHotReasonProvider:
             as_of=datetime(2026, 8, 3, tzinfo=timezone.utc),
             data=[
                 ThsPopularityItem(
-                    code=f"300{index:03d}",
+                    code=f"002{index:03d}",
                     exchange="SZ",
                     name=f"人气候选{index}",
                     rank=index + 1,
@@ -115,3 +116,49 @@ def test_universe_reserves_twenty_popularity_only_slots() -> None:
     assert len(popularity_only) == 20
     assert popularity_only[0].popularity_rank == 1
     assert popularity_only[0].popularity_tag == "5天4板"
+
+
+class MixedBoardPoolProvider:
+    def fetch_snapshot(self, trade_date: date):
+        rows = [
+            LimitPoolItem(kind=LimitPoolKind.LIMIT_UP, code="600001", exchange="SH", name="沪市主板", price=10, pct=10),
+            LimitPoolItem(kind=LimitPoolKind.LIMIT_UP, code="300001", exchange="SZ", name="创业板", price=10, pct=20),
+            LimitPoolItem(kind=LimitPoolKind.LIMIT_UP, code="688001", exchange="SH", name="科创板", price=10, pct=20),
+        ]
+        return ProviderResult(
+            source="mixed-pool",
+            as_of=datetime(2026, 8, 3, tzinfo=timezone.utc),
+            data=LimitPoolSnapshot(trade_date=trade_date, limit_up=rows, broken=[], limit_down=[], previous_limit_up=[]),
+        )
+
+
+class MixedBoardPopularityProvider:
+    def fetch_hot_reasons(self, trading_date: date):
+        return ProviderResult(
+            source="mixed-hot",
+            as_of=datetime(2026, 8, 3, tzinfo=timezone.utc),
+            data=[HotReason(code="301001", exchange="SZ", name="创业热门", reason="热门")],
+        )
+
+    def fetch_popularity(self, period="day"):
+        return ProviderResult(
+            source="mixed-popularity",
+            as_of=datetime(2026, 8, 3, tzinfo=timezone.utc),
+            data=[
+                ThsPopularityItem(code="002001", exchange="SZ", name="深市主板", rank=1, heat=100, pct=3),
+                ThsPopularityItem(code="688002", exchange="SH", name="科创热门", rank=2, heat=90, pct=5),
+            ],
+        )
+
+
+def test_universe_keeps_only_shanghai_and_shenzhen_main_board_candidates() -> None:
+    service = AuctionUniverseService(
+        pool_provider=MixedBoardPoolProvider(),
+        hot_reason_provider=MixedBoardPopularityProvider(),
+        candidate_limit=10,
+    )
+
+    rows = service.build(date(2026, 8, 3)).data
+
+    assert {row.qualified_symbol for row in rows} == {"600001.SH", "002001.SZ"}
+    assert all(normalize_symbol(row.qualified_symbol).board is Board.MAIN for row in rows)
