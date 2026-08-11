@@ -1475,7 +1475,21 @@ button {
 }
 
 .stock-name-line.has-inline-code {
-  grid-template-columns: minmax(0, 1fr) auto 28px;
+  grid-template-columns: minmax(0, 1fr) 28px;
+}
+
+.stock-identity-copy {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.stock-identity-copy > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stock-code-inline {
@@ -4291,14 +4305,14 @@ button {
 .mobile-ranking-card-heading {
   display: grid;
   height: var(--mobile-ranking-heading-height);
-  grid-template-columns: 26px minmax(0, 1fr);
+  grid-template-columns: 24px minmax(0, 1fr);
   align-items: start;
-  gap: 8px;
+  gap: 4px;
 }
 
 .mobile-rank {
   display: grid;
-  width: 26px;
+  width: 24px;
   place-items: start;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
@@ -4306,7 +4320,7 @@ button {
 
 .mobile-rank .rank-cell {
   display: grid;
-  width: 26px;
+  width: 24px;
   height: var(--mobile-ranking-heading-height);
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 20px 14px;
@@ -4332,8 +4346,22 @@ button {
   min-width: 0;
   min-height: var(--mobile-ranking-heading-height);
   align-items: flex-start;
-  gap: 6px;
   padding-right: 44px;
+}
+
+.mobile-stock .stock-identity-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.mobile-stock .stock-identity-copy > strong {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobile-stock .stock-name-line.has-inline-code .watch-button {
@@ -4375,7 +4403,7 @@ button {
   height: var(--mobile-ranking-primary-height);
   column-gap: 24px;
   margin: 0;
-  margin-left: 34px;
+  margin-left: 28px;
   overflow: hidden;
 }
 
@@ -4418,7 +4446,7 @@ button {
   min-width: 0;
   align-items: center;
   gap: 8px;
-  margin-left: 34px;
+  margin-left: 28px;
   overflow: hidden;
 }
 
@@ -4857,12 +4885,12 @@ button {
   }
 
   .mobile-ranking-card-heading {
-    grid-template-columns: 26px minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 4px;
   }
 
   .mobile-rank {
-    width: 26px;
+    width: 24px;
     height: var(--mobile-ranking-heading-height);
   }
 
@@ -4886,12 +4914,17 @@ button {
     min-width: 0;
     min-height: var(--mobile-ranking-heading-height);
     align-items: flex-start;
-    gap: 6px;
     padding-right: 44px;
   }
 
-  .mobile-stock .stock-name-line > strong {
+  .mobile-stock .stock-identity-copy {
     flex: 1 1 auto;
+    min-width: 0;
+    align-items: baseline;
+    gap: 4px;
+  }
+
+  .mobile-stock .stock-identity-copy > strong {
     min-width: 0;
     overflow: hidden;
     line-height: 20px;
@@ -7651,8 +7684,10 @@ button {
 
 .auction-state[data-state="confirm_open"],
 .auction-state[data-state="incomplete"],
+.auction-execution[data-state="pending_order"],
 .auction-execution[data-state="wait"],
 .auction-execution[data-state="pending"],
+.auction-action[data-state="pending_order"],
 .auction-action[data-state="confirm_open"],
 .auction-action[data-state="incomplete"] {
   border-color: rgba(245, 184, 70, 0.34);

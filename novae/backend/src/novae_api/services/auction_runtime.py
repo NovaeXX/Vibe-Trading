@@ -22,6 +22,7 @@ from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.base import ProviderError, ProviderResult
 from novae_api.services.auction_execution import (
     AuctionExecutionDecision,
+    evaluate_auction_order,
     evaluate_current_execution,
 )
 from novae_api.services.auction_runtime_loop import (
@@ -514,7 +515,22 @@ class AuctionExecutionRefresher:
             decision: AuctionExecutionDecision | None = None
             quote = quote_result.data.get(symbol.qualified)
 
-            if phase in {
+            if phase is AuctionMarketPhase.AUCTION_FINAL and trade is None:
+                decision = evaluate_auction_order(signal, now=now)
+                if latest is None or latest.state is not decision.state:
+                    latest = self._store.append_execution_event(
+                        AuctionExecutionEvent(
+                            id=self._id_factory(),
+                            signal_id=signal.id,
+                            state=decision.state,
+                            source_timestamp=decision.source_timestamp,
+                            reference_price=decision.reference_price,
+                            reason=decision.reason,
+                            payload=decision.payload,
+                            created_at=now,
+                        )
+                    )
+            elif phase in {
                 AuctionMarketPhase.OPEN_EXECUTION,
                 AuctionMarketPhase.EARLY_INTRADAY,
             } and trade is None:

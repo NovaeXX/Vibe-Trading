@@ -5,6 +5,7 @@ import { FilterBar } from "../components/ranking/FilterBar";
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { StockDrawer } from "../components/stock/StockDrawer";
 import { WatchButton } from "../components/watchlist/WatchButton";
@@ -146,7 +147,7 @@ function TrendRadarPage({
         label: "股票",
         width: 190,
         stickyLeft: 64,
-        render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.exchange} · {row.code}</span><WatchButton stock={row} source="radar" /></div></div>,
+        render: (row) => <StockIdentity name={row.name} code={`${row.exchange} · ${row.code}`} action={<WatchButton stock={row} source="radar" />} />,
       },
       {
         id: "price",

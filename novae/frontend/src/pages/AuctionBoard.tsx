@@ -21,6 +21,7 @@ import {
 import { AuctionPerformance } from "../components/auction/AuctionPerformance";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { RankingTable, type RankingColumn, type RankingSort } from "../components/ranking/RankingTable";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { useMobileBreakpoint } from "../components/ranking/useMobileBreakpoint";
 import { StockDrawer } from "../components/stock/StockDrawer";
 import { WatchButton } from "../components/watchlist/WatchButton";
@@ -397,6 +398,9 @@ function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
   if (row.trade) {
     return <AuctionTradeStatus trade={row.trade} />;
   }
+  if (row.execution_state === "pending_order") {
+    return <span className="auction-action" data-state="pending_order">模拟挂单</span>;
+  }
   if (row.execution_state === "allow") {
     return <span className="auction-action" data-state="allow">执行买入</span>;
   }
@@ -520,7 +524,7 @@ function auctionDecisionSnapshot(row: AuctionTableRow): DecisionSnapshot {
     : Math.min(100, Math.max(0, (value / maximum) * 100));
   const entryState = row.execution_state === "allow"
     ? "ready"
-    : row.execution_state === "wait" || row.execution_state === null
+    : row.execution_state === "pending_order" || row.execution_state === "wait" || row.execution_state === null
       ? "wait_confirmation"
       : row.execution_state === "untradeable"
         ? "blocked"
@@ -682,7 +686,7 @@ export function AuctionBoardPage({
       render: (row: AuctionDisplayRow) => {
         const riskGate = row.kind === "formal" ? row.signal.risk_gate : row.observation.risk_gate;
         return (
-          <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.exchange} · {row.code}</span><WatchButton stock={{ code: row.code, exchange: row.exchange, name: row.name, score: row.score, confidence: null, risk_gate: riskGate, sector: row.sector, dimension_scores: {}, quote: row.quoteForDisplay }} source="radar" /></div></div>
+          <StockIdentity name={row.name} code={`${row.exchange} · ${row.code}`} action={<WatchButton stock={{ code: row.code, exchange: row.exchange, name: row.name, score: row.score, confidence: null, risk_gate: riskGate, sector: row.sector, dimension_scores: {}, quote: row.quoteForDisplay }} source="radar" />} />
         );
       },
     } satisfies RankingColumn<AuctionDisplayRow>;

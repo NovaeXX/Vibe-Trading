@@ -149,6 +149,30 @@ def test_first_allow_creates_one_trade_and_restart_does_not_duplicate(tmp_path) 
     assert len(AuctionTradeStore(database).list_open("auction-board-v1.4.0")) == 1
 
 
+def test_pending_auction_order_does_not_create_a_trade_before_open_confirmation(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    signals = AuctionSignalStore(database)
+    signals.insert_signal_once(_signal())
+    signals.append_execution_event(
+        AuctionExecutionEvent(
+            id="pending-1",
+            signal_id="signal-1",
+            state=AuctionExecutionState.PENDING_ORDER,
+            source_timestamp=SIGNAL_TIME,
+            reference_price=10.0,
+            reason="09:25 模拟挂单",
+            created_at=SIGNAL_TIME,
+        )
+    )
+    StaticClock.current = SIGNAL_TIME
+
+    result = _lifecycle(database).refresh(SIGNAL_TIME)
+
+    assert result.created_entries == 0
+    assert AuctionTradeStore(database).list_open("auction-board-v1.4.0") == []
+
+
 def test_signal_day_never_sells_and_t1_weakness_closes_after_two_cycles(tmp_path) -> None:
     database = _database(tmp_path)
     service = _lifecycle(

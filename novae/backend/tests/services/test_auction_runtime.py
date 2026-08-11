@@ -572,12 +572,17 @@ class CompatibleObservationStore:
 class EmptySignals:
     def __init__(self) -> None:
         self.rows = []
+        self.events = {}
 
     def list_signals(self, *, trade_date, strategy_version):
         return self.rows
 
     def list_execution_events(self, signal_id):
-        return []
+        return self.events.get(signal_id, [])
+
+    def append_execution_event(self, event):
+        self.events.setdefault(event.signal_id, []).append(event)
+        return event
 
 
 class PreviewQuotes(StaticQuotes):
@@ -733,6 +738,7 @@ def test_formal_boundary_freezes_persisted_candidates_and_lunch_keeps_formal_vie
     assert formal["view_mode"] == AuctionViewMode.FORMAL.value
     assert formal["rows"]
     assert formal["observation_rows"] == []
+    assert formal["rows"][0]["execution_state"] == "pending_order"
     assert freeze_calls == [date(2026, 8, 5)]
 
     lunch_refresher, _, _ = stage_refresher(

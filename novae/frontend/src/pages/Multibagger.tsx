@@ -7,6 +7,7 @@ import { FilterBar } from "../components/ranking/FilterBar";
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { StockDrawer } from "../components/stock/StockDrawer";
 import { WatchButton } from "../components/watchlist/WatchButton";
 import { useRankingFeed } from "../hooks/useRankingFeed";
@@ -86,15 +87,7 @@ export function MultibaggerPage({
         label: "股票",
         width: 176,
         stickyLeft: 64,
-        render: (row) => (
-          <div className="stock-cell">
-            <div className="stock-name-line has-inline-code">
-              <strong>{row.name}</strong>
-              <span className="stock-code-inline">{row.exchange} · {row.code}</span>
-              <WatchButton stock={row} source="potential" />
-            </div>
-          </div>
-        ),
+        render: (row) => <StockIdentity name={row.name} code={`${row.exchange} · ${row.code}`} action={<WatchButton stock={row} source="potential" />} />,
       },
       { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 240, sortValue: (row) => row.quote.pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
       { id: "score", label: "长线潜力分", width: 112, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },

@@ -10,7 +10,7 @@ import type {
   MarketQuote,
 } from "../lib/api";
 
-export type AuctionDemoPhase = "preview" | "formal" | "closed";
+export type AuctionDemoPhase = "preview" | "order" | "holding" | "sold" | "formal" | "closed";
 
 const strategyVersion = "auction-board-v1.4.0";
 const tradeDate = "2026-08-11";
@@ -19,7 +19,7 @@ const targetTradeDate = "2026-08-12";
 export function resolveAuctionDemo(search: string, isDevelopment: boolean): AuctionDemoPhase | null {
   if (!isDevelopment) return null;
   const value = new URLSearchParams(search).get("auction_demo");
-  return value === "preview" || value === "formal" || value === "closed" ? value : null;
+  return value === "preview" || value === "order" || value === "holding" || value === "sold" || value === "formal" || value === "closed" ? value : null;
 }
 
 function quote(code: string, exchange: "SH" | "SZ", name: string, price: number, pct: number, timestamp: string): MarketQuote {
@@ -231,6 +231,62 @@ function formalPayload(): AuctionRankingPayload {
   };
 }
 
+function orderPayload(): AuctionRankingPayload {
+  const row = formalRow(demoSignals[0], 0);
+  return {
+    data: {
+      strategy_version: strategyVersion,
+      phase: "auction_final",
+      view_mode: "formal",
+      target_trade_date: tradeDate,
+      review_trade_date: null,
+      review_rows: [],
+      trade_rows: [],
+      observation_rows: [],
+      rows: [{
+        ...row,
+        execution_state: "pending_order",
+        execution_reason: "09:25 正式信号成立，已生成模拟挂单，等待开盘成交确认",
+        quote: quote(row.signal.code, row.signal.exchange, row.signal.name, row.signal.final_auction?.price ?? 10.92, 9.2, `${tradeDate}T09:25:02+08:00`),
+      }],
+      warnings: [],
+    },
+    updated_at: `${tradeDate}T09:25:02+08:00`,
+    phase: "auction_final",
+    recommended_poll_ms: 1_000,
+    degraded: false,
+    last_error: null,
+  };
+}
+
+function holdingPayload(): AuctionRankingPayload {
+  const row = formalRow(demoSignals[1], 1);
+  return {
+    data: {
+      strategy_version: strategyVersion,
+      phase: "early_intraday",
+      view_mode: "formal",
+      target_trade_date: tradeDate,
+      review_trade_date: null,
+      review_rows: [],
+      trade_rows: [openPosition],
+      observation_rows: [],
+      rows: [{
+        ...row,
+        execution_state: "allow",
+        execution_reason: "开盘承接与可成交性确认，模拟买入已记录",
+        trade: openPosition,
+      }],
+      warnings: [],
+    },
+    updated_at: `${tradeDate}T10:07:00+08:00`,
+    phase: "early_intraday",
+    recommended_poll_ms: 4_000,
+    degraded: false,
+    last_error: null,
+  };
+}
+
 function closedPayload(): AuctionRankingPayload {
   const trades = [winner, openPosition, exitPending, loser];
   return {
@@ -260,6 +316,9 @@ function closedPayload(): AuctionRankingPayload {
 
 export function auctionStagePreview(phase: AuctionDemoPhase): AuctionRankingPayload {
   if (phase === "preview") return previewPayload();
+  if (phase === "order") return orderPayload();
+  if (phase === "holding") return holdingPayload();
+  if (phase === "sold") return closedPayload();
   if (phase === "formal") return formalPayload();
   return closedPayload();
 }

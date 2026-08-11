@@ -30,6 +30,7 @@ export function auctionSignalLabel(
 }
 
 export const executionStateLabels: Record<AuctionExecutionState, string> = {
+  pending_order: "模拟挂单",
   allow: "执行条件已确认",
   wait: "等待确认",
   cancel: "取消参与",
@@ -55,7 +56,26 @@ interface AuctionCandidateInput {
   industry?: string | null;
   previous_limit_days?: number | null;
   board_stat?: string | null;
+  popularity_tag?: string | null;
   reason?: string | null;
+}
+
+const boardPattern = /^(\d+)天(\d+)板$/;
+
+function validBoardPattern(value: string | null | undefined): string | null {
+  const normalized = value?.trim();
+  if (!normalized) return null;
+  const match = boardPattern.exec(normalized);
+  if (!match) return null;
+  const days = Number(match[1]);
+  const boards = Number(match[2]);
+  return days >= 1 && boards >= 1 && boards <= days ? normalized : null;
+}
+
+export function candidatePreviousPattern(candidate: AuctionCandidateInput): string {
+  return validBoardPattern(candidate.board_stat)
+    ?? validBoardPattern(candidate.popularity_tag)
+    ?? "待核验";
 }
 
 export interface AuctionTableRow extends AuctionRow {
@@ -134,7 +154,7 @@ export function toTableRows(rows: AuctionRow[]): AuctionTableRow[] {
       auctionAmount: auction?.amount ?? null,
       sector: candidate.industry ?? null,
       streak: candidate.previous_limit_days ?? null,
-      previousPattern: candidate.board_stat ?? candidate.reason ?? "待补充",
+      previousPattern: candidatePreviousPattern(candidate),
     };
   });
 }
@@ -187,7 +207,7 @@ export function toObservationRows(
       quoteForDisplay: row.quote ?? observationFallbackQuote(row),
       sector: candidate.industry ?? null,
       streak: candidate.previous_limit_days ?? null,
-      previousPattern: candidate.board_stat ?? candidate.reason ?? "待补充",
+      previousPattern: candidatePreviousPattern(candidate),
       dragonTigerConclusion: dragonTigerConclusion(row.observation),
       observation: row.observation,
     };

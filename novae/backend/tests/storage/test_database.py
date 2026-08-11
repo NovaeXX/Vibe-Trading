@@ -208,7 +208,7 @@ def test_schema_migrates_version_eight_without_changing_auction_signals(tmp_path
             "SELECT id, score FROM auction_signals WHERE id = 'signal-1'"
         ).fetchone()
 
-    assert version == "12"
+    assert version == str(SCHEMA_VERSION)
     assert observation_table is not None
     assert observation_lookup_index is not None
     assert trade_table is not None
@@ -231,3 +231,59 @@ def test_schema_migrates_a_share_watchlist_items_to_market_symbol(tmp_path) -> N
 
     assert row is not None
     assert dict(row) == {"market": "A", "symbol": "600000", "name": "浦发银行"}
+
+
+def test_schema_migration_preserves_execution_events_and_accepts_pending_orders(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    with database.transaction(immediate=True) as connection:
+        connection.execute(SCHEMA_META_STATEMENT)
+        for version in range(1, 13):
+            for statement in MIGRATIONS[version]:
+                connection.execute(statement)
+        connection.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '12')"
+        )
+        connection.execute(
+            """
+            INSERT INTO auction_signals (
+                id, trade_date, code, exchange, name, strategy_version,
+                score, formal_state, breakdown_json, final_auction_json,
+                risk_gate, risk_flags_json, created_at
+            ) VALUES (
+                'signal-1', '2026-08-12', '600000', 'SH', '浦发银行',
+                'auction-board-v1.5.0', 76, 'triggered', '{}', 'null',
+                'passed', '[]', '2026-08-12T01:25:00+00:00'
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO auction_execution_events (
+                id, signal_id, state, source_timestamp, reference_price,
+                reason, payload_json, created_at
+            ) VALUES (
+                'allow-1', 'signal-1', 'allow', '2026-08-12T01:30:00+00:00',
+                10.2, '开盘确认', '{}', '2026-08-12T01:30:00+00:00'
+            )
+            """
+        )
+
+    database.initialize()
+
+    with database.connection() as connection:
+        preserved = connection.execute(
+            "SELECT state, reference_price FROM auction_execution_events WHERE id = 'allow-1'"
+        ).fetchone()
+        connection.execute(
+            """
+            INSERT INTO auction_execution_events (
+                id, signal_id, state, source_timestamp, reference_price,
+                reason, payload_json, created_at
+            ) VALUES (
+                'pending-1', 'signal-1', 'pending_order', '2026-08-12T01:25:00+00:00',
+                10.0, '模拟挂单', '{}', '2026-08-12T01:25:00+00:00'
+            )
+            """
+        )
+
+    assert dict(preserved) == {"state": "allow", "reference_price": 10.2}

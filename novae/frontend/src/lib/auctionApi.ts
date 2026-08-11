@@ -9,7 +9,7 @@ export type AuctionFormalState =
   | "untradeable"
   | "incomplete";
 
-export type AuctionExecutionState = "allow" | "wait" | "cancel" | "untradeable";
+export type AuctionExecutionState = "pending_order" | "allow" | "wait" | "cancel" | "untradeable";
 export type AuctionMarketPhase =
   | "auction_preview"
   | "auction_final"
@@ -124,6 +124,7 @@ export interface AuctionCandidate {
   float_cap?: number | null;
   turnover?: number | null;
   board_stat?: string | null;
+  popularity_tag?: string | null;
 }
 
 export interface AuctionObservationBreakdown {

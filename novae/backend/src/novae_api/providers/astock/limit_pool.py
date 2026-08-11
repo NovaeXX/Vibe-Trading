@@ -44,7 +44,9 @@ def _board_stat(raw: dict) -> str | None:
         return None
     days = _integer(value.get("days"))
     count = _integer(value.get("ct"))
-    return f"{days}天{count}板" if days is not None and count is not None else None
+    if days is None or count is None or days < 1 or count < 1 or count > days:
+        return None
+    return f"{days}天{count}板"
 
 
 class EastmoneyLimitPoolProvider:

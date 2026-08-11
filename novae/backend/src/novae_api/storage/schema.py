@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -304,6 +304,38 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_auction_trade_events_trade_time
         ON auction_trade_events(trade_id, source_timestamp ASC)
+        """,
+    ),
+    13: (
+        "ALTER TABLE auction_execution_events RENAME TO auction_execution_events_legacy",
+        """
+        CREATE TABLE auction_execution_events (
+            id TEXT PRIMARY KEY,
+            signal_id TEXT NOT NULL REFERENCES auction_signals(id) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (
+                state IN ('pending_order', 'allow', 'wait', 'cancel', 'untradeable')
+            ),
+            source_timestamp TEXT NOT NULL,
+            reference_price REAL CHECK (reference_price IS NULL OR reference_price > 0),
+            reason TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        INSERT INTO auction_execution_events (
+            id, signal_id, state, source_timestamp, reference_price,
+            reason, payload_json, created_at
+        )
+        SELECT
+            id, signal_id, state, source_timestamp, reference_price,
+            reason, payload_json, created_at
+        FROM auction_execution_events_legacy
+        """,
+        "DROP TABLE auction_execution_events_legacy",
+        """
+        CREATE INDEX ix_auction_execution_signal_time
+        ON auction_execution_events(signal_id, source_timestamp ASC)
         """,
     ),
 }

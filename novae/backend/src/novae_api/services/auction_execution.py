@@ -67,6 +67,49 @@ def _decision(
     )
 
 
+def evaluate_auction_order(
+    signal: AuctionSignal,
+    *,
+    now: datetime,
+) -> AuctionExecutionDecision:
+    """Create a simulated pending order from the frozen 09:25 signal."""
+
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("execution clock must include timezone")
+    if signal.formal_state is AuctionFormalState.UNTRADEABLE:
+        return _decision(
+            AuctionExecutionState.UNTRADEABLE,
+            quote=None,
+            now=now,
+            reason="正式信号已标记为不可交易",
+        )
+    if signal.formal_state is not AuctionFormalState.TRIGGERED:
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=None,
+            now=now,
+            reason="未达到 09:25 模拟挂单条件",
+        )
+    snapshot = signal.final_auction
+    if snapshot is None:
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=None,
+            now=now,
+            reason="缺少最终竞价快照，未生成模拟挂单",
+        )
+    return AuctionExecutionDecision(
+        state=AuctionExecutionState.PENDING_ORDER,
+        source_timestamp=snapshot.source_timestamp,
+        reference_price=snapshot.price,
+        reason="09:25 正式信号成立，已生成模拟挂单，等待开盘成交确认",
+        payload={
+            "trigger_path": "final_auction_order",
+            "final_auction_price": snapshot.price,
+        },
+    )
+
+
 def evaluate_execution(
     signal: AuctionSignal,
     quote: Quote | None,

@@ -40,8 +40,10 @@ const columns: RankingColumn<Row>[] = [
     render: (row) => (
       <div className="stock-cell">
         <div className="stock-name-line has-inline-code">
-          <strong>{row.name}</strong>
-          <span className="stock-code-inline">SH · {row.code}</span>
+          <span className="stock-identity-copy">
+            <strong>{row.name}</strong>
+            <span className="stock-code-inline">SH · {row.code}</span>
+          </span>
           <button className="watch-button" type="button" aria-label={`关注 ${row.name}`} onClick={(event) => event.stopPropagation()}>关注</button>
         </div>
       </div>
@@ -144,11 +146,11 @@ describe("MobileRankingList", () => {
     render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
 
     const headingRule = cssRule(".mobile-ranking-card-heading");
-    expect(headingRule).toContain("grid-template-columns: 26px minmax(0, 1fr)");
+    expect(headingRule).toContain("grid-template-columns: 24px minmax(0, 1fr)");
     expect(headingRule).toContain("align-items: start");
-    expect(headingRule).toContain("gap: 8px");
-    expect(cssRule(".mobile-ranking-primary")).toContain("margin-left: 34px");
-    expect(cssRule(".mobile-ranking-meta")).toContain("margin-left: 34px");
+    expect(headingRule).toContain("gap: 4px");
+    expect(cssRule(".mobile-ranking-primary")).toContain("margin-left: 28px");
+    expect(cssRule(".mobile-ranking-meta")).toContain("margin-left: 28px");
 
     const rankRule = cssRule(".mobile-rank .rank-cell");
     expect(rankRule).toContain("grid-template-rows: 20px 14px");
@@ -158,7 +160,7 @@ describe("MobileRankingList", () => {
     expect(identityRule).toContain("align-items: flex-start");
     expect(identityRule).not.toContain("align-items: center");
     expect(identityRule).toContain("position: relative");
-    expect(cssRule(".mobile-stock .stock-name-line > strong")).toContain("line-height: 20px");
+    expect(cssRule(".mobile-stock .stock-identity-copy > strong")).toContain("line-height: 20px");
   });
 
   it("uses a taller fixed geometry only for portfolio cards", () => {
@@ -248,7 +250,7 @@ describe("MobileRankingList", () => {
     expect(auctionPrimaryRule).toContain("column-gap: 24px");
     expect(cssRule(".mobile-ranking-primary dt")).toContain("white-space: nowrap");
 
-    const fixedHorizontalSpace = (2 * 4) + (2 * 1) + (2 * 12) + 34;
+    const fixedHorizontalSpace = (2 * 4) + (2 * 1) + (2 * 12) + 28;
     const minimumPrimaryWidth = 42 + 70 + 84 + (2 * 24);
     for (const viewportWidth of [320, 390, 430]) {
       expect(minimumPrimaryWidth).toBeLessThanOrEqual(viewportWidth - fixedHorizontalSpace);
@@ -262,8 +264,9 @@ describe("MobileRankingList", () => {
 
     const name = screen.getByText(longCompanyName);
     expect(name.tagName).toBe("STRONG");
-    expect(name.parentElement).toHaveClass("stock-name-line", "has-inline-code");
-    const nameRule = cssRule(".mobile-stock .stock-name-line > strong");
+    expect(name.parentElement).toHaveClass("stock-identity-copy");
+    expect(name.parentElement?.parentElement).toHaveClass("stock-name-line", "has-inline-code");
+    const nameRule = cssRule(".mobile-stock .stock-identity-copy > strong");
     expect(nameRule).toContain("overflow: hidden");
     expect(nameRule).toContain("text-overflow: ellipsis");
     expect(nameRule).toContain("white-space: nowrap");

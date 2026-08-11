@@ -17,6 +17,7 @@ class AuctionFormalState(str, Enum):
 
 
 class AuctionExecutionState(str, Enum):
+    PENDING_ORDER = "pending_order"
     ALLOW = "allow"
     WAIT = "wait"
     CANCEL = "cancel"

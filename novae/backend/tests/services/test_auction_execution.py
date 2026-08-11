@@ -15,6 +15,7 @@ from novae_api.models.market import Quote
 import novae_api.services.auction_execution as execution_module
 from novae_api.services.auction_execution import (
     AuctionExecutionTracker,
+    evaluate_auction_order,
     evaluate_execution,
 )
 
@@ -118,6 +119,23 @@ def test_triggered_signal_allows_execution_when_open_is_healthy() -> None:
     assert decision.state is AuctionExecutionState.ALLOW
     assert decision.reference_price == 10.48
     assert decision.payload["sell_pressure"] == 0.35
+
+
+def test_triggered_signal_creates_a_simulated_order_at_the_final_auction() -> None:
+    decision = evaluate_auction_order(signal(), now=signal().created_at)
+
+    assert decision.state is AuctionExecutionState.PENDING_ORDER
+    assert decision.reference_price == signal().final_auction.price
+    assert decision.payload["trigger_path"] == "final_auction_order"
+
+
+def test_non_triggered_signal_does_not_create_a_simulated_order() -> None:
+    decision = evaluate_auction_order(
+        signal(AuctionFormalState.CONFIRM_OPEN),
+        now=signal().created_at,
+    )
+
+    assert decision.state is AuctionExecutionState.WAIT
 
 
 def test_persistent_sell_pressure_cancels_execution() -> None:

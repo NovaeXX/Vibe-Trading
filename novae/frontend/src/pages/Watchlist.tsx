@@ -6,6 +6,7 @@ import { FilterBar, type RankingFilters } from "../components/ranking/FilterBar"
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { StockDrawer, type StockDetailRow } from "../components/stock/StockDrawer";
 import { StockDrawerBoundary } from "../components/stock/StockDrawerBoundary";
 import { DiagnosisPanel } from "../components/stock/DiagnosisPanel";
@@ -490,7 +491,7 @@ export function WatchlistPage({
   const columns = useMemo<RankingColumn<WatchlistRow>[]>(() => {
     const identityColumns: RankingColumn<WatchlistRow>[] = [
       { id: "rank", label: "序号", width: 58, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <strong>{row.rank}</strong> },
-      { id: "stock", label: "股票", width: 220, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span><button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.add({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source ?? "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button></div></div> },
+      { id: "stock", label: "股票", width: 220, stickyLeft: 58, render: (row) => <StockIdentity name={row.name} code={`${row.market === "A" ? row.exchange : row.market} · ${row.symbol}`} action={<button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.add({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source ?? "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button>} /> },
     ];
     const decisionColumns: RankingColumn<WatchlistRow>[] = [
       { id: "score", label: "当前机会分", width: 108, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
