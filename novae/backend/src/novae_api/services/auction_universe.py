@@ -6,6 +6,14 @@ from novae_api.providers.astock.ths import HotReason, ThsPopularityItem
 from novae_api.providers.base import ProviderError, ProviderResult
 
 
+def is_main_board_candidate(qualified_symbol: str, *, name: str) -> bool:
+    try:
+        symbol = normalize_symbol(qualified_symbol)
+    except ValueError:
+        return False
+    return symbol.board is Board.MAIN and is_mvp_security(symbol, name=name)
+
+
 class AuctionUniverseService:
     def __init__(
         self,
@@ -54,7 +62,7 @@ class AuctionUniverseService:
             ("previous_pool", pool_result.data.previous_limit_up),
         ):
             for item in rows:
-                if item.qualified_symbol in excluded or not self._is_main_board_candidate(
+                if item.qualified_symbol in excluded or not is_main_board_candidate(
                     item.qualified_symbol,
                     name=item.name,
                 ):
@@ -74,7 +82,7 @@ class AuctionUniverseService:
                     }
                 )
                 continue
-            if not self._is_main_board_candidate(qualified, name=hot.name):
+            if not is_main_board_candidate(qualified, name=hot.name):
                 continue
             candidates[qualified] = AuctionCandidate(
                 code=hot.code,
@@ -110,7 +118,7 @@ class AuctionUniverseService:
                     }
                 )
                 continue
-            if not self._is_main_board_candidate(qualified, name=item.name):
+            if not is_main_board_candidate(qualified, name=item.name):
                 continue
             candidates[qualified] = AuctionCandidate(
                 code=item.code,
@@ -179,14 +187,6 @@ class AuctionUniverseService:
             data=ordered,
             warnings=tuple(dict.fromkeys(warnings)),
         )
-
-    @staticmethod
-    def _is_main_board_candidate(qualified_symbol: str, *, name: str) -> bool:
-        try:
-            symbol = normalize_symbol(qualified_symbol)
-        except ValueError:
-            return False
-        return symbol.board is Board.MAIN and is_mvp_security(symbol, name=name)
 
     @staticmethod
     def _merge_pool_item(

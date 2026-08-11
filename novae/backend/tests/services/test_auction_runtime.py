@@ -398,12 +398,18 @@ def stage_refresher(
     freeze_calls=None,
     target_trade_date=date(2026, 8, 5),
     trade_store=None,
+    observations=None,
 ):
     signal_store = EmptySignals()
     signal_store.rows = list(signals or [])
     quotes = PreviewQuotes()
-    observations = [observation(target_trade_date)]
-    observation_store = PersistedObservationStore(observations, target_trade_date)
+    persisted_observations = list(
+        observations if observations is not None else [observation(target_trade_date)]
+    )
+    observation_store = PersistedObservationStore(
+        persisted_observations,
+        target_trade_date,
+    )
 
     def freeze(session_dates, rows):
         assert [row.candidate.code for row in rows] == ["600000"]
@@ -444,6 +450,29 @@ def test_stage_aware_refresher_uses_persisted_observations_before_upstream_rebui
     assert snapshot["observation_rows"][0]["quote"] is not None
     assert round(snapshot["observation_rows"][0]["quote"]["pct"], 2) == 4.8
     assert quotes.calls == 1
+
+
+def test_persisted_observation_snapshot_hides_non_main_board_candidates() -> None:
+    main_board = observation()
+    star_board = observation().model_copy(
+        update={
+            "id": "observation-star",
+            "candidate": main_board.candidate.model_copy(
+                update={"code": "688073", "name": "毕得医药"}
+            ),
+        }
+    )
+    refresher, _, _ = stage_refresher(
+        datetime(2026, 8, 5, 8, 30, tzinfo=SHANGHAI),
+        observations=[star_board, main_board],
+    )
+
+    snapshot = refresher()
+
+    assert [
+        row["observation"]["candidate"]["code"]
+        for row in snapshot["observation_rows"]
+    ] == ["600000"]
 
 
 def test_preview_quotes_observations_without_formal_freeze() -> None:

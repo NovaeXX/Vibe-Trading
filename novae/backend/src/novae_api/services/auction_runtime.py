@@ -26,6 +26,7 @@ from novae_api.services.auction_execution import (
     AuctionExecutionDecision,
     evaluate_execution,
 )
+from novae_api.services.auction_universe import is_main_board_candidate
 from novae_api.services.trading_calendar import (
     AuctionSessionDates,
     ChinaTradingCalendar,
@@ -476,12 +477,23 @@ class AuctionExecutionRefresher:
             session_dates.target_trade_date,
             self._strategy_version,
         )
-        if existing or self._observation_service is None:
-            return existing
-        return self._observation_service.ensure(
-            session_dates.target_trade_date,
-            session_dates.source_trade_date,
-        )
+        if existing:
+            observations = existing
+        elif self._observation_service is not None:
+            observations = self._observation_service.ensure(
+                session_dates.target_trade_date,
+                session_dates.source_trade_date,
+            )
+        else:
+            observations = []
+        return [
+            observation
+            for observation in observations
+            if is_main_board_candidate(
+                observation.candidate.qualified_symbol,
+                name=observation.candidate.name,
+            )
+        ]
 
     def _freeze_formal_signals_if_needed(
         self,
