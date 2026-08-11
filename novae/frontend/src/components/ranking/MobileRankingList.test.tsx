@@ -244,10 +244,15 @@ describe("MobileRankingList", () => {
     ]);
 
     const auctionPrimaryRule = cssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-primary');
-    expect(auctionPrimaryRule).toContain(
-      "grid-template-columns: minmax(42px, 0.65fr) minmax(70px, 1.05fr) minmax(84px, 1.3fr)",
+    const auctionMetaRule = cssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-meta');
+    const auctionLayoutRule = cssRule('.mobile-ranking-list[data-variant="auction"]');
+    expect(auctionLayoutRule).toContain(
+      "--auction-mobile-columns: minmax(42px, 0.65fr) minmax(70px, 1.05fr) minmax(84px, 1.3fr)",
     );
+    expect(auctionPrimaryRule).toContain("grid-template-columns: var(--auction-mobile-columns)");
+    expect(auctionMetaRule).toContain("grid-template-columns: var(--auction-mobile-columns)");
     expect(auctionPrimaryRule).toContain("column-gap: 24px");
+    expect(auctionMetaRule).toContain("gap: 24px");
     expect(cssRule(".mobile-ranking-primary dt")).toContain("white-space: nowrap");
 
     const fixedHorizontalSpace = (2 * 4) + (2 * 1) + (2 * 12) + 28;

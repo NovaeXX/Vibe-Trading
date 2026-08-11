@@ -266,16 +266,16 @@ export function pollingTierLabel(snapshot: AuctionRankingPayload | null): string
 
 export const formalAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
   primaryColumnIds: ["score", "current_change", "action"],
-  secondaryColumnIds: ["sector", "pattern", "risk"],
+  secondaryColumnIds: ["risk", "pattern", "sector_strength"],
   variant: "auction",
-  mobileLabels: { score: "打板分", current_change: "当前涨跌", action: "操作信号", pattern: "昨日形态" },
+  mobileLabels: { score: "打板分", current_change: "当前涨跌", action: "操作信号", pattern: "昨日形态", risk: "风险提示" },
 };
 
 export const reviewAuctionMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
   primaryColumnIds: ["score", "current_change", "trade_state"],
-  secondaryColumnIds: ["sector", "trade_result", "risk"],
+  secondaryColumnIds: ["risk", "trade_result"],
   variant: "auction",
-  mobileLabels: { score: "打板分", current_change: "收盘涨跌", trade_state: "模拟状态" },
+  mobileLabels: { score: "打板分", current_change: "收盘涨跌", trade_state: "模拟状态", risk: "风险提示" },
 };
 
 export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
@@ -286,6 +286,7 @@ export const closedObservationMobileLayout: MobileRankingLayout<AuctionDisplayRo
     score: "观察分",
     current_change: "当前涨跌",
     pattern: "昨日板型",
+    risk: "风险提示",
   },
 };
 
@@ -293,12 +294,12 @@ export const reviewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRo
   primaryColumnIds: ["score", "current_change", "pattern"],
   secondaryColumnIds: ["risk"],
   variant: "auction",
-  mobileLabels: { score: "观察分", current_change: "当前涨跌", pattern: "昨日板型" },
+  mobileLabels: { score: "观察分", current_change: "当前涨跌", pattern: "昨日板型", risk: "风险提示" },
 };
 
 export const previewObservationMobileLayout: MobileRankingLayout<AuctionDisplayRow> = {
   primaryColumnIds: ["score", "quote", "quote_change"],
-  secondaryColumnIds: ["sector", "pattern", "risk"],
+  secondaryColumnIds: ["risk", "pattern"],
   variant: "auction",
-  mobileLabels: { score: "观察分", pattern: "昨日板型" },
+  mobileLabels: { score: "观察分", pattern: "昨日板型", risk: "风险提示" },
 };

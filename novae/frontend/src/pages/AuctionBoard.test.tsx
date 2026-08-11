@@ -278,11 +278,16 @@ describe("AuctionBoardPage", () => {
 
     expect(await screen.findByText("竞价先锋")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "竞价打板" })).toBeInTheDocument();
-    expect(screen.getAllByText("执行买入").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("买入价 12.45").length).toBeGreaterThan(0);
     expect(screen.getByRole("columnheader", { name: "当前涨跌" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "竞价涨幅" })).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "连板" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "题材" })).not.toBeInTheDocument();
     expect(screen.queryByText(/个股.*胜率/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("竞价先锋"));
+    expect(screen.getByText("题材")).toBeInTheDocument();
+    expect(screen.getByText("光模块", { selector: ".auction-detail-lead strong" })).toBeInTheDocument();
   });
 
   it("uses a three-level decision card without overflowing on mobile", async () => {
@@ -308,10 +313,12 @@ describe("AuctionBoardPage", () => {
     expect(within(card).getByText("打板分")).toBeInTheDocument();
     expect(within(card).getByText("竞价先锋")).toBeInTheDocument();
     expect(within(card).getByText("78.50")).toBeInTheDocument();
-    expect(within(card).getByText("执行买入")).toBeInTheDocument();
+    expect(within(card).getByText("买入价 12.45")).toBeInTheDocument();
     expect(within(card).getByText("+5.51%")).toBeInTheDocument();
-    expect(within(card).getByText("光模块")).toBeInTheDocument();
+    expect(within(card).queryByText("光模块")).not.toBeInTheDocument();
     expect(within(card).getByText("2天2板")).toBeInTheDocument();
+    expect(within(card).getByText("风险提示")).toBeInTheDocument();
+    expect(card.querySelector(".mobile-ranking-meta > :first-child")).toHaveAttribute("data-mobile-field", "risk");
     expect(within(card).queryByText("2板")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "打开筛选" }));
     expect(screen.getByRole("combobox", { name: "连板层级" })).toBeInTheDocument();
@@ -403,8 +410,33 @@ describe("AuctionBoardPage", () => {
     );
 
     const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
-    expect(within(card).getByText("持仓中")).toBeInTheDocument();
+    expect(within(card).getByText("买入价 12.30")).toBeInTheDocument();
     expect(within(card).queryByText("执行买入")).not.toBeInTheDocument();
+  });
+
+  it("shows the frozen 09:25 price when a simulated auction order is pending", async () => {
+    const pendingOrder = {
+      ...ranking,
+      data: {
+        ...ranking.data,
+        phase: "auction_final" as const,
+        rows: ranking.data.rows.map((row) => ({
+          ...row,
+          execution_state: "pending_order" as const,
+          quote: null,
+        })),
+      },
+      phase: "auction_final" as const,
+    };
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(pendingOrder)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect((await screen.findAllByText("挂单价 12.30")).length).toBeGreaterThan(0);
   });
 
   it("reserves mobile viewport height for auction candidates and centers the search icon", () => {
@@ -418,6 +450,11 @@ describe("AuctionBoardPage", () => {
 
     expect(lastCssRule(".auction-performance-progress > div:nth-child(n + 3)")).toContain("display: none");
     expect(lastCssRule(".auction-performance-secondary")).toContain("display: none");
+
+    const primaryRule = lastCssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-primary');
+    const metaRule = lastCssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-meta');
+    expect(primaryRule).toContain("--auction-mobile-columns");
+    expect(metaRule).toContain("--auction-mobile-columns");
   });
 
   it("keeps win-rate analysis and pool tabs while compacting auction list chrome", async () => {
