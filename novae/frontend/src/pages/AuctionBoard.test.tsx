@@ -239,6 +239,7 @@ const originalMatchMedia = window.matchMedia;
 
 afterEach(() => {
   window.matchMedia = originalMatchMedia;
+  window.localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -288,6 +289,54 @@ describe("AuctionBoardPage", () => {
     fireEvent.click(screen.getByText("竞价先锋"));
     expect(screen.getByText("题材")).toBeInTheDocument();
     expect(screen.getByText("光模块", { selector: ".auction-detail-lead strong" })).toBeInTheDocument();
+  });
+
+  it("keeps bought signals pinned until each signal is dismissed", async () => {
+    window.localStorage.setItem(
+      "novae:auction-buy-alert-dismissals:v1",
+      JSON.stringify(["2026-08-12:older-signal"]),
+    );
+    const loader = vi.fn().mockResolvedValue(ranking);
+    const first = render(
+      <AuctionBoardPage
+        loadAuction={loader}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    const alertRegion = await screen.findByRole("region", { name: "打板买入提醒" });
+    expect(alertRegion.compareDocumentPosition(screen.getByRole("heading", { name: "竞价打板" })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(alertRegion).getByText(/竞价先锋 · SH 600001/)).toBeInTheDocument();
+    expect(within(alertRegion).getByText("集合竞价确认")).toBeInTheDocument();
+    expect(within(alertRegion).getByText("挂单价")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭竞价先锋提醒" }));
+    expect(screen.queryByRole("region", { name: "打板买入提醒" })).not.toBeInTheDocument();
+    first.unmount();
+
+    render(
+      <AuctionBoardPage
+        loadAuction={loader}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+    expect(await screen.findByText("竞价打板")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "打板买入提醒" })).not.toBeInTheDocument();
+  });
+
+  it("opens stock detail from the buy alert", async () => {
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(ranking)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "查看竞价先锋详情" }));
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("竞价先锋");
+    expect(within(screen.getByRole("dialog")).getByText("当前执行")).toBeInTheDocument();
   });
 
   it("uses a three-level decision card without overflowing on mobile", async () => {

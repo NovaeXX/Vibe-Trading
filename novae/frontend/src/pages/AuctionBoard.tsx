@@ -19,6 +19,12 @@ import {
 } from "react";
 
 import { AuctionPerformance } from "../components/auction/AuctionPerformance";
+import { AuctionBuyAlertBanner } from "../components/auction/AuctionBuyAlertBanner";
+import {
+  collectAuctionBuyAlerts,
+  dismissAuctionAlert,
+  readDismissedAuctionAlerts,
+} from "../components/auction/auctionBuyAlerts";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { RankingTable, type RankingColumn, type RankingSort } from "../components/ranking/RankingTable";
 import { StockIdentity } from "../components/ranking/StockIdentity";
@@ -337,6 +343,14 @@ const auctionTradeStateLabels: Record<AuctionSimulatedTrade["state"], string> = 
   closed: "已卖出",
 };
 
+function auctionAlertStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 function AuctionTradeStatus({ trade }: { trade: AuctionSimulatedTrade | null | undefined }) {
   if (!trade) return <span className="auction-trade-state" data-state="none">未执行</span>;
   return <span className="auction-trade-state" data-state={trade.state}>{auctionTradeStateLabels[trade.state]}</span>;
@@ -597,6 +611,9 @@ export function AuctionBoardPage({
   const [listScrollOffset, setListScrollOffset] = useState(0);
   const autoSelectedTierStageRef = useRef<string | null>(null);
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
+  const [dismissedAlertKeys, setDismissedAlertKeys] = useState<string[]>(
+    () => readDismissedAuctionAlerts(auctionAlertStorage()),
+  );
   const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
   const isClosedReview = viewMode === "review";
   const isTradeView = isClosedReview && closedTab === "trades";
@@ -677,6 +694,18 @@ export function AuctionBoardPage({
   const selected = selectedCode
     ? allRows.find((row) => row.code === selectedCode) ?? null
     : null;
+  const buyAlerts = useMemo(
+    () => snapshot ? collectAuctionBuyAlerts(snapshot.data) : [],
+    [snapshot],
+  );
+  const visibleBuyAlerts = useMemo(
+    () => buyAlerts.filter((alert) => !dismissedAlertKeys.includes(alert.key)),
+    [buyAlerts, dismissedAlertKeys],
+  );
+
+  const handleDismissAlert = (key: string) => {
+    setDismissedAlertKeys(dismissAuctionAlert(auctionAlertStorage(), key));
+  };
 
   const columns = useMemo<RankingColumn<AuctionDisplayRow>[]>(() => {
     const rankWidth = isObservationView ? 88 : 62;
@@ -796,6 +825,11 @@ export function AuctionBoardPage({
       />
       <main className="workspace-content ranking-page auction-page" data-list-scrolled={listScrollOffset > 8}>
         {modeTabs}
+        <AuctionBuyAlertBanner
+          alerts={visibleBuyAlerts}
+          onDismiss={handleDismissAlert}
+          onOpen={setSelectedCode}
+        />
         <header className="ranking-heading auction-heading">
           <div><p>{stageCopy.eyebrow}</p><h1>{stageCopy.heading}</h1>{stageCopy.notice ? <span className="auction-stage-notice">{stageCopy.notice}</span> : null}</div>
           <dl className="ranking-stats">
