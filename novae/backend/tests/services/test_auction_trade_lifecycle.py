@@ -149,6 +149,47 @@ def test_first_allow_creates_one_trade_and_restart_does_not_duplicate(tmp_path) 
     assert len(AuctionTradeStore(database).list_open("auction-board-v1.4.0")) == 1
 
 
+def test_one_refresh_creates_trades_for_every_allowed_signal(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    signals = AuctionSignalStore(database)
+    first_signal = _signal()
+    second_signal = first_signal.model_copy(
+        update={
+            "id": "signal-2",
+            "code": "000001",
+            "exchange": "SZ",
+            "name": "平安银行",
+        }
+    )
+    for signal, event_id, price in (
+        (first_signal, "allow-1", 10.0),
+        (second_signal, "allow-2", 12.5),
+    ):
+        signals.insert_signal_once(signal)
+        signals.append_execution_event(
+            AuctionExecutionEvent(
+                id=event_id,
+                signal_id=signal.id,
+                state=AuctionExecutionState.ALLOW,
+                source_timestamp=ENTRY_TIME,
+                reference_price=price,
+                reason="开盘条件满足",
+                created_at=ENTRY_TIME,
+            )
+        )
+    StaticClock.current = ENTRY_TIME
+
+    result = _lifecycle(database).refresh(ENTRY_TIME)
+
+    trades = AuctionTradeStore(database).list_open("auction-board-v1.4.0")
+    assert result.created_entries == 2
+    assert {(trade.code, trade.entry_price) for trade in trades} == {
+        ("600000", 10.0),
+        ("000001", 12.5),
+    }
+
+
 def test_pending_auction_order_does_not_create_a_trade_before_open_confirmation(tmp_path) -> None:
     database = Database(tmp_path / "novae.db")
     database.initialize()
