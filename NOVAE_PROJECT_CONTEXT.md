@@ -5,9 +5,9 @@
 ## 1. 一句话状态
 
 - NOVAE 已作为独立 A 股投研网页系统上线：<https://36.151.146.124/>。
-- 当前生产版本：`/opt/novae/releases/20260805-77db1ca7`，服务 `novae-api.service`，日报 timer 与竞价运行时均已启用。
-- 当前 Git 分支：`feature/auction-observation-recovery`；独立工作树为 `E:\AI\项目\berkshire-auction-observation-recovery`。
-- 短线页已形成“趋势选股 / 竞价打板”双模式；闭市观察池、09:15 预览、09:25 正式冻结和移动端卡片均已上线。闭市生产快照已生成 29 只真实储备候选，下一步是在交易时段做首个完整影子运行。
+- 当前生产前端：`/opt/novae/releases/20260813-8ad71a56/frontend/dist`；生产后端：`/opt/novae/releases/20260812-6bcf6e01/backend`，`novae-api.service` 正常运行。
+- 当前 Git 分支：`codex/auction-buy-alert`；独立工作树为 `E:\AI\项目\berkshire-auction-observation-recovery`。
+- 短线页已形成“趋势选股 / 竞价打板”双模式；闭市观察池、09:15 预览、09:25 正式冻结、多标的模拟成交和移动端卡片均已上线。下一步继续做交易时段影子运行与策略样本累计。
 - 旧 Berkshire/Vibe AI 投研系统暂停维护，活动产品代码只看 `novae/`。
 
 ## 2. 项目目标与范围
@@ -97,7 +97,8 @@ E:\AI\项目\berkshire
 - 数据使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告，不提供或伪装精确逐笔撤单、未匹配买卖量等 Level-2 字段。
 - 服务端单运行时刷新：09:15-09:25 为 2 秒，09:25-09:35 为 1 秒，09:35-10:30 为 4 秒，其他盘中为 20 秒，闭市为 300 秒；连续失败按 1/2/5/10 秒退避。
 - 09:25 冻结正式信号，开盘后只更新执行状态、风险与结果；页面轮询读取内存快照，不直接访问免费上游。
-- 胜率只属于整个策略版本 `auction-board-v1.0.0`，不是个股胜率；至少 30 个执行样本且覆盖 10 个交易日才展示正式结果，并同时保留基线、T+1/T+3/T+5 和最大回撤。
+- 胜率只属于整个策略版本（生产当前为 `auction-board-v1.5.0`），不是个股胜率；至少 30 个执行样本且覆盖 10 个交易日才展示正式结果，并同时保留基线、T+1/T+3/T+5 和最大回撤。
+- 正式买入或已有模拟交易会在打板内容顶部生成持久提醒；支持同时显示多只股票，默认展示 3 条，可逐条关闭。关闭键为 `trade_date + signal.id`，只保存在当前浏览器；等待、挂单、观察池和预览不误报。
 
 ### 高倍潜力
 
@@ -117,12 +118,12 @@ E:\AI\项目\berkshire
 
 ## 5. 当前开发状态与下一步
 
-### 正在开发
+### 当前状态
 
-- 当前代码、全量回归、生产发布、接口冒烟和 08:30 日报验收已完成；竞价运行时使用 `auction-board-v1.1.0`。2026-08-05 闭市快照目标交易日为 `2026-08-05`，已持久化 29 只储备候选，接口无降级、无错误；核心池为空时页面会自动展示非空储备池。
+- 2026-08-13 已完成打板买入提醒、完整前后端回归、桌面/390px 移动端视觉验收和前端生产发布；竞价运行时使用 `auction-board-v1.5.0`。
 - NOVAE News 翻译链已于 2026-08-02 修复阿里云 `FormatType` 参数，并为全失败批次增加 30-300 秒指数退避；生产最新 100 条新闻翻译缺失为 0。对应源码在 `E:\AI\项目\Tranding` 分支 `fix/novae-news-translation`，提交 `805a57f`、`6aa3609`。
 - 金元证券 QMT/miniQMT Level-2 接入暂缓，等待客户经理确认权限、客户端版本、行情范围与接口申请方式；确认前不得把免费 Level-1 数据描述为逐笔撤单数据。
-- 未跟踪的 `.tmp/`、`.pnpm-store/`、`novae/frontend/pnpm-lock.yaml`、`novae/frontend/pnpm-workspace.yaml` 是本地验收或误触 pnpm 生成物，不属于产品提交，不得误纳入发布。
+- 历史 `.tgz`、开发/预览日志、`.ruff_cache`、`.pytest_cache` 和旧后端 `build` 已清理；`novae/backend/.test-runtime` 是离线后端回归依赖，必须保留但不得提交。`novae/data/novae.db` 是本地运行数据，不得当测试垃圾删除。
 
 ### 下一步优先级
 
@@ -237,7 +238,9 @@ E:\AI\项目\berkshire
 ### 本地后端
 
 ```powershell
-novae\backend\.venv\Scripts\python.exe -m uvicorn novae_api.main:app --host 127.0.0.1 --port 8770
+$python = "C:\Users\MaFangming\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+$env:PYTHONPATH = (Resolve-Path "novae/backend/.test-runtime").Path + ";" + (Resolve-Path "novae/backend/src").Path
+& $python -m uvicorn novae_api.main:app --host 127.0.0.1 --port 8770
 ```
 
 ### 本地前端
@@ -250,27 +253,29 @@ $env:Path = "E:\AI\node.js;$env:Path"
 ### 必跑验证
 
 ```powershell
-novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
+$python = "C:\Users\MaFangming\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+$env:PYTHONPATH = (Resolve-Path "novae/backend/.test-runtime").Path + ";" + (Resolve-Path "novae/backend/src").Path
+& $python -m pytest novae/backend/tests -q
 & "E:\AI\node.js\npm.cmd" --prefix novae/frontend test -- --run
 & "E:\AI\node.js\npm.cmd" --prefix novae/frontend run build
 ```
 
-最后一次完整验证结果：后端 `589 passed`；前端 `34` 个测试文件、`192 passed`；TypeScript 类型检查和生产构建成功。构建仅保留应用与 K 线 chunk 超过 500 KB 的警告。
+最后一次完整验证结果（2026-08-13）：后端 `646 passed`；前端 `38` 个测试文件、`218 passed`；TypeScript 类型检查和生产构建成功。构建仅保留应用与 K 线 chunk 超过 500 KB 的既有警告。
 
 ### 生产环境
 
 - 地址：<https://36.151.146.124/>
 - SSH：`ssh -i "E:\AI\项目\miyao7.pem" root@36.151.146.124`，密钥别名 `miyao7`。
 - API：`127.0.0.1:8770`；数据库：`/var/lib/novae/novae.db`。
-- 当前发布：`/opt/novae/releases/20260805-77db1ca7`；直接上一回滚点为 `/opt/novae/releases/20260805-3bdb518c`，本轮功能上线前基线为 `/opt/novae/releases/20260804-4e55e92d`。
-- 生产配置 `NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.1.0`；修改前备份为 `/etc/novae/novae.env.before-20260805-3bdb518c`，不要覆盖其他环境变量。
+- 当前前端发布：`/opt/novae/releases/20260813-8ad71a56/frontend/dist`；直接前端回滚点为 `/opt/novae/releases/20260812-04e9323d/frontend/dist`。当前后端发布保持 `/opt/novae/releases/20260812-6bcf6e01/backend`。
+- 生产配置 `NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.5.0`；不要覆盖其他环境变量。
 - 发布前先读取三个线上 symlink；上一个回滚点以 `/opt/novae/releases/` 的实际目录为准，不使用本文旧路径猜测。
-- 发布方式：前端在本机构建；只打包 `backend/src`、`backend/pyproject.toml`、`frontend/dist`、`deploy`；上传为新 release，原子切换 `backend/frontend/deploy` symlink，只重启 `novae-api.service`。
+- 发布方式：前端在本机构建并上传为新 release；纯前端改动只原子切换 `/opt/novae/frontend`，不重启 API。后端改动才切换 `backend/deploy` 并重启 `novae-api.service`。
 
 ## 11. Git 交接信息
 
-- 当前分支：`feature/auction-observation-recovery`。
-- 当前生产核心提交：`77db1ca7`；生产 release 包含闭市观察池、阶段化运行时/API、移动卡片修复和非空储备池自动展示。
+- 当前分支：`codex/auction-buy-alert`。
+- 当前生产前端核心提交：`8ad71a56`；生产后端基线提交：`6bcf6e01`。
 - 本轮核心提交：
   - `cbf9e184..039825da`：竞价策略规格、指标口径与实施计划。
   - `408f476b..4034a666`：竞价合同、存储、候选、评分、执行、绩效与 API。
@@ -294,12 +299,14 @@ novae\backend\.venv\Scripts\python.exe -m pytest novae/backend/tests -q
   - `a02f8cdc..a246d1f7`：竞价观察池持久化、评分、冻结、运行时、API、阶段化页面、共享移动卡片与首轮视觉 QA。
   - `3bdb518c`：保留跨阶段旧快照、修复闭市卡片与盘中阶段映射、拆分超长模块、补齐文档和规范。
   - `77db1ca7`：核心池为空且储备池有数据时自动展示储备池，不抢占用户同阶段手动选择。
+  - `25ad961f`：忽略本地运行、测试和部署临时产物。
+  - `8ad71a56`：正式买入多标的置顶提醒、逐条关闭记忆、详情跳转和移动端适配。
 - 不要只看计划文件的 checkbox；用 `git log`、测试和生产接口判断实际状态。
 
 ## 12. 新会话启动提示词
 
 ```text
-请继续开发 E:\AI\项目\berkshire-auction-observation-recovery 中的 NOVAE 项目，当前生产分支为 feature/auction-observation-recovery；不要在未处理主工作区脏改动前强行合并。
+请继续开发 E:\AI\项目\berkshire-auction-observation-recovery 中的 NOVAE 项目，当前工作分支为 codex/auction-buy-alert；不要在未处理主工作区脏改动前强行合并。
 
 开始前必须：
 1. 阅读 E:\AI\项目\berkshire-auction-observation-recovery\AGENTS.md。
