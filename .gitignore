@@ -87,6 +87,14 @@ AGENTS.md
 
 .DS_Store
 
+# NOVAE local build, test, and deployment artifacts
+/.tmp-*.tgz
+/novae/backend/.test-runtime/
+/novae/frontend/.dev-*.log
+/novae/frontend/.preview-*.log
+/novae/frontend/pnpm-lock.yaml
+/novae/frontend/tsconfig.tsbuildinfo
+
 # Alpha Zoo wiki artifacts (generated, not source)
 wiki/alpha-library/manifest.json
 wiki/alpha-library/content/
