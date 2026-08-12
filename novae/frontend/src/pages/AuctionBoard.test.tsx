@@ -261,13 +261,56 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByRole("tab", { name: "次日观察" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "交易记录" })).toBeInTheDocument();
     expect(screen.getByText("模拟交易胜率")).toBeInTheDocument();
-    expect(screen.getByText("已卖出")).toBeInTheDocument();
+    expect(screen.getAllByText("已卖出").length).toBeGreaterThan(0);
     expect(screen.queryByRole("columnheader", { name: "龙虎榜结论" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "次日观察" }));
     expect(await screen.findByText("观察先锋")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "交易记录" }));
     expect(screen.getByText("T+1 尾盘趋势转弱")).toBeInTheDocument();
+  });
+  it("opens all unsold simulated holdings and loads details outside the current ranking", async () => {
+    const historicalTrade = {
+      ...reviewRanking().data.trade_rows[0],
+      state: "exit_pending" as const,
+      exit_timestamp: null,
+      exit_price: null,
+      exit_reason: null,
+      return_pct: null,
+      pending_exit_reason: "趋势转弱，等待卖出确认",
+    };
+    const loadDetail = vi.fn().mockResolvedValue({
+      signal: ranking.data.rows[0].signal,
+      execution_events: [],
+      outcome: null,
+      simulated_trade: historicalTrade,
+      trade_events: [],
+    });
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue({
+          ...ranking,
+          data: {
+            ...ranking.data,
+            rows: [],
+            trade_rows: [historicalTrade],
+          },
+        })}
+        loadPerformance={vi.fn().mockResolvedValue({
+          ...performance,
+          open_trade_count: 1,
+        })}
+        loadDetail={loadDetail}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "查看持仓中的 1 只股票" }));
+    expect(screen.getByRole("heading", { name: "持仓明细" })).toBeInTheDocument();
+    expect(screen.getByText("等待卖出")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看竞价先锋详情" }));
+    expect(loadDetail).toHaveBeenCalledWith("600001");
+    expect(await screen.findByText("五项评分")).toBeInTheDocument();
   });
   it("prioritizes the formal signal and live execution decision on desktop", async () => {
     render(

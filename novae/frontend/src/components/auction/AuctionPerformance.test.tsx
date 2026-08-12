@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AuctionPerformancePayload } from "../../lib/api";
@@ -39,6 +39,25 @@ const accumulating: AuctionPerformancePayload = {
 };
 
 describe("AuctionPerformance", () => {
+  it("labels completed trades as sold and opens the current holdings", async () => {
+    const onOpenHoldings = vi.fn();
+
+    render(
+      <AuctionPerformance
+        loadPerformance={vi.fn().mockResolvedValue(accumulating)}
+        onOpenHoldings={onOpenHoldings}
+      />,
+    );
+
+    const holdingsButton = await screen.findByRole("button", {
+      name: "查看持仓中的 1 只股票",
+    });
+    expect(screen.getByText("已卖出")).toBeInTheDocument();
+    expect(screen.queryByText("已完成")).not.toBeInTheDocument();
+
+    fireEvent.click(holdingsButton);
+    expect(onOpenHoldings).toHaveBeenCalledTimes(1);
+  });
   it("shows a provisional strategy win rate with its sample progress", async () => {
     render(<AuctionPerformance loadPerformance={vi.fn().mockResolvedValue(accumulating)} />);
 

@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -369,14 +370,20 @@ function formatAuctionTime(value: string | null): string {
   }).format(parsed);
 }
 
-function AuctionTradeHistory({ trades }: { trades: AuctionSimulatedTrade[] }) {
+function AuctionTradeHistory({
+  trades,
+  onOpen,
+}: {
+  trades: AuctionSimulatedTrade[];
+  onOpen?: (trade: AuctionSimulatedTrade) => void;
+}) {
   const isMobile = useMobileBreakpoint();
   if (isMobile) {
     return (
       <div className="auction-trade-cards" aria-label="策略模拟交易记录">
         {trades.map((trade) => (
           <article className="auction-trade-card" key={trade.id}>
-            <header><div><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></div><AuctionTradeStatus trade={trade} /></header>
+            <header><button className="auction-trade-stock-button" type="button" onClick={() => onOpen?.(trade)} disabled={!onOpen} aria-label={"查看" + trade.name + "详情"}><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></button><AuctionTradeStatus trade={trade} /></header>
             <dl>
               <div><dt>策略收益</dt><dd className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</dd></div>
               <div><dt>买入 / 卖出</dt><dd>{formatNumber(trade.entry_price)} / {formatNumber(trade.exit_price)}</dd></div>
@@ -394,7 +401,7 @@ function AuctionTradeHistory({ trades }: { trades: AuctionSimulatedTrade[] }) {
         <thead><tr><th>股票</th><th>模拟状态</th><th>买入价</th><th>卖出价</th><th>策略收益</th><th>持有交易日</th><th>退出原因</th><th>更新时间</th></tr></thead>
         <tbody>{trades.map((trade) => (
           <tr key={trade.id}>
-            <td><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></td>
+            <td><button className="auction-trade-stock-button" type="button" onClick={() => onOpen?.(trade)} disabled={!onOpen} aria-label={"查看" + trade.name + "详情"}><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></button></td>
             <td><AuctionTradeStatus trade={trade} /></td>
             <td>{formatNumber(trade.entry_price)}</td>
             <td>{formatNumber(trade.exit_price)}</td>
@@ -409,6 +416,64 @@ function AuctionTradeHistory({ trades }: { trades: AuctionSimulatedTrade[] }) {
   );
 }
 
+function AuctionHoldingsDialog({
+  trades,
+  onClose,
+  onOpen,
+}: {
+  trades: AuctionSimulatedTrade[];
+  onClose: () => void;
+  onOpen: (trade: AuctionSimulatedTrade) => void;
+}) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      keepFocusInside(event, dialogRef.current);
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [onClose]);
+
+  return (
+    <div className="auction-holdings-layer">
+      <button className="drawer-backdrop" type="button" aria-label="关闭持仓明细" onClick={onClose} />
+      <aside
+        ref={dialogRef}
+        className="auction-holdings-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auction-holdings-title"
+      >
+        <header>
+          <div>
+            <span>策略模拟持仓</span>
+            <h2 id="auction-holdings-title">持仓明细</h2>
+          </div>
+          <strong>{trades.length} 只</strong>
+          <button
+            ref={closeButtonRef}
+            className="icon-button"
+            type="button"
+            aria-label="关闭持仓明细"
+            title="关闭"
+            onClick={onClose}
+          >
+            <X aria-hidden="true" size={18} />
+          </button>
+        </header>
+        {trades.length ? (
+          <AuctionTradeHistory trades={trades} onOpen={onOpen} />
+        ) : (
+          <div className="ranking-empty">当前没有未卖出的模拟持仓</div>
+        )}
+      </aside>
+    </div>
+  );
+}
 function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
   if (row.trade) {
     return <span className="auction-action" data-state="allow">买入价 {formatNumber(row.trade.entry_price)}</span>;
@@ -605,6 +670,10 @@ export function AuctionBoardPage({
   const [filters, setFilters] = useState<AuctionFilters>(DEFAULT_AUCTION_FILTERS);
   const [sort, setSort] = useState<RankingSort | null>({ columnId: "score", direction: "desc" });
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [holdingPanelOpen, setHoldingPanelOpen] = useState(false);
+  const [detachedSelected, setDetachedSelected] = useState<AuctionTableRow | null>(null);
+  const [selectedDetailError, setSelectedDetailError] = useState<string | null>(null);
+  const detailRequestRef = useRef(0);
   const [selectedTier, setSelectedTier] = useState<AuctionObservationTier>("core");
   const [closedTab, setClosedTab] = useState<AuctionClosedTab>("review");
   const [tradeFilter, setTradeFilter] = useState<AuctionTradeFilter>("all");
@@ -646,8 +715,18 @@ export function AuctionBoardPage({
     );
   }, [closedTab, snapshot?.data]);
 
+  const detailRows = useMemo(() => {
+    const runtimeRows = snapshot?.data as Partial<AuctionRankingPayload["data"]> | undefined;
+    return [
+      ...toTableRows(Array.isArray(runtimeRows?.rows) ? runtimeRows.rows : []),
+      ...toReviewRows(Array.isArray(runtimeRows?.review_rows) ? runtimeRows.review_rows : []),
+    ];
+  }, [snapshot?.data]);
+
   useEffect(() => {
     setSelectedCode(null);
+    setDetachedSelected(null);
+    setSelectedDetailError(null);
   }, [closedTab]);
 
   useEffect(() => {
@@ -692,7 +771,11 @@ export function AuctionBoardPage({
     [allRows],
   );
   const selected = selectedCode
-    ? allRows.find((row) => row.code === selectedCode) ?? null
+    ? detachedSelected?.code === selectedCode
+      ? detachedSelected
+      : allRows.find((row) => row.code === selectedCode)
+        ?? detailRows.find((row) => row.code === selectedCode)
+        ?? null
     : null;
   const buyAlerts = useMemo(
     () => snapshot ? collectAuctionBuyAlerts(snapshot.data) : [],
@@ -706,6 +789,47 @@ export function AuctionBoardPage({
   const handleDismissAlert = (key: string) => {
     setDismissedAlertKeys(dismissAuctionAlert(auctionAlertStorage(), key));
   };
+
+  const handleCloseHoldings = useCallback(() => {
+    setHoldingPanelOpen(false);
+  }, []);
+
+  const handleOpenTradeDetail = useCallback((trade: AuctionSimulatedTrade) => {
+    setHoldingPanelOpen(false);
+    setSelectedCode(trade.code);
+    setDetachedSelected(null);
+    setSelectedDetailError(null);
+    if (detailRows.some((row) => row.code === trade.code)) return;
+
+    const requestId = detailRequestRef.current + 1;
+    detailRequestRef.current = requestId;
+    void loadDetail(trade.code)
+      .then((detail) => {
+        if (detailRequestRef.current !== requestId) return;
+        const latestExecution = detail.execution_events[detail.execution_events.length - 1];
+        const [row] = toTableRows([{
+          signal: detail.signal,
+          execution_state: latestExecution?.state ?? null,
+          execution_reason: latestExecution?.reason ?? null,
+          quote: null,
+          trade: detail.simulated_trade ?? trade,
+        }]);
+        setDetachedSelected(row ?? null);
+      })
+      .catch((caught) => {
+        if (detailRequestRef.current !== requestId) return;
+        setSelectedDetailError(
+          caught instanceof Error ? caught.message : "持仓股票详情暂时不可用，请稍后重试。",
+        );
+      });
+  }, [detailRows, loadDetail]);
+
+  const handleCloseDetail = useCallback(() => {
+    detailRequestRef.current += 1;
+    setSelectedCode(null);
+    setDetachedSelected(null);
+    setSelectedDetailError(null);
+  }, []);
 
   const columns = useMemo<RankingColumn<AuctionDisplayRow>[]>(() => {
     const rankWidth = isObservationView ? 88 : 62;
@@ -798,6 +922,9 @@ export function AuctionBoardPage({
   const reserveCount = observationRowsForCounts.filter((row) => row.observation.tier === "reserve").length;
   const tradeRowsForCounts = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
   const reviewRowsForCounts = Array.isArray(snapshot?.data.review_rows) ? snapshot.data.review_rows : [];
+  const selectedTradeForDetail = selectedCode
+    ? tradeRowsForCounts.find((trade) => trade.code === selectedCode) ?? null
+    : null;
   const mobileLayout = isReviewList
     ? reviewAuctionMobileLayout
     : isClosedReview && closedTab === "observation"
@@ -856,7 +983,11 @@ export function AuctionBoardPage({
           </div>
         ) : null}
 
-        <AuctionPerformance loadPerformance={loadPerformance} refreshKey={performanceRefreshKey} />
+        <AuctionPerformance
+          loadPerformance={loadPerformance}
+          refreshKey={performanceRefreshKey}
+          onOpenHoldings={() => setHoldingPanelOpen(true)}
+        />
 
         {snapshot?.degraded || error ? (
           <div className="auction-degraded" role="status"><ShieldAlert aria-hidden="true" size={16} /><span>{degradedMessage}</span></div>
@@ -886,7 +1017,7 @@ export function AuctionBoardPage({
           <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>竞价策略暂不可用</h2><p>{error ?? "服务器尚未生成快照"}</p></div></div>
         ) : isTradeView ? (
           visibleTrades.length
-            ? <AuctionTradeHistory trades={visibleTrades} />
+            ? <AuctionTradeHistory trades={visibleTrades} onOpen={handleOpenTradeDetail} />
             : <div className="ranking-empty">当前筛选下暂无模拟交易记录</div>
         ) : visibleRows.length ? (
           <RankingTable
@@ -894,7 +1025,11 @@ export function AuctionBoardPage({
             columns={columns}
             sort={sort}
             onSortChange={setSort}
-            onSelect={(row) => setSelectedCode(row.code)}
+            onSelect={(row) => {
+              setDetachedSelected(null);
+              setSelectedDetailError(null);
+              setSelectedCode(row.code);
+            }}
             selectedCode={selectedCode}
             emptyMessage={isObservationView ? "当前层级暂无观察候选" : "当前条件下暂无竞价候选"}
             mobileLayout={mobileLayout}
@@ -905,11 +1040,25 @@ export function AuctionBoardPage({
           <div className="ranking-empty">{viewMode === "preview" ? "当前层级暂无竞价预览候选" : isObservationView ? "当前层级暂无次日观察候选" : isReviewList ? "当前交易日暂无正式复盘信号" : "当前阶段暂无满足条件的竞价候选"}</div>
         )}
       </main>
+      {holdingPanelOpen ? (
+        <AuctionHoldingsDialog
+          trades={tradeRowsForCounts.filter((trade) => trade.state !== "closed")}
+          onClose={handleCloseHoldings}
+          onOpen={handleOpenTradeDetail}
+        />
+      ) : null}
       <StockDrawer
         row={selectedDecision}
+        pending={selectedCode && !selected && selectedTradeForDetail ? {
+          code: selectedTradeForDetail.code,
+          exchange: selectedTradeForDetail.exchange,
+          name: selectedTradeForDetail.name,
+          error: selectedDetailError,
+          onRetry: () => handleOpenTradeDetail(selectedTradeForDetail),
+        } : null}
         liveQuote={selected?.quoteForDisplay}
         loadKline={loadKline}
-        onClose={() => setSelectedCode(null)}
+        onClose={handleCloseDetail}
         strategyContext={selected ? {
           tabLabel: selected.kind === "formal" ? "竞价" : "观察",
           hideScoreTab: true,

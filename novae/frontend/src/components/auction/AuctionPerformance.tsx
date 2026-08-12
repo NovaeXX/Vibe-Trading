@@ -15,9 +15,11 @@ function pct(value: number | null): string {
 export function AuctionPerformance({
   loadPerformance = getAuctionPerformance,
   refreshKey = 0,
+  onOpenHoldings,
 }: {
   loadPerformance?: AuctionPerformanceLoader;
   refreshKey?: number;
+  onOpenHoldings?: () => void;
 }) {
   const [value, setValue] = useState<AuctionPerformancePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,8 +81,18 @@ export function AuctionPerformance({
         <dl className="auction-performance-metrics">
           <div><dt>模拟交易胜率</dt><dd>{pct(value.trade_win_rate)}</dd></div>
           <div><dt>平均交易收益</dt><dd>{pct(value.average_trade_return)}</dd></div>
-          <div><dt>已完成</dt><dd>{value.completed_trade_count}</dd></div>
-          <div><dt>持仓中</dt><dd>{value.open_trade_count}</dd></div>
+          <div><dt>已卖出</dt><dd>{value.completed_trade_count}</dd></div>
+          <div className="auction-performance-holdings"><dt>持仓中</dt><dd>{onOpenHoldings ? (
+            <button
+              type="button"
+              onClick={onOpenHoldings}
+              disabled={value.open_trade_count === 0}
+              aria-label={"查看持仓中的 " + value.open_trade_count + " 只股票"}
+              title={value.open_trade_count ? "查看持仓股票" : "当前没有持仓股票"}
+            >
+              {value.open_trade_count}
+            </button>
+          ) : value.open_trade_count}</dd></div>
         </dl>
         {value.ready ? (
           <dl className="auction-performance-secondary">
