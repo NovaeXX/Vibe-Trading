@@ -155,7 +155,7 @@ def test_upsert_updates_the_current_observation_fields(tmp_path) -> None:
     [
         (71.99, AuctionObservationTier.CORE),
         (72, AuctionObservationTier.RESERVE),
-        (57.99, AuctionObservationTier.RESERVE),
+        (53.99, AuctionObservationTier.RESERVE),
     ],
 )
 def test_observation_enforces_tier_score_ranges(score, tier) -> None:

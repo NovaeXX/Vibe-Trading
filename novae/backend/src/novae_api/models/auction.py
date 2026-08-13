@@ -166,8 +166,8 @@ class AuctionObservation(ContractModel):
             raise ValueError("observation score must equal breakdown total")
         if self.tier is AuctionObservationTier.CORE and self.score < 72:
             raise ValueError("core observation tier requires score of at least 72")
-        if self.tier is AuctionObservationTier.RESERVE and not 58 <= self.score < 72:
-            raise ValueError("reserve observation tier requires score from 58 to 71.99")
+        if self.tier is AuctionObservationTier.RESERVE and not 54 <= self.score < 72:
+            raise ValueError("reserve observation tier requires score from 54 to 71.99")
         return self
 
 
