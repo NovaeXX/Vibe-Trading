@@ -7,7 +7,7 @@ import type { AuctionBuyAlert } from "./auctionBuyAlerts";
 export interface AuctionBuyAlertBannerProps {
   alerts: AuctionBuyAlert[];
   onDismiss: (key: string) => void;
-  onOpen: (code: string) => void;
+  onOpen: (alert: AuctionBuyAlert) => void;
 }
 
 function formatAlertTime(value: string): string {
@@ -38,7 +38,7 @@ export function AuctionBuyAlertBanner({ alerts, onDismiss, onOpen }: AuctionBuyA
               type="button"
               className="auction-buy-alert-main"
               aria-label={`查看${alert.name}详情`}
-              onClick={() => onOpen(alert.code)}
+              onClick={() => onOpen(alert)}
             >
               <span className="auction-buy-alert-stock"><small>买入标的</small><strong>{alert.name} · {alert.exchange} {alert.code}</strong></span>
               <span><small>触发方式</small><strong>{alert.triggerLabel}</strong></span>

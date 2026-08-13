@@ -38,7 +38,7 @@ describe("AuctionBuyAlertBanner", () => {
     render(<AuctionBuyAlertBanner alerts={[alerts[0]]} onDismiss={onDismiss} onOpen={onOpen} />);
 
     fireEvent.click(screen.getByRole("button", { name: "查看买入标的1详情" }));
-    expect(onOpen).toHaveBeenCalledWith("600000");
+    expect(onOpen).toHaveBeenCalledWith(alerts[0]);
 
     fireEvent.click(screen.getByRole("button", { name: "关闭买入标的1提醒" }));
     expect(onDismiss).toHaveBeenCalledWith("2026-08-13:signal-0");

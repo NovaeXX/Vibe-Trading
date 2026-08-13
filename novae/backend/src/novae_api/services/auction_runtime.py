@@ -22,6 +22,7 @@ from novae_api.providers.astock.tencent import TencentQuoteProvider
 from novae_api.providers.base import ProviderError, ProviderResult
 from novae_api.services.auction_execution import (
     AuctionExecutionDecision,
+    TERMINAL_EXECUTION_STATES,
     evaluate_auction_order,
     evaluate_current_execution,
 )
@@ -110,18 +111,7 @@ def view_mode_for(
     moment: datetime,
     session_dates: AuctionSessionDates,
 ) -> AuctionViewMode:
-    """Map session time to the user-facing view independently of cadence.
-
-    Args:
-        moment: Timestamp to classify.
-        session_dates: Resolved source and target trading-session dates.
-
-    Returns:
-        Observation, preview, or formal presentation mode.
-
-    Raises:
-        ValueError: If ``moment`` is timezone naive.
-    """
+    """Map session time to the user-facing view independently of cadence."""
 
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise ValueError("auction view clock must include timezone")
@@ -159,21 +149,7 @@ class AuctionExecutionRefresher:
         trade_lifecycle=None,
         trade_store=None,
     ) -> None:
-        """Initialize the stage-aware auction snapshot builder.
-
-        Args:
-            store: Formal signal and execution-event persistence.
-            observation_store: Optional closed-market observation persistence.
-            observation_service: Optional builder used when a pool is not persisted.
-            quote_provider: Quote reader for preview and formal rows.
-            transaction_provider: Transaction reader for opening execution checks.
-            strategy_version: Strategy identifier for all reads and writes.
-            now: Optional timezone-aware runtime clock.
-            id_factory: Identifier factory for execution events.
-            calendar: Optional China trading calendar.
-            freeze_observations: Optional callback that freezes observations as signals.
-            prepare_signals: Legacy fallback callback when no freeze callback exists.
-        """
+        """Initialize the stage-aware snapshot builder and its data providers."""
 
         self._store = store
         self._observation_store = observation_store
@@ -193,11 +169,7 @@ class AuctionExecutionRefresher:
         self._outcome_backfilled_dates: set[date] = set()
 
     def __call__(self) -> dict[str, Any]:
-        """Build the snapshot appropriate for the current market phase.
-
-        Returns:
-            Stage data containing observation, preview, or formal rows.
-        """
+        """Build the snapshot appropriate for the current market phase."""
 
         now = self._now()
         session_dates = resolve_auction_session_dates(self._calendar, now)
@@ -268,6 +240,28 @@ class AuctionExecutionRefresher:
             signals=signals,
             now=now,
         )
+        if self._trade_lifecycle is not None and self._trade_store is not None and any(
+            row.get("execution_state") == AuctionExecutionState.ALLOW.value
+            and row.get("trade") is None
+            for row in snapshot["rows"]
+        ):
+            try:
+                lifecycle_result = self._trade_lifecycle.refresh(now)
+            except Exception as error:
+                lifecycle_warnings.append(f"模拟交易同步暂不可用: {error}")
+            else:
+                lifecycle_warnings.extend(lifecycle_result.warnings)
+                open_trades = {
+                    trade.signal_id: trade
+                    for trade in self._trade_store.list_open(self._strategy_version)
+                }
+                snapshot["trade_rows"] = [
+                    trade.model_dump(mode="json") for trade in open_trades.values()
+                ]
+                for row in snapshot["rows"]:
+                    trade = open_trades.get(row["signal"]["id"])
+                    if trade is not None:
+                        row["trade"] = trade.model_dump(mode="json")
         snapshot["warnings"] = list(
             dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
         )
@@ -475,6 +469,7 @@ class AuctionExecutionRefresher:
                 }
                 for observation in observations
             ],
+            "trade_rows": self._open_trade_rows(),
             "rows": [],
             "warnings": list(dict.fromkeys(warnings)),
         }
@@ -494,6 +489,7 @@ class AuctionExecutionRefresher:
                 "view_mode": AuctionViewMode.FORMAL.value,
                 "target_trade_date": target_trade_date.isoformat(),
                 "observation_rows": [],
+                "trade_rows": self._open_trade_rows(),
                 "rows": [],
                 "warnings": [],
             }
@@ -533,6 +529,7 @@ class AuctionExecutionRefresher:
             elif phase in {
                 AuctionMarketPhase.OPEN_EXECUTION,
                 AuctionMarketPhase.EARLY_INTRADAY,
+                AuctionMarketPhase.INTRADAY,
             } and trade is None:
                 prints = []
                 if (
@@ -549,15 +546,26 @@ class AuctionExecutionRefresher:
                     else:
                         prints = trade_result.data
                         warnings.extend(trade_result.warnings)
-                decision = evaluate_current_execution(
-                    signal,
-                    quote,
-                    prints,
-                    now=now,
-                    freshness_seconds=BASE_INTERVALS[phase],
-                    opening_window=phase is AuctionMarketPhase.OPEN_EXECUTION,
-                )
-                if latest is not None and latest.state is AuctionExecutionState.CANCEL:
+                local_time = now.astimezone(SHANGHAI_TZ).timetz().replace(tzinfo=None)
+                if phase is AuctionMarketPhase.INTRADAY and local_time >= time(14, 30):
+                    decision = AuctionExecutionDecision(
+                        state=AuctionExecutionState.WAIT,
+                        source_timestamp=quote.timestamp if quote and quote.timestamp else now,
+                        reference_price=quote.price if quote else None,
+                        reason="已超过14:30新开仓窗口",
+                        payload={"trigger_path": "intraday_cutoff"},
+                    )
+                else:
+                    decision = evaluate_current_execution(
+                        signal,
+                        quote,
+                        prints,
+                        now=now,
+                        freshness_seconds=BASE_INTERVALS[phase],
+                        opening_window=phase is AuctionMarketPhase.OPEN_EXECUTION,
+                        late_session=phase is AuctionMarketPhase.INTRADAY,
+                    )
+                if latest is not None and latest.state in TERMINAL_EXECUTION_STATES:
                     decision = AuctionExecutionDecision(
                         state=latest.state,
                         source_timestamp=latest.source_timestamp,
@@ -565,7 +573,11 @@ class AuctionExecutionRefresher:
                         reason=latest.reason,
                         payload=latest.payload,
                     )
-                if latest is None or latest.state is not decision.state:
+                if (
+                    latest is None
+                    or latest.state is not decision.state
+                    or latest.reason != decision.reason
+                ):
                     latest = self._store.append_execution_event(
                         AuctionExecutionEvent(
                             id=self._id_factory(),
@@ -602,9 +614,18 @@ class AuctionExecutionRefresher:
             "view_mode": AuctionViewMode.FORMAL.value,
             "target_trade_date": target_trade_date.isoformat(),
             "observation_rows": [],
+            "trade_rows": self._open_trade_rows(),
             "rows": rows,
             "warnings": list(dict.fromkeys(warnings)),
         }
+
+    def _open_trade_rows(self) -> list[dict[str, Any]]:
+        if self._trade_store is None:
+            return []
+        return [
+            trade.model_dump(mode="json")
+            for trade in self._trade_store.list_open(self._strategy_version)
+        ]
 
 
 def create_auction_runtime(
@@ -613,16 +634,7 @@ def create_auction_runtime(
     strategy_version: str,
     candidate_limit: int = 80,
 ) -> AuctionRuntime:
-    """Create the production auction runtime and its provider graph.
-
-    Args:
-        database_path: SQLite database location.
-        strategy_version: Strategy identifier stored with observations and signals.
-        candidate_limit: Maximum candidate universe size, capped at eighty.
-
-    Returns:
-        A configured runtime that has not yet started its background thread.
-    """
+    """Create the production auction runtime and its provider graph."""
 
     from novae_api.providers.astock.auction import AuctionQuoteProvider
     from novae_api.providers.astock.cninfo import CninfoProvider

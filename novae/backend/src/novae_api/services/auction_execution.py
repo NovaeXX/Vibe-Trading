@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 
 from novae_api.models.auction import (
@@ -24,21 +24,40 @@ class AuctionExecutionDecision:
 class IntradayPromotionPolicy:
     """Named thresholds for the versioned early-session promotion path."""
 
-    passed_minimum_pct: float = 4.0
-    caution_minimum_pct: float = 6.0
-    passed_minimum_base_score: float = 27.0
-    caution_minimum_base_score: float = 32.0
-    minimum_market_score: float = 10.0
-    minimum_sector_score: float = 4.0
-    minimum_previous_board_score: float = 9.0
-    minimum_price_vs_auction_pct: float = 1.5
-    minimum_volume_ratio: float = 1.15
-    minimum_turnover_pct: float = 2.0
-    maximum_pullback_from_high_pct: float = 1.8
+    passed_minimum_readiness: float = 58.0
+    caution_minimum_readiness: float = 68.0
+    minimum_price_vs_auction_pct: float = 0.5
+    minimum_volume_ratio: float = 1.1
+    minimum_turnover_pct: float = 1.5
+    maximum_pullback_from_high_pct: float = 2.5
+    require_late_board_setup: bool = False
     limit_up_proximity: float = 0.999
 
 
 INTRADAY_PROMOTION_POLICY_V1_5 = IntradayPromotionPolicy()
+LATE_INTRADAY_PROMOTION_POLICY_V1_5 = IntradayPromotionPolicy(
+    passed_minimum_readiness=68.0,
+    caution_minimum_readiness=78.0,
+    minimum_price_vs_auction_pct=1.0,
+    minimum_volume_ratio=1.2,
+    minimum_turnover_pct=2.0,
+    maximum_pullback_from_high_pct=1.8,
+    require_late_board_setup=True,
+)
+
+TERMINAL_EXECUTION_STATES = frozenset(
+    {
+        AuctionExecutionState.ALLOW,
+        AuctionExecutionState.CANCEL,
+        AuctionExecutionState.UNTRADEABLE,
+    }
+)
+
+
+def _weighted_score(value: float | None, maximum: float, weight: float) -> float:
+    if value is None or maximum <= 0:
+        return 0.0
+    return max(0.0, min(value / maximum, 1.0)) * weight
 
 
 def _sell_pressure(prints: list[TradePrint]) -> float | None:
@@ -329,12 +348,7 @@ def evaluate_intraday_promotion(
 
     price_vs_auction = (quote.price / signal.final_auction.price - 1) * 100
     pullback_from_high = (quote.high - quote.price) / quote.high * 100
-    required_scores = (
-        signal.breakdown.market_sentiment,
-        signal.breakdown.sector_strength,
-        signal.breakdown.previous_board,
-    )
-    if any(value is None for value in required_scores):
+    if signal.breakdown.market_sentiment is None or signal.breakdown.previous_board is None:
         return _decision(
             AuctionExecutionState.WAIT,
             quote=quote,
@@ -342,47 +356,6 @@ def evaluate_intraday_promotion(
             reason="盘中晋级所需的市场、板块或板型证据不完整",
             payload=payload,
         )
-    base_score = sum(required_scores) + (signal.breakdown.popularity_fund or 0)
-    payload.update(
-        {
-            "price_vs_auction_pct": round(price_vs_auction, 4),
-            "pullback_from_high_pct": round(pullback_from_high, 4),
-            "preopen_base_score": round(base_score, 4),
-        }
-    )
-
-    minimum_pct = (
-        policy.caution_minimum_pct
-        if signal.risk_gate is RiskGate.CAUTION
-        else policy.passed_minimum_pct
-    )
-    minimum_base = (
-        policy.caution_minimum_base_score
-        if signal.risk_gate is RiskGate.CAUTION
-        else policy.passed_minimum_base_score
-    )
-    payload.update(
-        {
-            "minimum_live_pct": minimum_pct,
-            "minimum_preopen_base_score": minimum_base,
-            "minimum_market_score": policy.minimum_market_score,
-            "minimum_sector_score": policy.minimum_sector_score,
-            "minimum_previous_board_score": policy.minimum_previous_board_score,
-            "minimum_price_vs_auction_pct": policy.minimum_price_vs_auction_pct,
-            "minimum_volume_ratio": policy.minimum_volume_ratio,
-            "minimum_turnover_pct": policy.minimum_turnover_pct,
-            "maximum_pullback_from_high_pct": policy.maximum_pullback_from_high_pct,
-        }
-    )
-    market_confirmed = (
-        signal.breakdown.market_sentiment >= policy.minimum_market_score
-    )
-    sector_confirmed = (
-        signal.breakdown.sector_strength >= policy.minimum_sector_score
-    )
-    board_confirmed = (
-        signal.breakdown.previous_board >= policy.minimum_previous_board_score
-    )
     flow_confirmed = (
         quote.volume_ratio is not None
         and quote.volume_ratio >= policy.minimum_volume_ratio
@@ -391,17 +364,70 @@ def evaluate_intraday_promotion(
         and quote.turnover >= policy.minimum_turnover_pct
     )
     near_high = pullback_from_high <= policy.maximum_pullback_from_high_pct
+    candidate = signal.breakdown.inputs.get("candidate")
+    previous_limit_days = (
+        candidate.get("previous_limit_days")
+        if isinstance(candidate, dict)
+        else None
+    )
+    first_board_setup = (
+        previous_limit_days in {None, 0}
+        and quote.price >= quote.limit_up * 0.98
+    )
+    reseal_setup = (
+        quote.high >= quote.limit_up * policy.limit_up_proximity
+        and quote.price < quote.limit_up * policy.limit_up_proximity
+    )
+    late_board_setup = first_board_setup or reseal_setup
+    readiness = sum(
+        (
+            _weighted_score(signal.breakdown.market_sentiment, 20, 15),
+            _weighted_score(signal.breakdown.sector_strength, 20, 15),
+            _weighted_score(signal.breakdown.previous_board, 25, 20),
+            _weighted_score(signal.breakdown.popularity_fund, 10, 10),
+            _weighted_score(pct, 10, 15),
+            _weighted_score(price_vs_auction, 5, 10),
+            10.0 if flow_confirmed else 0.0,
+            5.0 if near_high else 0.0,
+        )
+    )
+    payload.update(
+        {
+            "price_vs_auction_pct": round(price_vs_auction, 4),
+            "pullback_from_high_pct": round(pullback_from_high, 4),
+            "execution_readiness": round(readiness, 4),
+            "late_board_setup": late_board_setup,
+            "late_setup_kind": (
+                "first_board"
+                if first_board_setup
+                else "reseal" if reseal_setup else None
+            ),
+        }
+    )
 
-    if not (
-        base_score >= minimum_base
-        and market_confirmed
-        and sector_confirmed
-        and board_confirmed
-        and pct >= minimum_pct
-        and price_vs_auction >= policy.minimum_price_vs_auction_pct
-        and flow_confirmed
-        and near_high
-    ):
+    minimum_readiness = (
+        policy.caution_minimum_readiness
+        if signal.risk_gate is RiskGate.CAUTION
+        else policy.passed_minimum_readiness
+    )
+    payload.update(
+        {
+            "minimum_readiness": minimum_readiness,
+            "minimum_price_vs_auction_pct": policy.minimum_price_vs_auction_pct,
+            "minimum_volume_ratio": policy.minimum_volume_ratio,
+            "minimum_turnover_pct": policy.minimum_turnover_pct,
+            "maximum_pullback_from_high_pct": policy.maximum_pullback_from_high_pct,
+        }
+    )
+    if policy.require_late_board_setup and not late_board_setup:
+        return _decision(
+            AuctionExecutionState.WAIT,
+            quote=quote,
+            now=now,
+            reason="午后仅等待首板或回封结构确认",
+            payload=payload,
+        )
+    if readiness < minimum_readiness:
         return _decision(
             AuctionExecutionState.WAIT,
             quote=quote,
@@ -426,6 +452,7 @@ def evaluate_current_execution(
     now: datetime,
     freshness_seconds: float,
     opening_window: bool,
+    late_session: bool = False,
 ) -> AuctionExecutionDecision:
     """Select the execution path without mutating the frozen signal.
 
@@ -436,6 +463,7 @@ def evaluate_current_execution(
         now: Timezone-aware evaluation time.
         freshness_seconds: Expected quote cadence for stale-data rejection.
         opening_window: Whether opening transaction evidence remains authoritative.
+        late_session: Whether to require the stricter regular-session confirmation.
 
     Returns:
         The formal-trigger execution decision or intraday promotion decision.
@@ -454,6 +482,11 @@ def evaluate_current_execution(
         quote,
         now=now,
         freshness_seconds=freshness_seconds,
+        policy=(
+            LATE_INTRADAY_PROMOTION_POLICY_V1_5
+            if late_session
+            else INTRADAY_PROMOTION_POLICY_V1_5
+        ),
     )
 
 
@@ -467,11 +500,8 @@ class AuctionExecutionTracker:
         decision: AuctionExecutionDecision,
     ) -> AuctionExecutionDecision:
         current = self._latest.get(signal_id)
-        if current is not None and current.state is AuctionExecutionState.CANCEL:
-            return replace(
-                current,
-                reason=f"{current.reason}；取消状态当日不可恢复",
-            )
+        if current is not None and current.state in TERMINAL_EXECUTION_STATES:
+            return current
         self._latest[signal_id] = decision
         return decision
 

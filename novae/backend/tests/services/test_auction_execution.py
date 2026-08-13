@@ -186,6 +186,36 @@ def test_cancel_is_terminal_for_the_trading_day() -> None:
     assert tracker.apply("signal-1", allow).state is AuctionExecutionState.CANCEL
 
 
+@pytest.mark.parametrize(
+    "terminal_state",
+    [
+        AuctionExecutionState.ALLOW,
+        AuctionExecutionState.CANCEL,
+        AuctionExecutionState.UNTRADEABLE,
+    ],
+)
+def test_all_execution_terminal_states_cannot_regress_to_wait(terminal_state) -> None:
+    tracker = AuctionExecutionTracker()
+    terminal = execution_module.AuctionExecutionDecision(
+        state=terminal_state,
+        source_timestamp=NOW,
+        reference_price=10.48,
+        reason="terminal",
+        payload={},
+    )
+    waiting = execution_module.AuctionExecutionDecision(
+        state=AuctionExecutionState.WAIT,
+        source_timestamp=NOW,
+        reference_price=10.48,
+        reason="stale quote",
+        payload={"data_delayed": True},
+    )
+
+    tracker.apply("signal-1", terminal)
+
+    assert tracker.apply("signal-1", waiting).state is terminal_state
+
+
 def test_weak_signal_can_promote_when_early_intraday_strength_is_confirmed() -> None:
     candidate = signal(AuctionFormalState.WEAK).model_copy(
         update={
@@ -220,6 +250,42 @@ def test_weak_signal_can_promote_when_early_intraday_strength_is_confirmed() -> 
 
     assert decision.state is AuctionExecutionState.ALLOW
     assert decision.payload["trigger_path"] == "intraday_promotion"
+
+
+def test_intraday_readiness_allows_strong_live_confirmation_to_offset_soft_sector_score() -> None:
+    candidate = signal(AuctionFormalState.CONFIRM_OPEN).model_copy(
+        update={
+            "score": 59,
+            "breakdown": signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 15.4,
+                    "sector_strength": 3.5,
+                    "previous_board": 18,
+                    "final_auction": 20,
+                    "popularity_fund": 5,
+                    "total": 61.9,
+                }
+            ),
+        }
+    )
+    live = quote(price=10.92).model_copy(
+        update={
+            "pct": 9.2,
+            "high": 10.94,
+            "turnover": 4.8,
+            "volume_ratio": 2.4,
+        }
+    )
+
+    decision = execution_module.evaluate_intraday_promotion(
+        candidate,
+        live,
+        now=NOW,
+        freshness_seconds=4,
+    )
+
+    assert decision.state is AuctionExecutionState.ALLOW
+    assert decision.payload["execution_readiness"] >= decision.payload["minimum_readiness"]
 
 
 def test_intraday_promotion_never_backfills_a_stock_already_at_limit_up() -> None:
@@ -338,3 +404,38 @@ def test_formal_signal_uses_intraday_promotion_after_opening_window() -> None:
 
     assert decision.state is AuctionExecutionState.ALLOW
     assert decision.payload["trigger_path"] == "intraday_promotion"
+
+
+def test_late_session_requires_first_board_or_reseal_setup() -> None:
+    candidate = signal(AuctionFormalState.WEAK).model_copy(
+        update={
+            "score": 76,
+            "breakdown": signal().breakdown.model_copy(
+                update={
+                    "market_sentiment": 18,
+                    "sector_strength": 16,
+                    "previous_board": 22,
+                    "final_auction": 12,
+                    "popularity_fund": 8,
+                    "total": 76,
+                    "inputs": {"candidate": {"previous_limit_days": 2}},
+                }
+            ),
+        }
+    )
+    live = quote(price=10.68).model_copy(
+        update={"pct": 6.8, "high": 10.72, "turnover": 4, "volume_ratio": 2}
+    )
+
+    decision = execution_module.evaluate_current_execution(
+        candidate,
+        live,
+        [],
+        now=NOW,
+        freshness_seconds=20,
+        opening_window=False,
+        late_session=True,
+    )
+
+    assert decision.state is AuctionExecutionState.WAIT
+    assert decision.reason == "午后仅等待首板或回封结构确认"

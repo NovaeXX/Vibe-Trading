@@ -2,6 +2,8 @@ from datetime import date, datetime, timezone
 from threading import Event, Thread
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from novae_api.models.auction import (
     AuctionCandidate,
     AuctionDragonTigerState,
@@ -328,23 +330,36 @@ def test_execution_refresher_never_fetches_transactions_outside_execution_window
     assert transactions.calls == 0
 
 
-def test_early_intraday_refresher_promotes_confirmed_weak_signal_once(tmp_path) -> None:
-    moment = datetime(2026, 8, 3, 1, 40, tzinfo=timezone.utc)
+@pytest.mark.parametrize(
+    "moment",
+    (
+        datetime(2026, 8, 3, 1, 40, tzinfo=timezone.utc),
+        datetime(2026, 8, 3, 3, 0, tzinfo=timezone.utc),
+    ),
+)
+def test_intraday_refresher_promotes_confirmed_weak_signal_once(
+    tmp_path,
+    moment,
+) -> None:
     database = Database(tmp_path / "novae.db")
     database.initialize()
     store = AuctionSignalStore(database)
+    late_session = moment.hour >= 3
     weak = frozen_signal().model_copy(
         update={
-            "score": 40,
+            "score": 63 if late_session else 40,
             "formal_state": AuctionFormalState.WEAK,
             "breakdown": frozen_signal().breakdown.model_copy(
                 update={
-                    "market_sentiment": 13.5,
-                    "sector_strength": 7,
-                    "previous_board": 12.5,
+                    "market_sentiment": 17 if late_session else 13.5,
+                    "sector_strength": 15 if late_session else 7,
+                    "previous_board": 20 if late_session else 12.5,
                     "final_auction": 3,
-                    "popularity_fund": 4,
-                    "total": 40,
+                    "popularity_fund": 8 if late_session else 4,
+                    "total": 63 if late_session else 40,
+                    "inputs": {
+                        "candidate": {"previous_limit_days": 0},
+                    },
                 }
             ),
         }
@@ -361,11 +376,11 @@ def test_early_intraday_refresher_promotes_confirmed_weak_signal_once(tmp_path) 
                         code=weak.code,
                         exchange=weak.exchange,
                         name=weak.name,
-                        price=10.68,
-                        pct=6.8,
+                        price=10.85 if late_session else 10.68,
+                        pct=8.5 if late_session else 6.8,
                         previous_close=10,
                         open=10.3,
-                        high=10.72,
+                        high=10.90 if late_session else 10.72,
                         low=10.25,
                         limit_up=11,
                         turnover=3.2,
@@ -397,7 +412,7 @@ def test_early_intraday_refresher_promotes_confirmed_weak_signal_once(tmp_path) 
     assert transactions.calls == 0
 
 
-def test_intraday_promotion_creates_simulated_trade_on_next_refresh(tmp_path) -> None:
+def test_intraday_promotion_creates_simulated_trade_in_same_refresh(tmp_path) -> None:
     moment = datetime(2026, 8, 3, 1, 40, tzinfo=timezone.utc)
     database = Database(tmp_path / "novae.db")
     database.initialize()
@@ -467,9 +482,32 @@ def test_intraday_promotion_creates_simulated_trade_on_next_refresh(tmp_path) ->
     second = refresher()
 
     assert first["rows"][0]["execution_state"] == "allow"
-    assert first["rows"][0]["trade"] is None
+    assert first["rows"][0]["trade"]["state"] == "open"
+    assert first["rows"][0]["trade"]["entry_price"] == 10.68
     assert second["rows"][0]["trade"]["state"] == "open"
     assert second["rows"][0]["trade"]["entry_price"] == 10.68
+
+
+def test_intraday_refresher_stops_new_entries_after_1430(tmp_path) -> None:
+    moment = datetime(2026, 8, 3, 6, 31, tzinfo=timezone.utc)
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionSignalStore(database)
+    store.insert_signal_once(frozen_signal())
+    refresher = AuctionExecutionRefresher(
+        store=store,
+        quote_provider=StaticQuotes(),
+        transaction_provider=StaticTransactions(),
+        strategy_version="auction-board-v1.0.0",
+        now=lambda: moment,
+        id_factory=lambda: "cutoff-event",
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["phase"] == AuctionMarketPhase.INTRADAY.value
+    assert snapshot["rows"][0]["execution_state"] == "wait"
+    assert snapshot["rows"][0]["execution_reason"] == "已超过14:30新开仓窗口"
 
 
 def test_closed_refresher_backfills_strategy_outcomes_once_per_day(tmp_path) -> None:
@@ -778,6 +816,10 @@ def test_formal_snapshot_exposes_an_existing_simulated_trade() -> None:
             assert signal_id == signal.id
             return trade
 
+        def list_open(self, strategy_version=None):
+            assert strategy_version == signal.strategy_version
+            return [trade]
+
     refresher, _, _ = stage_refresher(
         datetime(2026, 8, 5, 9, 35, tzinfo=SHANGHAI),
         signals=[signal],
@@ -787,6 +829,7 @@ def test_formal_snapshot_exposes_an_existing_simulated_trade() -> None:
     snapshot = refresher()
 
     assert snapshot["rows"][0]["trade"]["state"] == "open"
+    assert snapshot["trade_rows"][0]["signal_id"] == signal.id
 
 
 def test_formal_view_after_final_window_never_rebuilds_or_freezes_on_restart() -> None:

@@ -217,15 +217,17 @@ def read_auction_observation_detail(
 def read_auction_detail(
     code: str = Path(pattern=r"^\d{6}$"),
     strategy_version: str | None = Query(default=None, min_length=1, max_length=80),
+    signal_id: str | None = Query(default=None, min_length=1, max_length=80),
     store: AuctionSignalStore = Depends(get_auction_store),
     trade_store: AuctionTradeStore = Depends(get_auction_trade_store),
 ) -> dict:
     version = strategy_version or get_settings().auction_strategy_version
+    lookup_version = None if signal_id is not None else version
     signal = next(
         (
             item
-            for item in store.list_signals(strategy_version=version)
-            if item.code == code
+            for item in store.list_signals(strategy_version=lookup_version)
+            if item.code == code and (signal_id is None or item.id == signal_id)
         ),
         None,
     )

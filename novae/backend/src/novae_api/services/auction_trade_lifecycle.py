@@ -131,9 +131,10 @@ class AuctionTradeLifecycle:
             holding_days = self._holding_trade_days(trade.entry_timestamp, moment)
             signal = signals.get(trade.signal_id)
             risk_gate = signal.risk_gate if signal is not None else RiskGate.CAUTION
+            evaluation_trade = self._trade_with_pending_start(trade)
             decision = evaluate_auction_exit(
                 AuctionExitInput(
-                    trade=trade,
+                    trade=evaluation_trade,
                     moment=moment.astimezone(SHANGHAI_TZ),
                     holding_trade_days=holding_days,
                     price=float(quote.price),
@@ -211,6 +212,24 @@ class AuctionTradeLifecycle:
             closed_trades=closed,
             warnings=tuple(dict.fromkeys(warnings)),
         )
+
+    def _trade_with_pending_start(
+        self,
+        trade: AuctionSimulatedTrade,
+    ) -> AuctionSimulatedTrade:
+        if trade.state is not AuctionTradeState.EXIT_PENDING:
+            return trade
+        pending_event = next(
+            (
+                event
+                for event in reversed(self._trades.list_events(trade.id))
+                if event.kind is AuctionTradeEventKind.EXIT_PENDING
+            ),
+            None,
+        )
+        if pending_event is None:
+            return trade
+        return trade.model_copy(update={"updated_at": pending_event.source_timestamp})
 
     def _sync_entries(self) -> int:
         created = 0

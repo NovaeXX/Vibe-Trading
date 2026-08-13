@@ -95,7 +95,7 @@ def test_stale_quote_cannot_manufacture_an_exit() -> None:
     assert decision.reason_code == "quote_stale"
 
 
-def test_two_confirmed_weakness_cycles_sell() -> None:
+def test_soft_weakness_must_persist_for_one_minute_before_sell() -> None:
     weak = _exit_input(
         price=9.95,
         provisional_ma5=10.1,
@@ -108,16 +108,54 @@ def test_two_confirmed_weakness_cycles_sell() -> None:
     second = evaluate_auction_exit(
         replace(
             weak,
+            moment=datetime(2026, 8, 4, 10, 0, 30, tzinfo=SHANGHAI),
             trade=weak.trade.model_copy(
-                update={"weakness_confirmations": first.next_weakness_confirmations}
+                update={
+                    "state": AuctionTradeState.EXIT_PENDING,
+                    "weakness_confirmations": first.next_weakness_confirmations,
+                    "updated_at": datetime(2026, 8, 4, 10, 0, tzinfo=SHANGHAI),
+                }
+            ),
+        )
+    )
+    third = evaluate_auction_exit(
+        replace(
+            weak,
+            moment=datetime(2026, 8, 4, 10, 1, 1, tzinfo=SHANGHAI),
+            trade=weak.trade.model_copy(
+                update={
+                    "state": AuctionTradeState.EXIT_PENDING,
+                    "weakness_confirmations": second.next_weakness_confirmations,
+                    "updated_at": datetime(2026, 8, 4, 10, 0, tzinfo=SHANGHAI),
+                }
             ),
         )
     )
 
-    assert first.action is AuctionExitAction.HOLD
+    assert first.action is AuctionExitAction.PENDING
     assert first.next_weakness_confirmations == 1
-    assert second.action is AuctionExitAction.SELL
-    assert second.reason_code == "trend_weakness"
+    assert second.action is AuctionExitAction.PENDING
+    assert third.action is AuctionExitAction.SELL
+    assert third.reason_code == "trend_weakness"
+
+
+def test_opening_noise_does_not_repeat_the_production_false_exit() -> None:
+    decision = evaluate_auction_exit(
+        _exit_input(
+            trade=_trade(entry_price=13.77, highest_price=14.03),
+            moment=datetime(2026, 8, 4, 9, 30, 30, tzinfo=SHANGHAI),
+            price=13.56,
+            open_price=13.60,
+            day_high=14.03,
+            limit_up=15.15,
+            limit_down=12.39,
+            atr_percent=4.0,
+            volume_ratio=2.0,
+        )
+    )
+
+    assert decision.action is AuctionExitAction.HOLD
+    assert decision.reason_code == "opening_protection"
 
 
 def test_single_weak_indicator_resets_confirmation() -> None:
@@ -137,13 +175,13 @@ def test_single_weak_indicator_resets_confirmation() -> None:
     assert decision.next_weakness_confirmations == 0
 
 
-def test_t1_1455_exits_unsealed_position() -> None:
+def test_t1_1455_holds_a_healthy_unsealed_position() -> None:
     decision = evaluate_auction_exit(
         _exit_input(moment=datetime(2026, 8, 4, 14, 55, tzinfo=SHANGHAI))
     )
 
-    assert decision.action is AuctionExitAction.SELL
-    assert decision.reason_code == "t1_time_exit"
+    assert decision.action is AuctionExitAction.HOLD
+    assert decision.reason_code == "hold"
 
 
 def test_t3_1455_forces_exit_after_limit_up_holds() -> None:
@@ -151,6 +189,12 @@ def test_t3_1455_forces_exit_after_limit_up_holds() -> None:
         _exit_input(
             moment=datetime(2026, 8, 6, 14, 55, tzinfo=SHANGHAI),
             holding_trade_days=3,
+            price=11.0,
+            limit_up=11.0,
+            provisional_ma5=10.1,
+            intraday_vwap=10.05,
+            provisional_rsi14=45,
+            previous_rsi14=55,
         )
     )
 
@@ -158,7 +202,7 @@ def test_t3_1455_forces_exit_after_limit_up_holds() -> None:
     assert decision.reason_code == "t3_forced_exit"
 
 
-def test_missing_technical_data_keeps_time_exit_available() -> None:
+def test_missing_technical_data_does_not_force_a_t1_exit() -> None:
     decision = evaluate_auction_exit(
         _exit_input(
             moment=datetime(2026, 8, 4, 14, 55, tzinfo=SHANGHAI),
@@ -171,7 +215,8 @@ def test_missing_technical_data_keeps_time_exit_available() -> None:
         )
     )
 
-    assert decision.reason_code == "t1_time_exit"
+    assert decision.action is AuctionExitAction.HOLD
+    assert decision.reason_code == "hold"
 
 
 def test_new_high_is_preserved_in_decision() -> None:

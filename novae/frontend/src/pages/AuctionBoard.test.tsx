@@ -309,8 +309,33 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByText("等待卖出")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "查看竞价先锋详情" }));
-    expect(loadDetail).toHaveBeenCalledWith("600001");
+    expect(loadDetail).toHaveBeenCalledWith("600001", undefined, "signal-1");
     expect(await screen.findByText("五项评分")).toBeInTheDocument();
+  });
+
+  it("never labels an opened market wait state as waiting for the open", async () => {
+    const waitingExecution = {
+      ...ranking,
+      data: {
+        ...ranking.data,
+        rows: ranking.data.rows.map((row) => ({
+          ...row,
+          signal: { ...row.signal, formal_state: "confirm_open" as const },
+          execution_state: "wait" as const,
+          execution_reason: "盘中量价、板型或市场条件尚未共同确认",
+        })),
+      },
+    };
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(waitingExecution)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect(await screen.findByText("量价待确认")).toBeInTheDocument();
+    expect(screen.queryByText("等待开盘")).not.toBeInTheDocument();
   });
   it("prioritizes the formal signal and live execution decision on desktop", async () => {
     render(
@@ -434,7 +459,7 @@ describe("AuctionBoardPage", () => {
     expect(loadAuction).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the card action field to expose a buy signal before execution is allowed", async () => {
+  it("keeps a triggered signal in confirmation state before execution is allowed", async () => {
     window.matchMedia = () => ({
       matches: true,
       media: "(max-width: 767px)",
@@ -461,7 +486,7 @@ describe("AuctionBoardPage", () => {
     );
 
     const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
-    expect(within(card).getByText("买入信号")).toBeInTheDocument();
+    expect(within(card).getByText("量价待确认")).toBeInTheDocument();
   });
 
   it("shows the simulated holding state instead of another buy prompt during the session", async () => {

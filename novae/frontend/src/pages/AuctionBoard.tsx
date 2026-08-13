@@ -42,6 +42,7 @@ import {
   type AuctionExecutionState,
   type AuctionFormalState,
   type AuctionLoader,
+  type AuctionMarketPhase,
   type AuctionObservationDetailLoader,
   type AuctionObservationDetailPayload,
   type AuctionObservationTier,
@@ -225,10 +226,19 @@ function AuctionStatus({ state }: { state: AuctionFormalState }) {
   return <span className="auction-state" data-state={state}>{auctionSignalLabel(state)}</span>;
 }
 
-function ExecutionStatus({ state }: { state: AuctionExecutionState | null }) {
+function ExecutionStatus({
+  state,
+  phase,
+}: {
+  state: AuctionExecutionState | null;
+  phase: AuctionMarketPhase;
+}) {
+  const fallback = phase === "auction_final"
+    ? "等待开盘"
+    : phase === "closed" ? "未触发" : "量价待确认";
   return (
     <span className="auction-execution" data-state={state ?? "pending"}>
-      {state ? executionStateLabels[state] : "等待开盘"}
+      {state ? executionStateLabels[state] : fallback}
     </span>
   );
 }
@@ -256,7 +266,7 @@ function AuctionSignalPanel({
     const controller = new AbortController();
     setDetail(null);
     setError(null);
-    void loadDetail(row.code, { signal: controller.signal })
+    void loadDetail(row.code, { signal: controller.signal }, row.signal.id)
       .then((result) => !controller.signal.aborted && setDetail(result))
       .catch((caught) => {
         if (!controller.signal.aborted) {
@@ -474,7 +484,13 @@ function AuctionHoldingsDialog({
     </div>
   );
 }
-function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
+function AuctionActionStatus({
+  row,
+  phase,
+}: {
+  row: AuctionTableRow;
+  phase: AuctionMarketPhase;
+}) {
   if (row.trade) {
     return <span className="auction-action" data-state="allow">买入价 {formatNumber(row.trade.entry_price)}</span>;
   }
@@ -490,11 +506,29 @@ function AuctionActionStatus({ row }: { row: AuctionTableRow }) {
   if (row.execution_state === "untradeable" || row.signal.formal_state === "untradeable") {
     return <span className="auction-action" data-state="untradeable">当前不可成交</span>;
   }
+  if (row.execution_state === "wait") {
+    const reason = row.execution_reason ?? "";
+    const label = phase === "auction_final"
+      ? "等待开盘"
+      : reason.includes("延迟") || reason.includes("更新")
+        ? "行情更新中"
+        : reason.includes("不完整") || reason.includes("缺少")
+          ? "数据待补全"
+          : phase === "closed"
+            ? "未触发"
+            : "量价待确认";
+    return <span className="auction-action" data-state="wait">{label}</span>;
+  }
   if (row.signal.formal_state === "triggered") {
     return <span className="auction-action" data-state="triggered">买入信号</span>;
   }
   if (row.signal.formal_state === "confirm_open") {
-    return <span className="auction-action" data-state="confirm_open">等待开盘</span>;
+    const label = phase === "auction_final"
+      ? "等待开盘"
+      : phase === "closed"
+        ? "未触发"
+        : "量价待确认";
+    return <span className="auction-action" data-state="confirm_open">{label}</span>;
   }
   return <span className="auction-action" data-state={row.signal.formal_state}>{formalStateLabels[row.signal.formal_state]}</span>;
 }
@@ -670,6 +704,7 @@ export function AuctionBoardPage({
   const [filters, setFilters] = useState<AuctionFilters>(DEFAULT_AUCTION_FILTERS);
   const [sort, setSort] = useState<RankingSort | null>({ columnId: "score", direction: "desc" });
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
   const [holdingPanelOpen, setHoldingPanelOpen] = useState(false);
   const [detachedSelected, setDetachedSelected] = useState<AuctionTableRow | null>(null);
   const [selectedDetailError, setSelectedDetailError] = useState<string | null>(null);
@@ -725,6 +760,7 @@ export function AuctionBoardPage({
 
   useEffect(() => {
     setSelectedCode(null);
+    setSelectedSignalId(null);
     setDetachedSelected(null);
     setSelectedDetailError(null);
   }, [closedTab]);
@@ -772,9 +808,16 @@ export function AuctionBoardPage({
   );
   const selected = selectedCode
     ? detachedSelected?.code === selectedCode
+      && (selectedSignalId === null || detachedSelected.signal.id === selectedSignalId)
       ? detachedSelected
-      : allRows.find((row) => row.code === selectedCode)
-        ?? detailRows.find((row) => row.code === selectedCode)
+      : allRows.find((row) => row.code === selectedCode && (
+          selectedSignalId === null
+          || (row.kind === "formal" && row.signal.id === selectedSignalId)
+        ))
+        ?? detailRows.find((row) => row.code === selectedCode && (
+          selectedSignalId === null
+          || (row.kind === "formal" && row.signal.id === selectedSignalId)
+        ))
         ?? null
     : null;
   const buyAlerts = useMemo(
@@ -797,13 +840,12 @@ export function AuctionBoardPage({
   const handleOpenTradeDetail = useCallback((trade: AuctionSimulatedTrade) => {
     setHoldingPanelOpen(false);
     setSelectedCode(trade.code);
+    setSelectedSignalId(trade.signal_id);
     setDetachedSelected(null);
     setSelectedDetailError(null);
-    if (detailRows.some((row) => row.code === trade.code)) return;
-
     const requestId = detailRequestRef.current + 1;
     detailRequestRef.current = requestId;
-    void loadDetail(trade.code)
+    void loadDetail(trade.code, undefined, trade.signal_id)
       .then((detail) => {
         if (detailRequestRef.current !== requestId) return;
         const latestExecution = detail.execution_events[detail.execution_events.length - 1];
@@ -827,6 +869,7 @@ export function AuctionBoardPage({
   const handleCloseDetail = useCallback(() => {
     detailRequestRef.current += 1;
     setSelectedCode(null);
+    setSelectedSignalId(null);
     setDetachedSelected(null);
     setSelectedDetailError(null);
   }, []);
@@ -888,12 +931,12 @@ export function AuctionBoardPage({
       { id: "score", label: "打板机会分", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.score, render: (row: AuctionDisplayRow) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
       { id: "current_change", label: "当前涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
       { id: "auction_amount", label: "竞价金额", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.auctionAmount : null, render: (row: AuctionDisplayRow) => compactAmount(row.kind === "formal" ? row.auctionAmount : null) },
-      { id: "action", label: "操作信号", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.formal_state : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <AuctionActionStatus row={row} /> : "--" },
+      { id: "action", label: "操作信号", width: 132, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.formal_state : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <AuctionActionStatus row={row} phase={snapshot?.data.phase ?? "closed"} /> : "--" },
       { id: "sector_strength", label: "板块强度", width: 108, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.breakdown.sector_strength : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.breakdown.sector_strength?.toFixed(1) ?? "--" : "--" },
       { id: "pattern", label: "昨日形态 / 风险", width: 180, sortValue: (row: AuctionDisplayRow) => row.previousPattern, render: (row: AuctionDisplayRow) => <span className="text-ellipsis" title={row.previousPattern}>{row.previousPattern}</span> },
       { id: "risk", label: "风险状态", width: 104, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.risk_gate : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <span className="auction-risk" data-risk={row.signal.risk_gate}>{auctionRiskLabels[row.signal.risk_gate]}</span> : "--" },
     ] satisfies RankingColumn<AuctionDisplayRow>[];
-  }, [isObservationView, isReviewList, viewMode]);
+  }, [isObservationView, isReviewList, snapshot?.data.phase, viewMode]);
   const sortOptions = useMemo(
     () => columns.filter((column) => column.sortValue).map((column) => ({ id: column.id, label: column.label })),
     [columns],
@@ -923,7 +966,9 @@ export function AuctionBoardPage({
   const tradeRowsForCounts = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
   const reviewRowsForCounts = Array.isArray(snapshot?.data.review_rows) ? snapshot.data.review_rows : [];
   const selectedTradeForDetail = selectedCode
-    ? tradeRowsForCounts.find((trade) => trade.code === selectedCode) ?? null
+    ? tradeRowsForCounts.find((trade) => (
+        selectedSignalId ? trade.signal_id === selectedSignalId : trade.code === selectedCode
+      )) ?? null
     : null;
   const mobileLayout = isReviewList
     ? reviewAuctionMobileLayout
@@ -955,7 +1000,12 @@ export function AuctionBoardPage({
         <AuctionBuyAlertBanner
           alerts={visibleBuyAlerts}
           onDismiss={handleDismissAlert}
-          onOpen={setSelectedCode}
+          onOpen={(alert) => {
+            setDetachedSelected(null);
+            setSelectedDetailError(null);
+            setSelectedCode(alert.code);
+            setSelectedSignalId(alert.signalId);
+          }}
         />
         <header className="ranking-heading auction-heading">
           <div><p>{stageCopy.eyebrow}</p><h1>{stageCopy.heading}</h1>{stageCopy.notice ? <span className="auction-stage-notice">{stageCopy.notice}</span> : null}</div>
@@ -1029,6 +1079,7 @@ export function AuctionBoardPage({
               setDetachedSelected(null);
               setSelectedDetailError(null);
               setSelectedCode(row.code);
+              setSelectedSignalId(row.kind === "formal" ? row.signal.id : null);
             }}
             selectedCode={selectedCode}
             emptyMessage={isObservationView ? "当前层级暂无观察候选" : "当前条件下暂无竞价候选"}
@@ -1067,7 +1118,7 @@ export function AuctionBoardPage({
               <div><span>{selected.kind === "formal" ? "打板机会分" : "观察评分"}</span><strong>{selected.score.toFixed(2)}</strong></div>
               {selected.kind === "formal" ? <>
                 <div><span>09:25 信号</span><strong><AuctionStatus state={selected.signal.formal_state} /></strong></div>
-                <div><span>当前执行</span><strong><ExecutionStatus state={selected.execution_state} /></strong></div>
+                <div><span>当前执行</span><strong><ExecutionStatus state={selected.execution_state} phase={snapshot?.data.phase ?? "closed"} /></strong></div>
                 <div><span>风险</span><strong>{auctionRiskLabels[selected.signal.risk_gate]}</strong></div>
               </> : <>
                 <div><span>池位</span><strong>{selected.observation.tier === "core" ? "核心池" : "储备池"}</strong></div>

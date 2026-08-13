@@ -280,6 +280,7 @@ export type AuctionPerformanceLoader = (
 export type AuctionDetailLoader = (
   code: string,
   request?: ApiRequest,
+  signalId?: string,
 ) => Promise<AuctionDetailPayload>;
 export type AuctionObservationDetailLoader = (
   code: string,
@@ -399,9 +400,11 @@ export function getAuctionPerformance(
 export function getAuctionDetail(
   code: string,
   request: ApiRequest = {},
+  signalId?: string,
 ): Promise<AuctionDetailPayload> {
+  const query = signalId ? `?signal_id=${encodeURIComponent(signalId)}` : "";
   return readJson(
-    `/api/novae/v1/radar/auction/${encodeURIComponent(code)}`,
+    `/api/novae/v1/radar/auction/${encodeURIComponent(code)}${query}`,
     "竞价策略详情请求失败",
     request,
   );

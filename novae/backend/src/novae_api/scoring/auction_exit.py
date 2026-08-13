@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, time
 from enum import Enum
 
-from novae_api.models.auction import AuctionSimulatedTrade
+from novae_api.models.auction import AuctionSimulatedTrade, AuctionTradeState
 from novae_api.models.common import RiskGate
 
 
@@ -109,6 +109,16 @@ def evaluate_auction_exit(inputs: AuctionExitInput) -> AuctionExitDecision:
             confirmations=current_confirmations,
         )
 
+    local_time = inputs.moment.timetz().replace(tzinfo=None)
+    if local_time >= time(14, 55) and inputs.holding_trade_days >= 3:
+        return _decision(
+            inputs,
+            action=AuctionExitAction.SELL,
+            reason_code="t3_forced_exit",
+            reason="达到最长持有期，按收盘前价格退出",
+            confirmations=current_confirmations,
+        )
+
     sealed_limit_up = bool(
         inputs.limit_up is not None and inputs.price >= inputs.limit_up * 0.999
     )
@@ -146,6 +156,15 @@ def evaluate_auction_exit(inputs: AuctionExitInput) -> AuctionExitDecision:
             },
         )
 
+    if time(9, 30) <= local_time < time(9, 45):
+        return _decision(
+            inputs,
+            action=AuctionExitAction.HOLD,
+            reason_code="opening_protection",
+            reason="开盘波动保护期内，仅保留硬止损，不因短时弱势卖出",
+            confirmations=0,
+        )
+
     highest = max(inputs.trade.highest_price, inputs.day_high or 0, inputs.price)
     weakness_signals: list[str] = []
     if (
@@ -174,8 +193,15 @@ def evaluate_auction_exit(inputs: AuctionExitInput) -> AuctionExitDecision:
     ):
         weakness_signals.append("heavy_volume_below_open")
 
-    next_confirmations = min(2, current_confirmations + 1) if len(weakness_signals) >= 2 else 0
-    if next_confirmations >= 2:
+    weakness_confirmed = len(weakness_signals) >= 2
+    pending_seconds = (
+        max(0.0, (inputs.moment - inputs.trade.updated_at).total_seconds())
+        if inputs.trade.state is AuctionTradeState.EXIT_PENDING
+        and current_confirmations >= 1
+        else 0.0
+    )
+    next_confirmations = 1 if weakness_confirmed else 0
+    if weakness_confirmed and pending_seconds >= 60:
         return _decision(
             inputs,
             action=AuctionExitAction.SELL,
@@ -185,27 +211,24 @@ def evaluate_auction_exit(inputs: AuctionExitInput) -> AuctionExitDecision:
             evidence={
                 "weakness_signals": weakness_signals,
                 "drawdown_percent": round(drawdown_percent, 2),
+                "pending_seconds": round(pending_seconds, 1),
             },
         )
 
-    local_time = inputs.moment.timetz().replace(tzinfo=None)
-    if local_time >= time(14, 55):
-        if inputs.holding_trade_days >= 3:
-            return _decision(
-                inputs,
-                action=AuctionExitAction.SELL,
-                reason_code="t3_forced_exit",
-                reason="达到最长持有期，按收盘前价格退出",
-                confirmations=next_confirmations,
-            )
-        if inputs.holding_trade_days >= 1:
-            return _decision(
-                inputs,
-                action=AuctionExitAction.SELL,
-                reason_code="t1_time_exit",
-                reason="次交易日收盘前退出",
-                confirmations=next_confirmations,
-            )
+    if weakness_confirmed:
+        return _decision(
+            inputs,
+            action=AuctionExitAction.PENDING,
+            reason_code="weakness_pending",
+            reason="弱势信号待持续确认，暂不卖出",
+            confirmations=next_confirmations,
+            evidence={
+                "weakness_signals": weakness_signals,
+                "drawdown_percent": round(drawdown_percent, 2),
+                "pending_seconds": round(pending_seconds, 1),
+                "required_seconds": 60,
+            },
+        )
 
     return _decision(
         inputs,
