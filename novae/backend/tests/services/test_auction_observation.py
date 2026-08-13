@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 
 from novae_api.models.auction import AuctionCandidate
-from novae_api.models.market import BoardKind, BoardSnapshot, MarketSentiment
+from novae_api.models.market import BoardKind, BoardSnapshot, MarketSentiment, Quote
 from novae_api.models.signals import DragonTigerSummary, SignalSnapshot
 from novae_api.models.universe import StockMaster
 from novae_api.providers.base import ProviderError, ProviderResult
@@ -18,8 +18,9 @@ SOURCE = date(2026, 8, 4)
 
 
 class Universe:
-    def __init__(self) -> None:
+    def __init__(self, count: int = 35) -> None:
         self.calls = 0
+        self.count = count
 
     def build(self, trade_date):
         self.calls += 1
@@ -44,7 +45,7 @@ class Universe:
                     float_cap=1_000_000_000,
                     turnover=10,
                 )
-                for i in range(35)
+                for i in range(self.count)
             ],
         )
 
@@ -79,6 +80,30 @@ class Market:
                     main_net_ratio=5,
                 )
             ],
+        )
+
+
+class Quotes:
+    def __init__(self, caps: dict[str, float | None] | None = None) -> None:
+        self.caps = caps or {}
+        self.calls = 0
+
+    def fetch_quotes(self, symbols):
+        self.calls += 1
+        return ProviderResult(
+            source="quotes",
+            as_of=NOW,
+            data={
+                symbol.qualified: Quote(
+                    code=symbol.code,
+                    exchange=symbol.exchange.value,
+                    name=f"Stock {index}",
+                    price=10,
+                    float_market_cap=self.caps.get(symbol.qualified),
+                    timestamp=NOW,
+                )
+                for index, symbol in enumerate(symbols)
+            },
         )
 
 
@@ -148,6 +173,7 @@ def observation_service(
     *,
     universe=None,
     market=None,
+    quotes=None,
     signals=None,
     risks=None,
 ):
@@ -159,6 +185,7 @@ def observation_service(
             store=AuctionObservationStore(database),
             universe=universe,
             market=market or Market(),
+            quotes=quotes or Quotes(),
             signals=signals or Signals(),
             risks=risks or Risks(),
             strategy_version="auction-board-v1.1.0",
@@ -176,14 +203,102 @@ def test_ensure_caps_tiers_persists_warnings_and_reuses_existing_rows(tmp_path) 
     repeated = service.ensure(TARGET, SOURCE)
 
     assert len([row for row in rows if row.tier.value == "core"]) <= 20
-    assert len([row for row in rows if row.tier.value == "reserve"]) <= 30
-    assert len(rows) <= 50
+    assert len([row for row in rows if row.tier.value == "reserve"]) <= 50
+    assert len(rows) <= 70
     assert repeated == rows
     assert universe.calls == 1
     assert "universe warning" in rows[0].evidence["providers"]["universe"]["warnings"]
     assert "risk warning" in rows[0].evidence["providers"]["risks"]["warnings"]
     assert rows[0].evidence["scoring_inputs"]["board_pct"] == 5
     assert any(row.dragon_tiger_state.value == "verified_not_listed" for row in rows)
+
+
+def test_reserve_pool_can_expand_to_fifty_rows(tmp_path) -> None:
+    service, _ = observation_service(
+        tmp_path,
+        universe=Universe(80),
+        risks=Risks(unavailable=True),
+    )
+
+    rows = service.ensure(TARGET, SOURCE)
+
+    assert len(rows) == 50
+    assert all(row.tier.value == "reserve" for row in rows)
+
+
+def test_large_float_cap_is_excluded_and_missing_cap_cannot_enter_core(tmp_path) -> None:
+    candidates = Universe().build(SOURCE).data[:3]
+    candidates = [
+        candidates[0].model_copy(update={"float_cap": 50_000_000_001}),
+        candidates[1].model_copy(update={"float_cap": None}),
+        candidates[2].model_copy(update={"float_cap": None}),
+    ]
+
+    class CapUniverse:
+        def build(self, trade_date):
+            return ProviderResult(source="universe", as_of=NOW, data=candidates)
+
+    quotes = Quotes(
+        {
+            candidates[1].qualified_symbol: 20_000_000_000,
+            candidates[2].qualified_symbol: None,
+        }
+    )
+    service, _ = observation_service(
+        tmp_path,
+        universe=CapUniverse(),
+        quotes=quotes,
+    )
+
+    rows = service.ensure(TARGET, SOURCE)
+
+    assert {row.candidate.code for row in rows} == {
+        candidates[1].code,
+        candidates[2].code,
+    }
+    enriched = next(row for row in rows if row.candidate.code == candidates[1].code)
+    unknown = next(row for row in rows if row.candidate.code == candidates[2].code)
+    assert enriched.candidate.float_cap == 20_000_000_000
+    assert enriched.evidence["float_cap"]["known"] is True
+    assert unknown.tier.value == "reserve"
+    assert unknown.evidence["float_cap"]["known"] is False
+    assert quotes.calls == 1
+
+
+def test_all_large_caps_persist_an_empty_build_and_do_not_rebuild(tmp_path) -> None:
+    candidate = Universe().build(SOURCE).data[0].model_copy(
+        update={"float_cap": 50_000_000_001}
+    )
+
+    class LargeCapUniverse:
+        def __init__(self):
+            self.calls = 0
+
+        def build(self, trade_date):
+            self.calls += 1
+            return ProviderResult(source="universe", as_of=NOW, data=[candidate])
+
+    universe = LargeCapUniverse()
+    database = Database(tmp_path / "novae.db")
+    database.initialize()
+    store = AuctionObservationStore(database)
+    service = AuctionObservationService(
+        store=store,
+        universe=universe,
+        market=Market(),
+        quotes=Quotes(),
+        signals=Signals(),
+        risks=Risks(),
+        strategy_version="auction-board-v1.1.0",
+        now=lambda: NOW,
+    )
+
+    assert service.ensure(TARGET, SOURCE) == []
+    assert service.ensure(TARGET, SOURCE) == []
+    assert universe.calls == 1
+    assert store.get_build_evidence(TARGET, "auction-board-v1.1.0")[
+        "excluded_large_caps"
+    ] == [candidate.qualified_symbol]
 
 
 def test_unavailable_risk_source_keeps_eligible_rows_out_of_core(tmp_path) -> None:

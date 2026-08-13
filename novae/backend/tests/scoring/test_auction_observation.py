@@ -107,7 +107,8 @@ def test_anomalous_net_selling_is_a_penalty() -> None:
         (72, AuctionObservationTier.CORE),
         (71.99, AuctionObservationTier.RESERVE),
         (58, AuctionObservationTier.RESERVE),
-        (57.99, None),
+        (54, AuctionObservationTier.RESERVE),
+        (53.99, None),
     ],
 )
 def test_tier_cutoffs_are_exact(
@@ -115,6 +116,13 @@ def test_tier_cutoffs_are_exact(
     expected: AuctionObservationTier | None,
 ) -> None:
     assert classify_observation_tier(score, core_eligible=True) == expected
+
+
+def test_ineligible_high_score_is_limited_to_reserve() -> None:
+    assert (
+        classify_observation_tier(90, core_eligible=False)
+        is AuctionObservationTier.RESERVE
+    )
 
 
 def test_missing_base_dimension_normalizes_available_score_and_coverage() -> None:

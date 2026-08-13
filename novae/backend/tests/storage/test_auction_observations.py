@@ -75,6 +75,27 @@ def test_observation_round_trip_is_idempotent(tmp_path) -> None:
     ) == rows
 
 
+def test_completed_empty_build_round_trip(tmp_path) -> None:
+    store = observation_store(tmp_path)
+    completed_at = datetime(2026, 8, 4, 9, tzinfo=timezone.utc)
+
+    store.record_completed_build(
+        target_trade_date=date(2026, 8, 5),
+        source_trade_date=date(2026, 8, 4),
+        strategy_version="auction-board-v1.1.0",
+        result_count=0,
+        evidence={"excluded_large_caps": ["600000.SH"]},
+        completed_at=completed_at,
+    )
+
+    assert store.has_completed_build(
+        date(2026, 8, 5), "auction-board-v1.1.0"
+    ) is True
+    assert store.get_build_evidence(
+        date(2026, 8, 5), "auction-board-v1.1.0"
+    ) == {"excluded_large_caps": ["600000.SH"]}
+
+
 def test_list_for_date_orders_core_then_score_then_code(tmp_path) -> None:
     store = observation_store(tmp_path)
 

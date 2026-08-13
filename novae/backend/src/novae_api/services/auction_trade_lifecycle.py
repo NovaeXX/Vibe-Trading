@@ -88,7 +88,9 @@ class AuctionTradeLifecycle:
             raise ValueError("auction trade lifecycle clock must include timezone")
         warnings: list[str] = []
         created_entries = self._sync_entries()
-        open_trades = self._trades.list_open(self._strategy_version)
+        # Open positions remain governed by the strategy version that created them.
+        # A strategy upgrade must not orphan an existing simulated holding.
+        open_trades = self._trades.list_open()
         if not open_trades:
             return AuctionTradeRefreshResult(created_entries, 0, 0, ())
 
@@ -103,12 +105,7 @@ class AuctionTradeLifecycle:
                 (f"simulated trade quotes unavailable: {error}",),
             )
         warnings.extend(quote_result.warnings)
-        signals = {
-            signal.id: signal
-            for signal in self._signals.list_signals(
-                strategy_version=self._strategy_version
-            )
-        }
+        signals = {signal.id: signal for signal in self._signals.list_signals()}
         updated = 0
         closed = 0
         for trade, symbol in zip(open_trades, symbols, strict=True):

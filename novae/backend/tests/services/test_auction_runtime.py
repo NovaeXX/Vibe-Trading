@@ -817,7 +817,7 @@ def test_formal_snapshot_exposes_an_existing_simulated_trade() -> None:
             return trade
 
         def list_open(self, strategy_version=None):
-            assert strategy_version == signal.strategy_version
+            assert strategy_version is None
             return [trade]
 
     refresher, _, _ = stage_refresher(

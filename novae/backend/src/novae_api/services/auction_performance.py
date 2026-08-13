@@ -58,7 +58,9 @@ class AuctionPerformanceService:
             for trade in self._trade_store.list_trades(strategy_version)
             if trade.state.value == "closed" and trade.return_pct is not None
         ]
-        open_trades = self._trade_store.list_open(strategy_version)
+        # The strategy summary stays version-isolated, but the holdings button must
+        # include positions opened by an older version and still managed today.
+        open_trades = self._trade_store.list_open()
         covered_days = {trade.entry_timestamp.date() for trade in completed_trades}
         ready = (
             len(completed_trades) >= MINIMUM_SAMPLES

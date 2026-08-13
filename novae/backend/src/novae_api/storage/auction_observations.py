@@ -126,6 +126,72 @@ class AuctionObservationStore:
                 stored.append(_row_to_observation(row))
         return stored
 
+    def has_completed_build(
+        self,
+        target_trade_date: date,
+        strategy_version: str,
+    ) -> bool:
+        """Return whether this date and strategy has finished building, even if empty."""
+        with self._database.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT 1 FROM auction_observation_builds
+                WHERE target_trade_date = ? AND strategy_version = ?
+                """,
+                (target_trade_date.isoformat(), strategy_version),
+            ).fetchone()
+        return row is not None
+
+    def record_completed_build(
+        self,
+        *,
+        target_trade_date: date,
+        source_trade_date: date,
+        strategy_version: str,
+        result_count: int,
+        evidence: dict[str, Any],
+        completed_at: datetime,
+    ) -> None:
+        """Persist a successful observation build, including a valid empty result."""
+        with self._database.transaction(immediate=True) as connection:
+            connection.execute(
+                """
+                INSERT INTO auction_observation_builds (
+                    target_trade_date, source_trade_date, strategy_version,
+                    result_count, evidence_json, completed_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(target_trade_date, strategy_version) DO UPDATE SET
+                    source_trade_date = excluded.source_trade_date,
+                    result_count = excluded.result_count,
+                    evidence_json = excluded.evidence_json,
+                    completed_at = excluded.completed_at
+                """,
+                (
+                    target_trade_date.isoformat(),
+                    source_trade_date.isoformat(),
+                    strategy_version,
+                    result_count,
+                    _json(evidence),
+                    _storage_time(completed_at),
+                ),
+            )
+
+    def get_build_evidence(
+        self,
+        target_trade_date: date,
+        strategy_version: str,
+    ) -> dict[str, Any] | None:
+        """Return persisted build evidence for diagnostics."""
+        with self._database.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT evidence_json FROM auction_observation_builds
+                WHERE target_trade_date = ? AND strategy_version = ?
+                """,
+                (target_trade_date.isoformat(), strategy_version),
+            ).fetchone()
+        return json.loads(row["evidence_json"]) if row is not None else None
+
     def list_for_date(
         self,
         target_trade_date: date,

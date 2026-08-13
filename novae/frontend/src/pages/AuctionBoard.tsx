@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 
@@ -261,6 +262,7 @@ function AuctionSignalPanel({
 }) {
   const [detail, setDetail] = useState<AuctionDetailPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -274,9 +276,10 @@ function AuctionSignalPanel({
         }
       });
     return () => controller.abort();
-  }, [loadDetail, row.code, row.execution_state, row.signal.id]);
+  }, [loadDetail, reloadToken, row.code, row.execution_state, row.signal.id]);
 
   const breakdown = detail?.signal.breakdown ?? row.signal.breakdown;
+  const trade = detail?.simulated_trade ?? row.trade;
   const inputNumber = (key: string) => {
     const value = breakdown.inputs[key];
     return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -308,7 +311,7 @@ function AuctionSignalPanel({
             <div><span>题材</span><strong>{row.sector ?? "待映射"}</strong></div>
           </section>
           <p className="auction-execution-reason">{row.execution_reason ?? "当前阶段尚未形成开盘执行判断。"}</p>
-          {error ? <div className="drawer-error" role="alert"><TriangleAlert aria-hidden="true" size={18} /><span>{error}</span></div> : null}
+          {error ? <div className="drawer-error" role="alert"><TriangleAlert aria-hidden="true" size={18} /><span>{error}</span><button type="button" className="secondary-button" onClick={() => setReloadToken((value) => value + 1)}>重试</button></div> : null}
           <section className="auction-breakdown" aria-label="竞价评分拆解">
             <header><h3>五项评分</h3><span>总分 {breakdown.total.toFixed(2)}</span></header>
             {dimensions.map(([label, value, maximum]) => (
@@ -341,6 +344,20 @@ function AuctionSignalPanel({
               </dl>
               {detail.outcome.exclusion_reason ? <p>{detail.outcome.exclusion_reason}</p> : null}
               {detail.outcome.exit_reason ? <p>{detail.outcome.exit_reason}</p> : null}
+            </section>
+          ) : null}
+          {trade ? (
+            <section className="auction-outcome auction-trade-detail" aria-label="模拟交易">
+              <header><h3>模拟交易</h3><AuctionTradeStatus trade={trade} /></header>
+              <dl>
+                <div><dt>买入价</dt><dd>{formatNumber(trade.entry_price)}</dd></div>
+                <div><dt>买入时间</dt><dd>{formatAuctionTime(trade.entry_timestamp)}</dd></div>
+                <div><dt>卖出价</dt><dd>{formatNumber(trade.exit_price)}</dd></div>
+                <div><dt>卖出时间</dt><dd>{formatAuctionTime(trade.exit_timestamp)}</dd></div>
+                <div><dt>策略收益</dt><dd className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</dd></div>
+                <div><dt>持有交易日</dt><dd>{trade.holding_trade_days}</dd></div>
+              </dl>
+              <p>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</p>
             </section>
           ) : null}
           <AuctionPerformance loadPerformance={loadPerformance} />
@@ -388,12 +405,34 @@ function AuctionTradeHistory({
   onOpen?: (trade: AuctionSimulatedTrade) => void;
 }) {
   const isMobile = useMobileBreakpoint();
+  const openLabel = (trade: AuctionSimulatedTrade) =>
+    `查看${auctionTradeStateLabels[trade.state]}的${trade.name}详情`;
+  const handleKeyDown = (
+    event: ReactKeyboardEvent<HTMLElement>,
+    trade: AuctionSimulatedTrade,
+  ) => {
+    if (!onOpen || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    onOpen(trade);
+  };
   if (isMobile) {
     return (
       <div className="auction-trade-cards" aria-label="策略模拟交易记录">
         {trades.map((trade) => (
-          <article className="auction-trade-card" key={trade.id}>
-            <header><button className="auction-trade-stock-button" type="button" onClick={() => onOpen?.(trade)} disabled={!onOpen} aria-label={"查看" + trade.name + "详情"}><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></button><AuctionTradeStatus trade={trade} /></header>
+          <article
+            className="auction-trade-card"
+            key={trade.id}
+            data-clickable={Boolean(onOpen)}
+          >
+            {onOpen ? (
+              <button
+                className="auction-trade-card-open-button"
+                type="button"
+                aria-label={openLabel(trade)}
+                onClick={() => onOpen(trade)}
+              />
+            ) : null}
+            <header><div className="auction-trade-stock-button"><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></div><AuctionTradeStatus trade={trade} /></header>
             <dl>
               <div><dt>策略收益</dt><dd className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</dd></div>
               <div><dt>买入 / 卖出</dt><dd>{formatNumber(trade.entry_price)} / {formatNumber(trade.exit_price)}</dd></div>
@@ -410,8 +449,15 @@ function AuctionTradeHistory({
       <table className="auction-trade-table">
         <thead><tr><th>股票</th><th>模拟状态</th><th>买入价</th><th>卖出价</th><th>策略收益</th><th>持有交易日</th><th>退出原因</th><th>更新时间</th></tr></thead>
         <tbody>{trades.map((trade) => (
-          <tr key={trade.id}>
-            <td><button className="auction-trade-stock-button" type="button" onClick={() => onOpen?.(trade)} disabled={!onOpen} aria-label={"查看" + trade.name + "详情"}><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></button></td>
+          <tr
+            key={trade.id}
+            tabIndex={onOpen ? 0 : undefined}
+            aria-label={onOpen ? openLabel(trade) : undefined}
+            data-clickable={Boolean(onOpen)}
+            onClick={() => onOpen?.(trade)}
+            onKeyDown={(event) => handleKeyDown(event, trade)}
+          >
+            <td><div className="auction-trade-stock-button"><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></div></td>
             <td><AuctionTradeStatus trade={trade} /></td>
             <td>{formatNumber(trade.entry_price)}</td>
             <td>{formatNumber(trade.exit_price)}</td>

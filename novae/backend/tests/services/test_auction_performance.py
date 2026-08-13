@@ -142,6 +142,24 @@ class StaticTradeStore:
         return []
 
 
+class CrossVersionOpenTradeStore(StaticTradeStore):
+    def list_open(self, strategy_version=None):
+        assert strategy_version is None
+        trade = self.trades[0]
+        return [
+            trade.model_copy(
+                update={
+                    "strategy_version": "auction-board-v0.9.0",
+                    "state": AuctionTradeState.OPEN,
+                    "exit_timestamp": None,
+                    "exit_price": None,
+                    "exit_reason": None,
+                    "return_pct": None,
+                }
+            )
+        ]
+
+
 def test_win_rate_is_visible_as_provisional_before_sample_threshold() -> None:
     result = AuctionPerformanceService(
         StaticStore(29), StaticTradeStore(29)
@@ -173,3 +191,11 @@ def test_performance_is_strategy_wide_and_version_isolated() -> None:
     assert result.win_rate_1d == 50.0
     assert result.daily_equal_weight_win_rate == 50.0
     assert not hasattr(result, "symbol")
+
+
+def test_open_trade_count_includes_holdings_from_an_older_strategy() -> None:
+    result = AuctionPerformanceService(
+        StaticStore(1), CrossVersionOpenTradeStore(1)
+    ).summarize("auction-board-v1.0.0")
+
+    assert result.open_trade_count == 1

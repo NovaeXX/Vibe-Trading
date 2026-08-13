@@ -253,7 +253,7 @@ class AuctionExecutionRefresher:
                 lifecycle_warnings.extend(lifecycle_result.warnings)
                 open_trades = {
                     trade.signal_id: trade
-                    for trade in self._trade_store.list_open(self._strategy_version)
+                    for trade in self._trade_store.list_open()
                 }
                 snapshot["trade_rows"] = [
                     trade.model_dump(mode="json") for trade in open_trades.values()
@@ -316,7 +316,7 @@ class AuctionExecutionRefresher:
                 }
             )
         trades = (
-            self._trade_store.list_trades(self._strategy_version, limit=200)
+            self._trade_store.list_trades(limit=200)
             if self._trade_store is not None
             else []
         )
@@ -624,7 +624,7 @@ class AuctionExecutionRefresher:
             return []
         return [
             trade.model_dump(mode="json")
-            for trade in self._trade_store.list_open(self._strategy_version)
+            for trade in self._trade_store.list_open()
         ]
 
 
@@ -745,6 +745,7 @@ def create_auction_runtime(
         store=observation_store,
         universe=universe,
         market=market,
+        quotes=quote_router,
         signals=signal_router,
         risks=risks,
         strategy_version=strategy_version,

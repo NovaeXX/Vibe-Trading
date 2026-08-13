@@ -308,9 +308,62 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByRole("heading", { name: "持仓明细" })).toBeInTheDocument();
     expect(screen.getByText("等待卖出")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "查看竞价先锋详情" }));
+    fireEvent.click(screen.getByRole("row", { name: "查看等待卖出的竞价先锋详情" }));
     expect(loadDetail).toHaveBeenCalledWith("600001", undefined, "signal-1");
     expect(await screen.findByText("五项评分")).toBeInTheDocument();
+  });
+
+  it("opens a sold trade row with its original signal id", async () => {
+    const closed = reviewRanking();
+    const trade = closed.data.trade_rows[0];
+    const loadDetail = vi.fn().mockResolvedValue({
+      signal: ranking.data.rows[0].signal,
+      execution_events: [],
+      outcome: null,
+      simulated_trade: trade,
+      trade_events: [],
+    });
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(closed)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+        loadDetail={loadDetail}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("tab", { name: "交易记录" }));
+    fireEvent.click(screen.getByRole("row", { name: "查看已卖出的竞价先锋详情" }));
+
+    expect(loadDetail).toHaveBeenCalledWith("600001", undefined, "signal-1");
+    expect(await screen.findByText("模拟交易")).toBeInTheDocument();
+    expect(screen.getAllByText("T+1 尾盘趋势转弱").length).toBeGreaterThan(0);
+  });
+
+  it("retries a failed formal-signal detail request", async () => {
+    const loadDetail = vi.fn()
+      .mockRejectedValueOnce(new Error("详情加载失败"))
+      .mockResolvedValue({
+        signal: ranking.data.rows[0].signal,
+        execution_events: [],
+        outcome: null,
+        simulated_trade: null,
+        trade_events: [],
+      });
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(ranking)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+        loadDetail={loadDetail}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("row", { name: /竞价先锋/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("详情加载失败");
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+
+    expect(loadDetail).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("板块与市场情绪")).toBeInTheDocument();
   });
 
   it("never labels an opened market wait state as waiting for the open", async () => {

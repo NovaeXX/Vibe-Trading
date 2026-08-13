@@ -236,6 +236,27 @@ def test_signal_day_never_sells_and_t1_weakness_closes_after_two_cycles(tmp_path
     assert AuctionTradeStore(database).list_trades()[0].state is AuctionTradeState.CLOSED
 
 
+def test_strategy_upgrade_keeps_monitoring_an_older_open_trade(tmp_path) -> None:
+    database = _database(tmp_path)
+    StaticClock.current = ENTRY_TIME
+    _lifecycle(database).refresh(ENTRY_TIME)
+    upgraded = AuctionTradeLifecycle(
+        signal_store=AuctionSignalStore(database),
+        trade_store=AuctionTradeStore(database),
+        quote_provider=StaticQuotes(9.95),
+        strategy_version="auction-board-v1.5.0",
+        technical_builder=lambda trade, quote, moment: _technical(weak=True),
+    )
+
+    first = datetime(2026, 8, 4, 10, 0, tzinfo=SHANGHAI)
+    StaticClock.current = first
+    assert upgraded.refresh(first).closed_trades == 0
+    second = datetime(2026, 8, 4, 10, 1, tzinfo=SHANGHAI)
+    StaticClock.current = second
+    assert upgraded.refresh(second).closed_trades == 1
+    assert AuctionTradeStore(database).list_open() == []
+
+
 def test_missing_technical_data_keeps_hard_stop_available(tmp_path) -> None:
     database = _database(tmp_path)
     StaticClock.current = ENTRY_TIME

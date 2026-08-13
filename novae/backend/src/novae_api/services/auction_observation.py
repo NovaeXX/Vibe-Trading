@@ -31,7 +31,8 @@ from novae_api.services.sector_resolver import resolve_sector
 from novae_api.storage.auction_observations import AuctionObservationStore
 
 CORE_LIMIT = 20
-RESERVE_LIMIT = 30
+RESERVE_LIMIT = 50
+MAX_FLOAT_CAP = 50_000_000_000
 _DataT = TypeVar("_DataT")
 
 
@@ -88,6 +89,7 @@ class AuctionObservationService:
         store: AuctionObservationStore,
         universe: AuctionUniverseService,
         market: AStockMarketRouter,
+        quotes,
         signals: AStockSignalRouter,
         risks: RiskEnrichmentProvider,
         strategy_version: str,
@@ -100,6 +102,7 @@ class AuctionObservationService:
             store: Persistence store for immutable-by-date observation rows.
             universe: Candidate universe builder for the source trading date.
             market: Provider router for sector and market sentiment evidence.
+            quotes: Batch quote router used to complete float-market-cap evidence.
             signals: Provider router for stock popularity and fund-flow evidence.
             risks: Provider for announcements, risk gates, and dragon-tiger data.
             strategy_version: Stable strategy identifier stored with each row.
@@ -110,6 +113,7 @@ class AuctionObservationService:
         self._store = store
         self._universe = universe
         self._market = market
+        self._quotes = quotes
         self._signals = signals
         self._risks = risks
         self._strategy_version = strategy_version
@@ -137,11 +141,53 @@ class AuctionObservationService:
             target_trade_date,
             self._strategy_version,
         )
-        if existing:
+        if existing or self._store.has_completed_build(
+            target_trade_date,
+            self._strategy_version,
+        ):
             return existing
 
         universe_result = self._universe.build(source_trade_date)
         candidates: list[AuctionCandidate] = universe_result.data
+        missing_cap_symbols = [
+            normalize_symbol(candidate.qualified_symbol)
+            for candidate in candidates
+            if candidate.float_cap in (None, 0)
+        ]
+        quotes_result, quotes_error = (
+            _safe(lambda: self._quotes.fetch_quotes(missing_cap_symbols))
+            if missing_cap_symbols
+            else (None, None)
+        )
+        cap_quotes = quotes_result.data if quotes_result is not None else {}
+        enriched_candidates: list[AuctionCandidate] = []
+        for candidate in candidates:
+            quote = cap_quotes.get(candidate.qualified_symbol)
+            quote_cap = quote.float_market_cap if quote is not None else None
+            enriched_candidates.append(
+                candidate.model_copy(
+                    update={
+                        "float_cap": (
+                            quote_cap
+                            if quote_cap not in (None, 0)
+                            else candidate.float_cap
+                        )
+                    }
+                )
+            )
+        candidates = enriched_candidates
+        excluded_large_caps = [
+            candidate
+            for candidate in candidates
+            if candidate.float_cap is not None
+            and candidate.float_cap > MAX_FLOAT_CAP
+        ]
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.float_cap is None
+            or candidate.float_cap <= MAX_FLOAT_CAP
+        ]
         symbols = [
             normalize_symbol(candidate.qualified_symbol) for candidate in candidates
         ]
@@ -202,13 +248,31 @@ class AuctionObservationService:
             key for key in sector_keys.values() if key is not None
         )
         leader_ranks = self._sector_leader_ranks(candidates, sector_keys)
+        quotes_evidence = (
+            _provider_evidence(quotes_result, quotes_error)
+            if missing_cap_symbols
+            else {
+                "source": "candidate-pool",
+                "as_of": universe_result.as_of.isoformat(),
+                "warnings": [],
+                "available": True,
+            }
+        )
         providers = {
             "universe": _provider_evidence(universe_result, None),
+            "quotes": quotes_evidence,
             "sentiment": _provider_evidence(sentiment_result, sentiment_error),
             "boards": _provider_evidence(boards_result, boards_error),
             "signals": _provider_evidence(signals_result, signals_error),
             "risks": _provider_evidence(risks_result, risks_error),
         }
+        if excluded_large_caps:
+            providers["quotes"]["warnings"].append(
+                "Excluded float caps above 50 billion yuan: "
+                + ", ".join(
+                    candidate.qualified_symbol for candidate in excluded_large_caps
+                )
+            )
         now = self._now()
         rows: list[AuctionObservation] = []
         for candidate in candidates:
@@ -274,14 +338,19 @@ class AuctionObservationService:
                 and risk_row is not None
                 and assessment.data_complete
             )
+            float_cap_known = candidate.float_cap not in (None, 0)
             core_eligible = (
-                risk_coverage_complete and assessment.gate.value != "blocked"
+                risk_coverage_complete
+                and assessment.gate.value != "blocked"
+                and float_cap_known
             )
             raw_score = breakdown.total
             if raw_score >= 72 and not core_eligible:
                 restriction_reason = (
                     "Risk gate is blocked"
                     if assessment.gate.value == "blocked"
+                    else "Float market cap is unavailable"
+                    if not float_cap_known
                     else "Risk or announcement evidence is incomplete"
                 )
                 breakdown = breakdown.model_copy(
@@ -330,6 +399,11 @@ class AuctionObservationService:
                             ),
                         },
                         "risk_coverage_complete": risk_coverage_complete,
+                        "float_cap": {
+                            "known": float_cap_known,
+                            "value": candidate.float_cap,
+                            "maximum": MAX_FLOAT_CAP,
+                        },
                         "dragon_tiger_source_available": dragon_tiger_source_available,
                         "raw_score": raw_score,
                         "scoring_inputs": {
@@ -361,7 +435,23 @@ class AuctionObservationService:
             (row for row in rows if row.tier is AuctionObservationTier.RESERVE),
             key=lambda row: (-row.score, row.candidate.priority, row.candidate.code),
         )[:RESERVE_LIMIT]
-        self._store.upsert_many([*core, *reserve])
+        selected = [*core, *reserve]
+        self._store.upsert_many(selected)
+        self._store.record_completed_build(
+            target_trade_date=target_trade_date,
+            source_trade_date=source_trade_date,
+            strategy_version=self._strategy_version,
+            result_count=len(selected),
+            evidence={
+                "providers": providers,
+                "candidate_count": len(universe_result.data),
+                "eligible_count": len(candidates),
+                "excluded_large_caps": [
+                    candidate.qualified_symbol for candidate in excluded_large_caps
+                ],
+            },
+            completed_at=now,
+        )
         return self._store.list_for_date(target_trade_date, self._strategy_version)
 
     @staticmethod

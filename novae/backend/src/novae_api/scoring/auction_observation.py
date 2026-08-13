@@ -245,6 +245,6 @@ def classify_observation_tier(
     """
     if score >= 72 and core_eligible:
         return AuctionObservationTier.CORE
-    if score >= 58:
+    if score >= 54:
         return AuctionObservationTier.RESERVE
     return None

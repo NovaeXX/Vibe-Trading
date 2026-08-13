@@ -198,7 +198,7 @@ def test_initial_snapshot_uses_complete_safe_observation_contract() -> None:
     body = response.json()
     assert body["phase"] == "closed"
     assert body["data"] == {
-        "strategy_version": "auction-board-v1.5.0",
+        "strategy_version": "auction-board-v1.6.0",
         "phase": "closed",
         "view_mode": "observation",
         "target_trade_date": None,
@@ -338,7 +338,7 @@ def test_performance_returns_strategy_level_sample_progress() -> None:
     response = client.get("/api/novae/v1/radar/auction/performance")
 
     assert response.status_code == 200
-    assert response.json()["strategy_version"] == "auction-board-v1.5.0"
+    assert response.json()["strategy_version"] == "auction-board-v1.6.0"
     assert response.json()["ready"] is False
     assert "symbol" not in response.json()
 

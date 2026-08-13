@@ -25,6 +25,7 @@ EXPECTED_TABLES = {
     "auction_execution_events",
     "auction_outcomes",
     "auction_observations",
+    "auction_observation_builds",
 }
 
 

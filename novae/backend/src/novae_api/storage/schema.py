@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -336,6 +336,19 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_auction_execution_signal_time
         ON auction_execution_events(signal_id, source_timestamp ASC)
+        """,
+    ),
+    14: (
+        """
+        CREATE TABLE auction_observation_builds (
+            target_trade_date TEXT NOT NULL,
+            source_trade_date TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            result_count INTEGER NOT NULL CHECK (result_count >= 0),
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            completed_at TEXT NOT NULL,
+            PRIMARY KEY (target_trade_date, strategy_version)
+        )
         """,
     ),
 }
