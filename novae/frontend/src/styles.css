@@ -7719,7 +7719,7 @@ button {
 }
 .auction-trade-table-wrap {
   min-height: 0;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   margin-top: 8px;
   overflow: auto;
   border: 1px solid var(--border);
@@ -7778,7 +7778,7 @@ button {
 .auction-trade-cards {
   display: grid;
   min-height: 0;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   align-content: start;
   gap: 7px;
   margin-top: 6px;

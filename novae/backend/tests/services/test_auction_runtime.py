@@ -684,12 +684,33 @@ def test_stage_aware_refresher_uses_persisted_observations_before_upstream_rebui
     snapshot = refresher()
 
     assert snapshot["phase"] == AuctionMarketPhase.CLOSED.value
-    assert snapshot["view_mode"] == AuctionViewMode.OBSERVATION.value
+    assert snapshot["view_mode"] == "review"
+    assert snapshot["review_trade_date"] == "2026-08-04"
     assert snapshot["target_trade_date"] == "2026-08-05"
     assert snapshot["rows"] == []
     assert snapshot["observation_rows"][0]["quote"] is not None
     assert round(snapshot["observation_rows"][0]["quote"]["pct"], 2) == 4.8
     assert quotes.calls == 1
+
+
+def test_closed_stage_keeps_review_available_before_the_next_session() -> None:
+    for moment, target_date, review_date in (
+        (datetime(2026, 8, 5, 8, 30, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 8, 10, 0, tzinfo=SHANGHAI), date(2026, 8, 10), date(2026, 8, 7)),
+    ):
+        refresher, _, _ = stage_refresher(
+            moment,
+            target_trade_date=target_date,
+            observations=[observation(target_date)],
+        )
+
+        snapshot = refresher()
+
+        assert snapshot["phase"] == AuctionMarketPhase.CLOSED.value
+        assert snapshot["view_mode"] == "review"
+        assert snapshot["target_trade_date"] == target_date.isoformat()
+        assert snapshot["review_trade_date"] == review_date.isoformat()
+        assert "review_rows" in snapshot
 
 
 def test_stage_refresher_reuses_compatible_observation_pool_before_rebuild() -> None:

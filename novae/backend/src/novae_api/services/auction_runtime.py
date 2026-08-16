@@ -202,8 +202,6 @@ class AuctionExecutionRefresher:
             if (
                 phase is AuctionMarketPhase.CLOSED
                 and view_mode is AuctionViewMode.OBSERVATION
-                and now.astimezone(SHANGHAI_TZ).timetz().replace(tzinfo=None)
-                >= time(15, 0)
             ):
                 snapshot = self._build_closed_snapshot(
                     session_dates=session_dates,
