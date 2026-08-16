@@ -21,12 +21,6 @@ import {
 } from "react";
 
 import { AuctionPerformance } from "../components/auction/AuctionPerformance";
-import { AuctionBuyAlertBanner } from "../components/auction/AuctionBuyAlertBanner";
-import {
-  collectAuctionBuyAlerts,
-  dismissAuctionAlert,
-  readDismissedAuctionAlerts,
-} from "../components/auction/auctionBuyAlerts";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { RankingTable, type RankingColumn, type RankingSort } from "../components/ranking/RankingTable";
 import { StockIdentity } from "../components/ranking/StockIdentity";
@@ -371,14 +365,6 @@ const auctionTradeStateLabels: Record<AuctionSimulatedTrade["state"], string> = 
   closed: "已卖出",
 };
 
-function auctionAlertStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 function AuctionTradeStatus({ trade }: { trade: AuctionSimulatedTrade | null | undefined }) {
   if (!trade) return <span className="auction-trade-state" data-state="none">未执行</span>;
   return <span className="auction-trade-state" data-state={trade.state}>{auctionTradeStateLabels[trade.state]}</span>;
@@ -614,7 +600,7 @@ function AuctionObservationPanel({
     <div className="auction-drawer-body">
       <section className="auction-detail-lead">
         <div><span>观察评分</span><strong>{observation.score.toFixed(2)}</strong></div>
-        <div><span>观察层级</span><strong>{observation.tier === "core" ? "核心池" : "储备池"}</strong></div>
+        <div><span>观察层级</span><strong>{observation.tier === "core" ? "重点关注" : "持续观察"}</strong></div>
         <div><span>数据覆盖</span><strong>{observation.breakdown.coverage_pct.toFixed(0)}%</strong></div>
         <div><span>题材</span><strong>{row.sector ?? "待映射"}</strong></div>
       </section>
@@ -737,6 +723,8 @@ export interface AuctionBoardPageProps {
   onOpenSettings?: () => void;
 }
 
+type AuctionObservationTierFilter = "all" | AuctionObservationTier;
+
 export function AuctionBoardPage({
   modeTabs,
   loadAuction = getAuctionRanking,
@@ -752,18 +740,15 @@ export function AuctionBoardPage({
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
   const [holdingPanelOpen, setHoldingPanelOpen] = useState(false);
+  const [holdingTrades, setHoldingTrades] = useState<AuctionSimulatedTrade[]>([]);
   const [detachedSelected, setDetachedSelected] = useState<AuctionTableRow | null>(null);
   const [selectedDetailError, setSelectedDetailError] = useState<string | null>(null);
   const detailRequestRef = useRef(0);
-  const [selectedTier, setSelectedTier] = useState<AuctionObservationTier>("core");
+  const [selectedTier, setSelectedTier] = useState<AuctionObservationTierFilter>("all");
   const [closedTab, setClosedTab] = useState<AuctionClosedTab>("review");
   const [tradeFilter, setTradeFilter] = useState<AuctionTradeFilter>("all");
   const [listScrollOffset, setListScrollOffset] = useState(0);
-  const autoSelectedTierStageRef = useRef<string | null>(null);
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
-  const [dismissedAlertKeys, setDismissedAlertKeys] = useState<string[]>(
-    () => readDismissedAuctionAlerts(auctionAlertStorage()),
-  );
   const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
   const isClosedReview = viewMode === "review";
   const isTradeView = isClosedReview && closedTab === "trades";
@@ -811,17 +796,6 @@ export function AuctionBoardPage({
     setSelectedDetailError(null);
   }, [closedTab]);
 
-  useEffect(() => {
-    if (!isObservationView || allRows.length === 0) return;
-    const stageKey = `${viewMode}:${snapshot?.data.target_trade_date ?? "unknown"}`;
-    if (autoSelectedTierStageRef.current === stageKey) return;
-    autoSelectedTierStageRef.current = stageKey;
-    const hasCoreCandidates = allRows.some(
-      (row) => row.kind !== "formal" && row.observation.tier === "core",
-    );
-    setSelectedTier(hasCoreCandidates ? "core" : "reserve");
-  }, [allRows, isObservationView, snapshot?.data.target_trade_date, viewMode]);
-
   const rows = useMemo(() => {
     const term = filters.query.trim().toLowerCase();
     return allRows.filter((row) => (
@@ -840,7 +814,10 @@ export function AuctionBoardPage({
   }, [allRows, filters]);
   const visibleRows = useMemo(
     () => isObservationView
-      ? rows.filter((row) => row.kind !== "formal" && row.observation.tier === selectedTier)
+      ? rows.filter((row) => (
+          row.kind !== "formal"
+          && (selectedTier === "all" || row.observation.tier === selectedTier)
+        ))
       : rows,
     [isObservationView, rows, selectedTier],
   );
@@ -866,19 +843,6 @@ export function AuctionBoardPage({
         ))
         ?? null
     : null;
-  const buyAlerts = useMemo(
-    () => snapshot ? collectAuctionBuyAlerts(snapshot.data) : [],
-    [snapshot],
-  );
-  const visibleBuyAlerts = useMemo(
-    () => buyAlerts.filter((alert) => !dismissedAlertKeys.includes(alert.key)),
-    [buyAlerts, dismissedAlertKeys],
-  );
-
-  const handleDismissAlert = (key: string) => {
-    setDismissedAlertKeys(dismissAuctionAlert(auctionAlertStorage(), key));
-  };
-
   const handleCloseHoldings = useCallback(() => {
     setHoldingPanelOpen(false);
   }, []);
@@ -1007,12 +971,10 @@ export function AuctionBoardPage({
         ? { eyebrow: `策略模拟复盘 · ${snapshot?.data.review_trade_date ?? "最近交易日"}`, heading: "收盘复盘", notice: "仅为策略模拟成交，不代表券商真实交易" }
       : { eyebrow: "Level-1 决策 · 高风险轻仓 · 09:25 正式冻结", heading: "竞价打板", notice: null };
   const observationRowsForCounts = Array.isArray(snapshot?.data.observation_rows) ? snapshot.data.observation_rows : [];
-  const coreCount = observationRowsForCounts.filter((row) => row.observation.tier === "core").length;
-  const reserveCount = observationRowsForCounts.filter((row) => row.observation.tier === "reserve").length;
   const tradeRowsForCounts = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
   const reviewRowsForCounts = Array.isArray(snapshot?.data.review_rows) ? snapshot.data.review_rows : [];
   const selectedTradeForDetail = selectedCode
-    ? tradeRowsForCounts.find((trade) => (
+    ? [...holdingTrades, ...tradeRowsForCounts].find((trade) => (
         selectedSignalId ? trade.signal_id === selectedSignalId : trade.code === selectedCode
       )) ?? null
     : null;
@@ -1043,16 +1005,6 @@ export function AuctionBoardPage({
       />
       <main className="workspace-content ranking-page auction-page" data-list-scrolled={listScrollOffset > 8}>
         {modeTabs}
-        <AuctionBuyAlertBanner
-          alerts={visibleBuyAlerts}
-          onDismiss={handleDismissAlert}
-          onOpen={(alert) => {
-            setDetachedSelected(null);
-            setSelectedDetailError(null);
-            setSelectedCode(alert.code);
-            setSelectedSignalId(alert.signalId);
-          }}
-        />
         <header className="ranking-heading auction-heading">
           <div><p>{stageCopy.eyebrow}</p><h1>{stageCopy.heading}</h1>{stageCopy.notice ? <span className="auction-stage-notice">{stageCopy.notice}</span> : null}</div>
           <dl className="ranking-stats">
@@ -1062,8 +1014,7 @@ export function AuctionBoardPage({
               <div><dt>复盘信号</dt><dd>{reviewRowsForCounts.length}</dd></div>
               <div><dt>模拟持仓</dt><dd>{tradeRowsForCounts.filter((trade) => trade.state !== "closed").length}</dd></div>
             </> : isObservationView ? <>
-              <div><dt>核心池</dt><dd>{coreCount}</dd></div>
-              <div><dt>储备池</dt><dd>{reserveCount}</dd></div>
+              <div><dt>次日候选</dt><dd>{observationRowsForCounts.length}</dd></div>
             </> : <>
               <div><dt>正式触发</dt><dd>{allRows.filter((row) => row.kind === "formal" && row.signal.formal_state === "triggered").length}</dd></div>
               <div><dt>当前展示</dt><dd>{visibleRows.length}</dd></div>
@@ -1082,7 +1033,10 @@ export function AuctionBoardPage({
         <AuctionPerformance
           loadPerformance={loadPerformance}
           refreshKey={performanceRefreshKey}
-          onOpenHoldings={() => setHoldingPanelOpen(true)}
+          onOpenHoldings={(trades) => {
+            setHoldingTrades(trades);
+            setHoldingPanelOpen(true);
+          }}
         />
 
         {snapshot?.degraded || error ? (
@@ -1091,8 +1045,9 @@ export function AuctionBoardPage({
 
         {isObservationView ? (
           <div className="drawer-tabs auction-tier-tabs" role="tablist" aria-label="观察池层级">
-            <button type="button" role="tab" aria-selected={selectedTier === "core"} onClick={() => setSelectedTier("core")}>核心池</button>
-            <button type="button" role="tab" aria-selected={selectedTier === "reserve"} onClick={() => setSelectedTier("reserve")}>储备池</button>
+            <button type="button" role="tab" aria-selected={selectedTier === "all"} onClick={() => setSelectedTier("all")}>全部</button>
+            <button type="button" role="tab" aria-selected={selectedTier === "core"} onClick={() => setSelectedTier("core")}>重点</button>
+            <button type="button" role="tab" aria-selected={selectedTier === "reserve"} onClick={() => setSelectedTier("reserve")}>观察</button>
           </div>
         ) : null}
 
@@ -1139,7 +1094,7 @@ export function AuctionBoardPage({
       </main>
       {holdingPanelOpen ? (
         <AuctionHoldingsDialog
-          trades={tradeRowsForCounts.filter((trade) => trade.state !== "closed")}
+          trades={holdingTrades}
           onClose={handleCloseHoldings}
           onOpen={handleOpenTradeDetail}
         />
@@ -1167,7 +1122,7 @@ export function AuctionBoardPage({
                 <div><span>当前执行</span><strong><ExecutionStatus state={selected.execution_state} phase={snapshot?.data.phase ?? "closed"} /></strong></div>
                 <div><span>风险</span><strong>{auctionRiskLabels[selected.signal.risk_gate]}</strong></div>
               </> : <>
-                <div><span>池位</span><strong>{selected.observation.tier === "core" ? "核心池" : "储备池"}</strong></div>
+                <div><span>池位</span><strong>{selected.observation.tier === "core" ? "重点关注" : "持续观察"}</strong></div>
                 <div><span>风险</span><strong>{auctionRiskLabels[selected.observation.risk_gate]}</strong></div>
                 <div><span>{selected.kind === "preview" ? "当前报价" : "观察状态"}</span><strong>{selected.kind === "preview" ? formatNumber(selected.quoteForDisplay.price) : "不是买入信号"}</strong></div>
               </>}

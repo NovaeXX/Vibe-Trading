@@ -396,6 +396,13 @@ class AuctionPerformance(ContractModel):
     maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
     completed_trade_count: int = Field(default=0, ge=0)
     open_trade_count: int = Field(default=0, ge=0)
+    open_trades: list[AuctionSimulatedTrade] = Field(default_factory=list)
     trade_win_rate: float | None = Field(default=None, ge=0, le=100)
     average_trade_return: float | None = None
     trade_maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def validate_open_trade_contract(self) -> "AuctionPerformance":
+        if self.open_trade_count != len(self.open_trades):
+            raise ValueError("open trade count must match open trade rows")
+        return self

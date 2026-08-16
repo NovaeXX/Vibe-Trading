@@ -199,3 +199,6 @@ def test_open_trade_count_includes_holdings_from_an_older_strategy() -> None:
     ).summarize("auction-board-v1.0.0")
 
     assert result.open_trade_count == 1
+    assert len(result.open_trades) == 1
+    assert result.open_trades[0].strategy_version == "auction-board-v0.9.0"
+    assert result.open_trade_count == len(result.open_trades)

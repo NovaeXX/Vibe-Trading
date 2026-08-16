@@ -340,6 +340,7 @@ def test_performance_returns_strategy_level_sample_progress() -> None:
     assert response.status_code == 200
     assert response.json()["strategy_version"] == "auction-board-v1.6.0"
     assert response.json()["ready"] is False
+    assert response.json()["open_trade_count"] == len(response.json()["open_trades"])
     assert "symbol" not in response.json()
 
 

@@ -119,6 +119,7 @@ const performance: AuctionPerformancePayload = {
   maximum_drawdown_pct: null,
   completed_trade_count: 0,
   open_trade_count: 0,
+  open_trades: [],
   trade_win_rate: null,
   average_trade_return: null,
   trade_maximum_drawdown_pct: null,
@@ -293,12 +294,13 @@ describe("AuctionBoardPage", () => {
           data: {
             ...ranking.data,
             rows: [],
-            trade_rows: [historicalTrade],
+            trade_rows: [],
           },
         })}
         loadPerformance={vi.fn().mockResolvedValue({
           ...performance,
           open_trade_count: 1,
+          open_trades: [historicalTrade],
         })}
         loadDetail={loadDetail}
       />,
@@ -311,6 +313,22 @@ describe("AuctionBoardPage", () => {
     fireEvent.click(screen.getByRole("row", { name: "查看等待卖出的竞价先锋详情" }));
     expect(loadDetail).toHaveBeenCalledWith("600001", undefined, "signal-1");
     expect(await screen.findByText("五项评分")).toBeInTheDocument();
+  });
+
+  it("does not show the buy alert before the user opens holdings", async () => {
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(ranking)}
+        loadPerformance={vi.fn().mockResolvedValue({
+          ...performance,
+          open_trade_count: 1,
+          open_trades: [],
+        })}
+      />,
+    );
+
+    expect(await screen.findByText("竞价先锋")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "打板买入提醒" })).not.toBeInTheDocument();
   });
 
   it("opens a sold trade row with its original signal id", async () => {
@@ -410,54 +428,6 @@ describe("AuctionBoardPage", () => {
     fireEvent.click(screen.getByText("竞价先锋"));
     expect(screen.getByText("题材")).toBeInTheDocument();
     expect(screen.getByText("光模块", { selector: ".auction-detail-lead strong" })).toBeInTheDocument();
-  });
-
-  it("keeps bought signals pinned until each signal is dismissed", async () => {
-    window.localStorage.setItem(
-      "novae:auction-buy-alert-dismissals:v1",
-      JSON.stringify(["2026-08-12:older-signal"]),
-    );
-    const loader = vi.fn().mockResolvedValue(ranking);
-    const first = render(
-      <AuctionBoardPage
-        loadAuction={loader}
-        loadPerformance={vi.fn().mockResolvedValue(performance)}
-      />,
-    );
-
-    const alertRegion = await screen.findByRole("region", { name: "打板买入提醒" });
-    expect(alertRegion.compareDocumentPosition(screen.getByRole("heading", { name: "竞价打板" })))
-      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(alertRegion).getByText(/竞价先锋 · SH 600001/)).toBeInTheDocument();
-    expect(within(alertRegion).getByText("集合竞价确认")).toBeInTheDocument();
-    expect(within(alertRegion).getByText("挂单价")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "关闭竞价先锋提醒" }));
-    expect(screen.queryByRole("region", { name: "打板买入提醒" })).not.toBeInTheDocument();
-    first.unmount();
-
-    render(
-      <AuctionBoardPage
-        loadAuction={loader}
-        loadPerformance={vi.fn().mockResolvedValue(performance)}
-      />,
-    );
-    expect(await screen.findByText("竞价打板")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "打板买入提醒" })).not.toBeInTheDocument();
-  });
-
-  it("opens stock detail from the buy alert", async () => {
-    render(
-      <AuctionBoardPage
-        loadAuction={vi.fn().mockResolvedValue(ranking)}
-        loadPerformance={vi.fn().mockResolvedValue(performance)}
-      />,
-    );
-
-    fireEvent.click(await screen.findByRole("button", { name: "查看竞价先锋详情" }));
-
-    expect(screen.getByRole("dialog")).toHaveTextContent("竞价先锋");
-    expect(within(screen.getByRole("dialog")).getByText("当前执行")).toBeInTheDocument();
   });
 
   it("uses a three-level decision card without overflowing on mobile", async () => {
@@ -627,7 +597,7 @@ describe("AuctionBoardPage", () => {
     expect(metaRule).toContain("--auction-mobile-columns");
   });
 
-  it("keeps win-rate analysis and pool tabs while compacting auction list chrome", async () => {
+  it("keeps win-rate analysis and candidate filters while compacting auction list chrome", async () => {
     window.matchMedia = vi.fn().mockImplementation(() => ({
       matches: true,
       media: "(max-width: 767px)",
@@ -652,7 +622,7 @@ describe("AuctionBoardPage", () => {
     fireEvent.scroll(viewport!);
 
     expect(container.querySelector(".auction-page")).toHaveAttribute("data-list-scrolled", "true");
-    expect(screen.getByRole("tab", { name: "核心池" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "全部" })).toBeInTheDocument();
     await new Promise((resolve) => window.setTimeout(resolve, 200));
   });
 
@@ -848,7 +818,7 @@ describe("AuctionBoardPage", () => {
 
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole("heading", { name: "次日观察" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("观察池，不是买入信号")).toBeInTheDocument();
     expect(screen.queryByText("正式触发")).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "最终竞价" })).not.toBeInTheDocument();
@@ -860,7 +830,53 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByText("观察先锋")).toBeInTheDocument();
   });
 
-  it("opens the reserve pool when the first observation snapshot contains only reserve candidates", async () => {
+  it("shows priority and watch candidates together before applying a tier filter", async () => {
+    const combined = observationRanking();
+    const reserve = {
+      ...combined.data.observation_rows[0],
+      observation: {
+        ...combined.data.observation_rows[0].observation,
+        id: "observation-reserve",
+        tier: "reserve" as const,
+        score: 65.2,
+        candidate: {
+          ...combined.data.observation_rows[0].observation.candidate,
+          code: "600002",
+          name: "观察后备",
+        },
+      },
+      quote: combined.data.observation_rows[0].quote ? {
+        ...combined.data.observation_rows[0].quote,
+        code: "600002",
+        exchange: "SH",
+        name: "观察后备",
+      } : null,
+    };
+    combined.data.observation_rows = [...combined.data.observation_rows, reserve];
+
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(combined)}
+        loadPerformance={vi.fn().mockResolvedValue(performance)}
+      />,
+    );
+
+    expect(await screen.findByText("观察先锋")).toBeInTheDocument();
+    expect(screen.getByText("观察后备")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "重点" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "观察" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "观察" }));
+    expect(screen.queryByText("观察先锋")).not.toBeInTheDocument();
+    expect(screen.getByText("观察后备")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "重点" }));
+    expect(screen.getByText("观察先锋")).toBeInTheDocument();
+    expect(screen.queryByText("观察后备")).not.toBeInTheDocument();
+  });
+
+  it("keeps all candidates selected when the first snapshot contains only watch candidates", async () => {
     render(
       <AuctionBoardPage
         loadAuction={vi.fn().mockResolvedValue(observationRanking("observation", "reserve"))}
@@ -869,11 +885,11 @@ describe("AuctionBoardPage", () => {
     );
 
     expect(await screen.findByText("观察先锋")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "观察" })).toHaveAttribute("aria-selected", "false");
   });
 
-  it("keeps the core pool selected when the observation snapshot has core candidates", async () => {
+  it("keeps all candidates selected when the observation snapshot has priority candidates", async () => {
     render(
       <AuctionBoardPage
         loadAuction={vi.fn().mockResolvedValue(observationRanking("observation", "core"))}
@@ -882,11 +898,11 @@ describe("AuctionBoardPage", () => {
     );
 
     expect(await screen.findByText("观察先锋")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "重点" })).toHaveAttribute("aria-selected", "false");
   });
 
-  it("does not retake the tier choice after the user selects core within the same snapshot stage", async () => {
+  it("preserves the user's priority filter within the same snapshot stage", async () => {
     vi.useFakeTimers();
     const firstSnapshot = observationRanking("observation", "reserve");
     const nextSnapshot = {
@@ -904,13 +920,13 @@ describe("AuctionBoardPage", () => {
     );
 
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", { name: "核心池" }));
-    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "重点" }));
+    expect(screen.getByRole("tab", { name: "重点" })).toHaveAttribute("aria-selected", "true");
 
     await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(loadAuction).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "重点" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("uses score, latest change, yesterday pattern and risk on closed mobile cards", async () => {
@@ -1022,7 +1038,7 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByRole("columnheader", { name: "当前报价" })).toBeInTheDocument();
   });
 
-  it("selects reserve when polling enters a new preview stage with only reserve candidates", async () => {
+  it("keeps the unified candidate view when polling enters a reserve-only preview stage", async () => {
     vi.useFakeTimers();
     const loadAuction = vi.fn()
       .mockResolvedValueOnce(observationRanking("observation", "core"))
@@ -1035,11 +1051,11 @@ describe("AuctionBoardPage", () => {
     );
 
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByRole("tab", { name: "核心池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
 
     await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
     expect(screen.getByRole("heading", { name: "竞价预览" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "储备池" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "全部" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("观察先锋")).toBeInTheDocument();
   });
 

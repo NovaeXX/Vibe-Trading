@@ -173,6 +173,7 @@ class AuctionPerformanceService:
             maximum_drawdown_pct=_maximum_drawdown(daily_returns),
             completed_trade_count=len(completed_trades),
             open_trade_count=len(open_trades),
+            open_trades=open_trades,
             trade_win_rate=_rate(trade_returns),
             average_trade_return=_mean(trade_returns),
             trade_maximum_drawdown_pct=_maximum_drawdown(trade_daily_returns),

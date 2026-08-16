@@ -6,6 +6,7 @@ import {
   getAuctionPerformance,
   type AuctionPerformanceLoader,
   type AuctionPerformancePayload,
+  type AuctionSimulatedTrade,
 } from "../../lib/api";
 
 function pct(value: number | null): string {
@@ -19,7 +20,7 @@ export function AuctionPerformance({
 }: {
   loadPerformance?: AuctionPerformanceLoader;
   refreshKey?: number;
-  onOpenHoldings?: () => void;
+  onOpenHoldings?: (trades: AuctionSimulatedTrade[]) => void;
 }) {
   const [value, setValue] = useState<AuctionPerformancePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export function AuctionPerformance({
           <div className="auction-performance-holdings"><dt>持仓中</dt><dd>{onOpenHoldings ? (
             <button
               type="button"
-              onClick={onOpenHoldings}
+              onClick={() => onOpenHoldings(value.open_trades)}
               disabled={value.open_trade_count === 0}
               aria-label={"查看持仓中的 " + value.open_trade_count + " 只股票"}
               title={value.open_trade_count ? "查看持仓股票" : "当前没有持仓股票"}

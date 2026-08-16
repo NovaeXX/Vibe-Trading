@@ -1,8 +1,31 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { AuctionPerformancePayload } from "../../lib/api";
+import type { AuctionPerformancePayload, AuctionSimulatedTrade } from "../../lib/api";
 import { AuctionPerformance } from "./AuctionPerformance";
+
+const openTrade: AuctionSimulatedTrade = {
+  id: "trade-open",
+  signal_id: "signal-open",
+  strategy_version: "auction-board-v0.9.0",
+  code: "600001",
+  exchange: "SH",
+  name: "竞价先锋",
+  state: "open",
+  entry_timestamp: "2026-08-10T09:30:00+08:00",
+  entry_price: 12.3,
+  highest_price: 12.8,
+  weakness_confirmations: 0,
+  pending_exit_reason: null,
+  exit_timestamp: null,
+  exit_price: null,
+  exit_reason: null,
+  return_pct: null,
+  holding_trade_days: 1,
+  last_evaluated_at: "2026-08-11T15:00:00+08:00",
+  created_at: "2026-08-10T09:30:01+08:00",
+  updated_at: "2026-08-11T15:00:00+08:00",
+};
 
 const accumulating: AuctionPerformancePayload = {
   strategy_version: "auction-board-v1.0.0",
@@ -33,6 +56,7 @@ const accumulating: AuctionPerformancePayload = {
   maximum_drawdown_pct: null,
   completed_trade_count: 2,
   open_trade_count: 1,
+  open_trades: [openTrade],
   trade_win_rate: 50,
   average_trade_return: 1.2,
   trade_maximum_drawdown_pct: 3.4,
@@ -56,7 +80,7 @@ describe("AuctionPerformance", () => {
     expect(screen.queryByText("已完成")).not.toBeInTheDocument();
 
     fireEvent.click(holdingsButton);
-    expect(onOpenHoldings).toHaveBeenCalledTimes(1);
+    expect(onOpenHoldings).toHaveBeenCalledWith(accumulating.open_trades);
   });
   it("shows a provisional strategy win rate with its sample progress", async () => {
     render(<AuctionPerformance loadPerformance={vi.fn().mockResolvedValue(accumulating)} />);

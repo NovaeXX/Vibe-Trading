@@ -324,6 +324,7 @@ export function auctionStagePreview(phase: AuctionDemoPhase): AuctionRankingPayl
 }
 
 export function auctionPerformancePreview(): AuctionPerformancePayload {
+  const openTrades = closedPayload().data.trade_rows.filter((trade) => trade.state !== "closed");
   return {
     strategy_version: strategyVersion,
     formal_signal_count: 48,
@@ -352,7 +353,8 @@ export function auctionPerformancePreview(): AuctionPerformancePayload {
     missed_opportunity_rate: 8.33,
     maximum_drawdown_pct: 7.2,
     completed_trade_count: 34,
-    open_trade_count: 3,
+    open_trade_count: openTrades.length,
+    open_trades: openTrades,
     trade_win_rate: 58.82,
     average_trade_return: 2.06,
     trade_maximum_drawdown_pct: 6.38,
