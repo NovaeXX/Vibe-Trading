@@ -12,6 +12,7 @@ from novae_api.models.auction import (
     AuctionFormalState,
     AuctionObservation,
     AuctionSignal,
+    AuctionSimulatedTrade,
     TradePrint,
 )
 from novae_api.models.market import Quote
@@ -26,6 +27,7 @@ from novae_api.services.auction_execution import (
     evaluate_auction_order,
     evaluate_current_execution,
 )
+from novae_api.services.auction_mark_freshness import sanitize_auction_trade_mark
 from novae_api.services.auction_runtime_loop import (
     AdaptiveAuctionCadence,
     AuctionMarketPhase,
@@ -206,6 +208,7 @@ class AuctionExecutionRefresher:
                 snapshot = self._build_closed_snapshot(
                     session_dates=session_dates,
                     observations=self._load_observations(session_dates),
+                    now=now,
                 )
                 snapshot["warnings"] = list(
                     dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
@@ -219,6 +222,7 @@ class AuctionExecutionRefresher:
                     session_dates=session_dates,
                     observations=observations,
                     with_quotes=True,
+                    now=now,
                 )
                 snapshot["warnings"] = list(
                     dict.fromkeys([*snapshot["warnings"], *lifecycle_warnings])
@@ -250,7 +254,11 @@ class AuctionExecutionRefresher:
             else:
                 lifecycle_warnings.extend(lifecycle_result.warnings)
                 open_trades = {
-                    trade.signal_id: trade
+                    trade.signal_id: sanitize_auction_trade_mark(
+                        trade,
+                        as_of=now,
+                        calendar=self._calendar,
+                    )
                     for trade in self._trade_store.list_open()
                 }
                 snapshot["trade_rows"] = [
@@ -270,6 +278,7 @@ class AuctionExecutionRefresher:
         *,
         session_dates: AuctionSessionDates,
         observations: Sequence[AuctionObservation],
+        now: datetime,
     ) -> dict[str, Any]:
         signals = self._store.list_signals(
             trade_date=session_dates.source_trade_date,
@@ -310,7 +319,7 @@ class AuctionExecutionRefresher:
                     "execution_state": latest.state.value if latest else None,
                     "execution_reason": latest.reason if latest else None,
                     "quote": _quote_payload(quote),
-                    "trade": trade.model_dump(mode="json") if trade else None,
+                    "trade": self._trade_payload(trade, now),
                 }
             )
         trades = (
@@ -325,7 +334,7 @@ class AuctionExecutionRefresher:
             "target_trade_date": session_dates.target_trade_date.isoformat(),
             "review_trade_date": session_dates.source_trade_date.isoformat(),
             "review_rows": review_rows,
-            "trade_rows": [trade.model_dump(mode="json") for trade in trades],
+            "trade_rows": [self._trade_payload(trade, now) for trade in trades],
             "observation_rows": [
                 {
                     "observation": observation.model_dump(mode="json"),
@@ -436,6 +445,7 @@ class AuctionExecutionRefresher:
         session_dates: AuctionSessionDates,
         observations: Sequence[AuctionObservation],
         with_quotes: bool,
+        now: datetime,
     ) -> dict[str, Any]:
         quotes: dict[str, Any] = {}
         warnings: list[str] = []
@@ -467,7 +477,7 @@ class AuctionExecutionRefresher:
                 }
                 for observation in observations
             ],
-            "trade_rows": self._open_trade_rows(),
+            "trade_rows": self._open_trade_rows(now),
             "rows": [],
             "warnings": list(dict.fromkeys(warnings)),
         }
@@ -487,7 +497,7 @@ class AuctionExecutionRefresher:
                 "view_mode": AuctionViewMode.FORMAL.value,
                 "target_trade_date": target_trade_date.isoformat(),
                 "observation_rows": [],
-                "trade_rows": self._open_trade_rows(),
+                "trade_rows": self._open_trade_rows(now),
                 "rows": [],
                 "warnings": [],
             }
@@ -603,7 +613,7 @@ class AuctionExecutionRefresher:
                         else latest.reason if latest is not None else None
                     ),
                     "quote": _quote_payload(quote),
-                    "trade": trade.model_dump(mode="json") if trade else None,
+                    "trade": self._trade_payload(trade, now),
                 }
             )
         return {
@@ -612,18 +622,31 @@ class AuctionExecutionRefresher:
             "view_mode": AuctionViewMode.FORMAL.value,
             "target_trade_date": target_trade_date.isoformat(),
             "observation_rows": [],
-            "trade_rows": self._open_trade_rows(),
+            "trade_rows": self._open_trade_rows(now),
             "rows": rows,
             "warnings": list(dict.fromkeys(warnings)),
         }
 
-    def _open_trade_rows(self) -> list[dict[str, Any]]:
+    def _open_trade_rows(self, now: datetime) -> list[dict[str, Any]]:
         if self._trade_store is None:
             return []
         return [
-            trade.model_dump(mode="json")
+            self._trade_payload(trade, now)
             for trade in self._trade_store.list_open()
         ]
+
+    def _trade_payload(
+        self,
+        trade: AuctionSimulatedTrade | None,
+        now: datetime,
+    ) -> dict[str, Any] | None:
+        if trade is None:
+            return None
+        return sanitize_auction_trade_mark(
+            trade,
+            as_of=now,
+            calendar=self._calendar,
+        ).model_dump(mode="json")
 
 
 def create_auction_runtime(

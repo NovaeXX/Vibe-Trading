@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -349,6 +349,18 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             completed_at TEXT NOT NULL,
             PRIMARY KEY (target_trade_date, strategy_version)
         )
+        """,
+    ),
+    15: (
+        "ALTER TABLE auction_simulated_trades ADD COLUMN mark_price REAL CHECK (mark_price IS NULL OR mark_price > 0)",
+        "ALTER TABLE auction_simulated_trades ADD COLUMN mark_return_pct REAL",
+        "ALTER TABLE auction_simulated_trades ADD COLUMN mark_timestamp TEXT",
+        """
+        UPDATE auction_simulated_trades
+        SET mark_price = exit_price,
+            mark_return_pct = return_pct,
+            mark_timestamp = exit_timestamp
+        WHERE state = 'closed'
         """,
     ),
 }

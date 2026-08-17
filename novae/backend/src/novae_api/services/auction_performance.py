@@ -1,4 +1,6 @@
 from collections import defaultdict
+from collections.abc import Callable
+from datetime import datetime, timezone
 from statistics import fmean, median
 
 from novae_api.models.auction import (
@@ -6,6 +8,8 @@ from novae_api.models.auction import (
     AuctionFormalState,
     AuctionPerformance,
 )
+from novae_api.services.auction_mark_freshness import sanitize_auction_trade_mark
+from novae_api.services.trading_calendar import ChinaTradingCalendar
 
 
 MINIMUM_SAMPLES = 30
@@ -36,9 +40,18 @@ def _maximum_drawdown(daily_returns: list[float]) -> float | None:
 
 
 class AuctionPerformanceService:
-    def __init__(self, store, trade_store) -> None:
+    def __init__(
+        self,
+        store,
+        trade_store,
+        *,
+        clock: Callable[[], datetime] | None = None,
+        calendar: ChinaTradingCalendar | None = None,
+    ) -> None:
         self._store = store
         self._trade_store = trade_store
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._calendar = calendar or ChinaTradingCalendar()
 
     def summarize(self, strategy_version: str) -> AuctionPerformance:
         signals = self._store.list_signals(strategy_version=strategy_version)
@@ -60,13 +73,28 @@ class AuctionPerformanceService:
         ]
         # The strategy summary stays version-isolated, but the holdings button must
         # include positions opened by an older version and still managed today.
-        open_trades = self._trade_store.list_open()
+        as_of = self._clock()
+        open_trades = [
+            sanitize_auction_trade_mark(
+                trade,
+                as_of=as_of,
+                calendar=self._calendar,
+            )
+            for trade in self._trade_store.list_open()
+        ]
+        open_returns = [
+            float(trade.mark_return_pct)
+            for trade in open_trades
+            if trade.mark_return_pct is not None
+        ]
+
         covered_days = {trade.entry_timestamp.date() for trade in completed_trades}
         ready = (
             len(completed_trades) >= MINIMUM_SAMPLES
             and len(covered_days) >= MINIMUM_TRADE_DAYS
         )
         trade_returns = [float(trade.return_pct) for trade in completed_trades]
+
         trade_daily: dict[object, list[float]] = defaultdict(list)
         for trade in completed_trades:
             trade_daily[(trade.exit_timestamp or trade.updated_at).date()].append(
@@ -176,5 +204,10 @@ class AuctionPerformanceService:
             open_trades=open_trades,
             trade_win_rate=_rate(trade_returns),
             average_trade_return=_mean(trade_returns),
+            average_open_return=(
+                _mean(open_returns)
+                if len(open_returns) == len(open_trades)
+                else None
+            ),
             trade_maximum_drawdown_pct=_maximum_drawdown(trade_daily_returns),
         )

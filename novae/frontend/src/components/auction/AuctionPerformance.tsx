@@ -66,8 +66,8 @@ export function AuctionPerformance({
           {error ? <span className="auction-performance-stale">更新失败，显示上次结果</span> : null}
         </div>
         <InfoPopover label="查看策略统计口径">
-          <strong>只统计当前策略版本</strong>
-          <span>胜率属于整套打板策略，不代表单只股票。不可成交样本不计入执行胜率，但会保留在覆盖率统计中。</span>
+          <strong>历史统计按当前策略版本</strong>
+          <span>胜率属于整套打板策略；持仓数量与浮动收益统计全部未平仓，包含旧策略版本仍在管理的持仓。</span>
           <dl className="auction-performance-detail-metrics">
             <div><dt>历史 T+1 正收益率</dt><dd>{pct(value.win_rate_1d)}</dd></div>
             <div><dt>T+3 正收益率</dt><dd>{pct(value.win_rate_3d)}</dd></div>
@@ -82,6 +82,7 @@ export function AuctionPerformance({
         <dl className="auction-performance-metrics">
           <div><dt>模拟交易胜率</dt><dd>{pct(value.trade_win_rate)}</dd></div>
           <div><dt>平均交易收益</dt><dd>{pct(value.average_trade_return)}</dd></div>
+          <div><dt>全部持仓浮动收益</dt><dd>{pct(value.average_open_return)}</dd></div>
           <div><dt>已卖出</dt><dd>{value.completed_trade_count}</dd></div>
           <div className="auction-performance-holdings"><dt>持仓中</dt><dd>{onOpenHoldings ? (
             <button

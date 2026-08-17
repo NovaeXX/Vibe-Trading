@@ -1,0 +1,37 @@
+server {
+    listen 8080;
+    listen [::]:8080;
+    server_name 36.151.146.124;
+
+    return 308 https://$host:8443$request_uri;
+}
+
+server {
+    listen 8443 ssl;
+    listen [::]:8443 ssl;
+    server_name 36.151.146.124;
+
+    ssl_certificate /etc/<slug>/preview-tls.crt;
+    ssl_certificate_key /etc/<slug>/preview-tls.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    auth_basic "Restricted preview";
+    auth_basic_user_file /etc/<slug>/.htpasswd;
+
+    root /opt/<slug>/frontend;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8780/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

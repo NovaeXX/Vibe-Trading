@@ -346,9 +346,9 @@ function AuctionSignalPanel({
               <dl>
                 <div><dt>买入价</dt><dd>{formatNumber(trade.entry_price)}</dd></div>
                 <div><dt>买入时间</dt><dd>{formatAuctionTime(trade.entry_timestamp)}</dd></div>
-                <div><dt>卖出价</dt><dd>{formatNumber(trade.exit_price)}</dd></div>
-                <div><dt>卖出时间</dt><dd>{formatAuctionTime(trade.exit_timestamp)}</dd></div>
-                <div><dt>策略收益</dt><dd className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</dd></div>
+                <div><dt>{tradePriceLabel(trade)}</dt><dd>{formatNumber(tradeDisplayPrice(trade))}</dd></div>
+                <div><dt>{tradeTimeLabel(trade)}</dt><dd>{formatAuctionTime(tradeDisplayTime(trade))}</dd></div>
+                <div><dt>{tradeReturnLabel(trade)}</dt><dd className={movementClass(tradeDisplayReturn(trade))}>{formatPct(tradeDisplayReturn(trade))}</dd></div>
                 <div><dt>持有交易日</dt><dd>{trade.holding_trade_days}</dd></div>
               </dl>
               <p>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</p>
@@ -364,6 +364,34 @@ const auctionTradeStateLabels: Record<AuctionSimulatedTrade["state"], string> = 
   exit_pending: "等待卖出",
   closed: "已卖出",
 };
+
+function isClosedTrade(trade: AuctionSimulatedTrade): boolean {
+  return trade.state === "closed";
+}
+
+function tradeDisplayPrice(trade: AuctionSimulatedTrade): number | null {
+  return isClosedTrade(trade) ? trade.exit_price : trade.mark_price;
+}
+
+function tradeDisplayReturn(trade: AuctionSimulatedTrade): number | null {
+  return isClosedTrade(trade) ? trade.return_pct : trade.mark_return_pct;
+}
+
+function tradePriceLabel(trade: AuctionSimulatedTrade): string {
+  return isClosedTrade(trade) ? "卖出价" : "当前价";
+}
+
+function tradeTimeLabel(trade: AuctionSimulatedTrade): string {
+  return isClosedTrade(trade) ? "卖出时间" : "估值时间";
+}
+
+function tradeReturnLabel(trade: AuctionSimulatedTrade): string {
+  return isClosedTrade(trade) ? "策略收益" : "浮动收益";
+}
+
+function tradeDisplayTime(trade: AuctionSimulatedTrade): string | null {
+  return isClosedTrade(trade) ? trade.exit_timestamp : trade.mark_timestamp;
+}
 
 function AuctionTradeStatus({ trade }: { trade: AuctionSimulatedTrade | null | undefined }) {
   if (!trade) return <span className="auction-trade-state" data-state="none">未执行</span>;
@@ -429,11 +457,11 @@ function AuctionTradeHistory({
             ) : null}
             <header><div className="auction-trade-stock-button"><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></div><AuctionTradeStatus trade={trade} /></header>
             <dl>
-              <div><dt>策略收益</dt><dd className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</dd></div>
-              <div><dt>买入 / 卖出</dt><dd>{formatNumber(trade.entry_price)} / {formatNumber(trade.exit_price)}</dd></div>
+              <div><dt>{tradeReturnLabel(trade)}</dt><dd className={movementClass(tradeDisplayReturn(trade))}>{formatPct(tradeDisplayReturn(trade))}</dd></div>
+              <div><dt>{isClosedTrade(trade) ? "买入 / 卖出" : "买入 / 当前价"}</dt><dd>{formatNumber(trade.entry_price)} / {formatNumber(tradeDisplayPrice(trade))}</dd></div>
               <div><dt>持有交易日</dt><dd>{trade.holding_trade_days}</dd></div>
             </dl>
-            <footer><span>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</span><time>{formatAuctionTime(trade.exit_timestamp ?? trade.updated_at)}</time></footer>
+            <footer><span>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</span><time>{formatAuctionTime(tradeDisplayTime(trade))}</time></footer>
           </article>
         ))}
       </div>
@@ -446,7 +474,7 @@ function AuctionTradeHistory({
       onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
     >
       <table className="auction-trade-table">
-        <thead><tr><th>股票</th><th>模拟状态</th><th>买入价</th><th>卖出价</th><th>策略收益</th><th>持有交易日</th><th>退出原因</th><th>更新时间</th></tr></thead>
+        <thead><tr><th>股票</th><th>模拟状态</th><th>买入价</th><th>当前 / 卖出价</th><th>浮动 / 策略收益</th><th>持有交易日</th><th>退出原因</th><th>更新时间</th></tr></thead>
         <tbody>{trades.map((trade) => (
           <tr
             key={trade.id}
@@ -459,11 +487,11 @@ function AuctionTradeHistory({
             <td><div className="auction-trade-stock-button"><strong>{trade.name}</strong><span>{trade.exchange} · {trade.code}</span></div></td>
             <td><AuctionTradeStatus trade={trade} /></td>
             <td>{formatNumber(trade.entry_price)}</td>
-            <td>{formatNumber(trade.exit_price)}</td>
-            <td><strong className={movementClass(trade.return_pct)}>{formatPct(trade.return_pct)}</strong></td>
+            <td>{formatNumber(tradeDisplayPrice(trade))}</td>
+            <td><strong className={movementClass(tradeDisplayReturn(trade))}>{formatPct(tradeDisplayReturn(trade))}</strong></td>
             <td>{trade.holding_trade_days}</td>
             <td>{trade.exit_reason ?? trade.pending_exit_reason ?? "等待自适应卖出条件"}</td>
-            <td>{formatAuctionTime(trade.exit_timestamp ?? trade.updated_at)}</td>
+            <td>{formatAuctionTime(tradeDisplayTime(trade))}</td>
           </tr>
         ))}</tbody>
       </table>
@@ -1010,7 +1038,7 @@ export function AuctionBoardPage({
         { id: "score", label: "打板机会分", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.score, render: (row: AuctionDisplayRow) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
         { id: "current_change", label: "收盘涨跌", width: 112, align: "right" as const, sortValue: (row: AuctionDisplayRow) => row.quoteForDisplay.pct, render: (row: AuctionDisplayRow) => <strong className={movementClass(row.quoteForDisplay.pct)}>{formatPct(row.quoteForDisplay.pct)}</strong> },
         { id: "trade_state", label: "模拟状态", width: 112, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.trade?.state : null, render: (row: AuctionDisplayRow) => <AuctionTradeStatus trade={row.kind === "formal" ? row.trade : null} /> },
-        { id: "trade_result", label: "买入 / 收益", width: 142, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.trade?.return_pct : null, render: (row: AuctionDisplayRow) => row.kind === "formal" && row.trade ? <span className={`auction-trade-result ${movementClass(row.trade.return_pct)}`}>{formatNumber(row.trade.entry_price)} / {formatPct(row.trade.return_pct)}</span> : "--" },
+        { id: "trade_result", label: "买入 / 收益", width: 142, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" && row.trade ? tradeDisplayReturn(row.trade) : null, render: (row: AuctionDisplayRow) => row.kind === "formal" && row.trade ? <span className={`auction-trade-result ${movementClass(tradeDisplayReturn(row.trade))}`}>{formatNumber(row.trade.entry_price)} / {formatPct(tradeDisplayReturn(row.trade))}</span> : "--" },
         { id: "risk", label: "风险提示", width: 104, sortValue: (row: AuctionDisplayRow) => row.kind === "formal" ? row.signal.risk_gate : null, render: (row: AuctionDisplayRow) => row.kind === "formal" ? <span className="auction-risk" data-risk={row.signal.risk_gate}>{auctionRiskLabels[row.signal.risk_gate]}</span> : "--" },
       ] satisfies RankingColumn<AuctionDisplayRow>[];
     }

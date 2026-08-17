@@ -86,6 +86,9 @@ export interface AuctionSimulatedTrade {
   entry_timestamp: string;
   entry_price: number;
   highest_price: number;
+  mark_price: number | null;
+  mark_return_pct: number | null;
+  mark_timestamp: string | null;
   weakness_confirmations: number;
   pending_exit_reason: string | null;
   exit_timestamp: string | null;
@@ -271,6 +274,7 @@ export interface AuctionPerformancePayload {
   open_trades: AuctionSimulatedTrade[];
   trade_win_rate: number | null;
   average_trade_return: number | null;
+  average_open_return: number | null;
   trade_maximum_drawdown_pct: number | null;
 }
 

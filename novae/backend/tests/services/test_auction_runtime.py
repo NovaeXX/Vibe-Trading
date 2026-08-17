@@ -828,6 +828,9 @@ def test_formal_snapshot_exposes_an_existing_simulated_trade() -> None:
         entry_timestamp=datetime(2026, 8, 5, 9, 31, tzinfo=SHANGHAI),
         entry_price=10.40,
         highest_price=10.48,
+        mark_price=10.60,
+        mark_return_pct=1.9231,
+        mark_timestamp=datetime(2026, 8, 5, 9, 0, tzinfo=SHANGHAI),
         created_at=datetime(2026, 8, 5, 9, 31, tzinfo=SHANGHAI),
         updated_at=datetime(2026, 8, 5, 9, 35, tzinfo=SHANGHAI),
     )
@@ -851,6 +854,49 @@ def test_formal_snapshot_exposes_an_existing_simulated_trade() -> None:
 
     assert snapshot["rows"][0]["trade"]["state"] == "open"
     assert snapshot["trade_rows"][0]["signal_id"] == signal.id
+    assert snapshot["rows"][0]["trade"]["mark_price"] is None
+    assert snapshot["trade_rows"][0]["mark_price"] is None
+
+
+def test_closed_trade_history_hides_a_stale_mark_on_an_open_trade() -> None:
+    signal = frozen_signal()
+    trade = AuctionSimulatedTrade(
+        id="trade-history",
+        signal_id=signal.id,
+        strategy_version=signal.strategy_version,
+        code=signal.code,
+        exchange=signal.exchange,
+        name=signal.name,
+        state=AuctionTradeState.OPEN,
+        entry_timestamp=datetime(2026, 8, 5, 9, 31, tzinfo=SHANGHAI),
+        entry_price=10.40,
+        highest_price=10.60,
+        mark_price=10.60,
+        mark_return_pct=1.9231,
+        mark_timestamp=datetime(2026, 8, 5, 10, 0, tzinfo=SHANGHAI),
+        created_at=datetime(2026, 8, 5, 9, 31, tzinfo=SHANGHAI),
+        updated_at=datetime(2026, 8, 5, 10, 0, tzinfo=SHANGHAI),
+    )
+
+    class TradeHistoryStore:
+        def list_trades(self, strategy_version=None, *, limit=None):
+            assert strategy_version is None
+            assert limit == 200
+            return [trade]
+
+    refresher, _, _ = stage_refresher(
+        datetime(2026, 8, 5, 15, 30, tzinfo=SHANGHAI),
+        target_trade_date=date(2026, 8, 6),
+        observations=[observation(date(2026, 8, 6))],
+        trade_store=TradeHistoryStore(),
+    )
+
+    snapshot = refresher()
+
+    assert snapshot["trade_rows"][0]["state"] == "open"
+    assert snapshot["trade_rows"][0]["mark_price"] is None
+    assert snapshot["trade_rows"][0]["mark_return_pct"] is None
+    assert snapshot["trade_rows"][0]["mark_timestamp"] is None
 
 
 def test_formal_view_after_final_window_never_rebuilds_or_freezes_on_restart() -> None:

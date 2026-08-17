@@ -37,6 +37,17 @@ def _row_to_trade(row: sqlite3.Row) -> AuctionSimulatedTrade:
         entry_timestamp=datetime.fromisoformat(row["entry_timestamp"]),
         entry_price=float(row["entry_price"]),
         highest_price=float(row["highest_price"]),
+        mark_price=float(row["mark_price"]) if row["mark_price"] is not None else None,
+        mark_return_pct=(
+            float(row["mark_return_pct"])
+            if row["mark_return_pct"] is not None
+            else None
+        ),
+        mark_timestamp=(
+            datetime.fromisoformat(row["mark_timestamp"])
+            if row["mark_timestamp"]
+            else None
+        ),
         weakness_confirmations=int(row["weakness_confirmations"]),
         pending_exit_reason=row["pending_exit_reason"],
         exit_timestamp=(
@@ -101,7 +112,8 @@ class AuctionTradeStore:
                 INSERT INTO auction_simulated_trades (
                     id, signal_id, strategy_version, code, exchange, name, state,
                     entry_timestamp, entry_price, highest_price,
-                    weakness_confirmations, holding_trade_days, created_at, updated_at
+                    weakness_confirmations, holding_trade_days,
+                    created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 0, 0, ?, ?)
                 ON CONFLICT(signal_id) DO NOTHING
                 """,
@@ -245,6 +257,8 @@ class AuctionTradeStore:
         trade_id: str,
         *,
         highest_price: float,
+        mark_price: float,
+        mark_timestamp: datetime,
         weakness_confirmations: int,
         pending_exit_reason: str | None,
         state: AuctionTradeState,
@@ -255,13 +269,19 @@ class AuctionTradeStore:
             connection.execute(
                 """
                 UPDATE auction_simulated_trades
-                SET highest_price = ?, weakness_confirmations = ?,
-                    pending_exit_reason = ?, state = ?, last_evaluated_at = ?,
+                SET highest_price = ?, mark_price = ?,
+                    mark_return_pct = ROUND((? / entry_price - 1) * 100, 4),
+                    mark_timestamp = ?, weakness_confirmations = ?,
+                    pending_exit_reason = ?, state = ?,
+                    last_evaluated_at = ?,
                     holding_trade_days = ?, updated_at = ?
                 WHERE id = ? AND state != 'closed'
                 """,
                 (
                     highest_price,
+                    mark_price,
+                    mark_price,
+                    _storage_time(mark_timestamp),
                     weakness_confirmations,
                     pending_exit_reason,
                     state.value,
@@ -302,7 +322,8 @@ class AuctionTradeStore:
                     """
                     UPDATE auction_simulated_trades
                     SET state = 'closed', exit_timestamp = ?, exit_price = ?,
-                        exit_reason = ?, return_pct = ?, holding_trade_days = ?,
+                        exit_reason = ?, return_pct = ?, mark_price = ?,
+                        mark_return_pct = ?, mark_timestamp = ?, holding_trade_days = ?,
                         pending_exit_reason = NULL, last_evaluated_at = ?, updated_at = ?
                     WHERE id = ? AND state != 'closed'
                     """,
@@ -311,6 +332,9 @@ class AuctionTradeStore:
                         price,
                         reason,
                         return_pct,
+                        price,
+                        return_pct,
+                        _storage_time(timestamp),
                         holding_trade_days,
                         _storage_time(timestamp),
                         _storage_time(timestamp),

@@ -288,3 +288,73 @@ def test_schema_migration_preserves_execution_events_and_accepts_pending_orders(
         )
 
     assert dict(preserved) == {"state": "allow", "reference_price": 10.2}
+
+
+def test_schema_migration_preserves_unknown_open_marks_and_backfills_closed_marks(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    with database.transaction(immediate=True) as connection:
+        connection.execute(SCHEMA_META_STATEMENT)
+        for version in range(1, 15):
+            for statement in MIGRATIONS[version]:
+                connection.execute(statement)
+        connection.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '14')"
+        )
+        connection.executemany(
+            """
+            INSERT INTO auction_signals (
+                id, trade_date, code, exchange, name, strategy_version,
+                score, formal_state, breakdown_json, final_auction_json,
+                risk_gate, risk_flags_json, created_at
+            ) VALUES (?, '2026-08-14', ?, 'SH', ?, 'auction-board-v1.5.0',
+                      80, 'triggered', '{}', 'null', 'passed', '[]',
+                      '2026-08-14T01:25:00+00:00')
+            """,
+            (
+                ("signal-open", "600001", "开放样本"),
+                ("signal-closed", "600002", "卖出样本"),
+            ),
+        )
+        connection.executemany(
+            """
+            INSERT INTO auction_simulated_trades (
+                id, signal_id, strategy_version, code, exchange, name, state,
+                entry_timestamp, entry_price, highest_price,
+                exit_timestamp, exit_price, exit_reason, return_pct,
+                created_at, updated_at
+            ) VALUES (?, ?, 'auction-board-v1.5.0', ?, 'SH', ?, ?,
+                      '2026-08-14T01:30:00+00:00', 10, 11,
+                      ?, ?, ?, ?,
+                      '2026-08-14T01:30:00+00:00', '2026-08-15T02:00:00+00:00')
+            """,
+            (
+                ("trade-open", "signal-open", "600001", "开放样本", "open", None, None, None, None),
+                ("trade-closed", "signal-closed", "600002", "卖出样本", "closed", "2026-08-15T02:00:00+00:00", 10.8, "止盈", 8.0),
+            ),
+        )
+
+    database.initialize()
+
+    with database.connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, mark_price, mark_return_pct, mark_timestamp
+            FROM auction_simulated_trades
+            ORDER BY id
+            """
+        ).fetchall()
+
+    assert [dict(row) for row in rows] == [
+        {
+            "id": "trade-closed",
+            "mark_price": 10.8,
+            "mark_return_pct": 8.0,
+            "mark_timestamp": "2026-08-15T02:00:00+00:00",
+        },
+        {
+            "id": "trade-open",
+            "mark_price": None,
+            "mark_return_pct": None,
+            "mark_timestamp": None,
+        },
+    ]

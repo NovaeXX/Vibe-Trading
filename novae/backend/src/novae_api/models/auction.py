@@ -270,6 +270,9 @@ class AuctionSimulatedTrade(ContractModel):
     entry_timestamp: datetime
     entry_price: float = Field(gt=0)
     highest_price: float = Field(gt=0)
+    mark_price: float | None = Field(default=None, gt=0)
+    mark_return_pct: float | None = None
+    mark_timestamp: datetime | None = None
     weakness_confirmations: int = Field(default=0, ge=0, le=2)
     pending_exit_reason: str | None = None
     exit_timestamp: datetime | None = None
@@ -283,6 +286,7 @@ class AuctionSimulatedTrade(ContractModel):
 
     _validate_times = field_validator(
         "entry_timestamp",
+        "mark_timestamp",
         "exit_timestamp",
         "last_evaluated_at",
         "created_at",
@@ -399,6 +403,7 @@ class AuctionPerformance(ContractModel):
     open_trades: list[AuctionSimulatedTrade] = Field(default_factory=list)
     trade_win_rate: float | None = Field(default=None, ge=0, le=100)
     average_trade_return: float | None = None
+    average_open_return: float | None = None
     trade_maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
 
     @model_validator(mode="after")

@@ -19,6 +19,7 @@ from novae_api.scoring.auction_exit import (
     AuctionExitInput,
     evaluate_auction_exit,
 )
+from novae_api.services.auction_mark_freshness import is_auction_mark_fresh
 from novae_api.services.technical_indicators import TechnicalIndicatorService
 from novae_api.services.trading_calendar import ChinaTradingCalendar, SHANGHAI_TZ
 from novae_api.storage.auction_signals import AuctionSignalStore
@@ -113,6 +114,10 @@ class AuctionTradeLifecycle:
             if quote is None or quote.price in (None, 0):
                 warnings.append(f"{symbol.qualified}: simulated trade quote missing")
                 continue
+            if not self._quote_is_fresh(quote, moment):
+                warnings.append(f"{symbol.qualified}: simulated trade quote stale")
+                continue
+            assert quote.timestamp is not None
             try:
                 technical = self._build_technical(trade, quote, moment, symbol)
             except Exception as error:
@@ -139,7 +144,7 @@ class AuctionTradeLifecycle:
                     day_high=quote.high,
                     limit_up=quote.limit_up,
                     limit_down=quote.limit_down,
-                    quote_fresh=self._quote_is_fresh(quote, moment),
+                    quote_fresh=True,
                     tradable=True,
                     risk_gate=risk_gate,
                     atr_percent=technical.atr_percent,
@@ -153,7 +158,7 @@ class AuctionTradeLifecycle:
             if decision.action is AuctionExitAction.SELL:
                 self._trades.close_trade(
                     trade.id,
-                    timestamp=quote.timestamp or moment,
+                    timestamp=quote.timestamp,
                     price=float(quote.price),
                     reason=decision.reason_code,
                     evidence=decision.evidence,
@@ -173,7 +178,9 @@ class AuctionTradeLifecycle:
                 else None
             )
             changed = (
-                decision.next_highest_price != trade.highest_price
+                float(quote.price) != trade.mark_price
+                or quote.timestamp != trade.mark_timestamp
+                or decision.next_highest_price != trade.highest_price
                 or decision.next_weakness_confirmations != trade.weakness_confirmations
                 or next_state is not trade.state
                 or pending_reason != trade.pending_exit_reason
@@ -183,6 +190,8 @@ class AuctionTradeLifecycle:
                 self._trades.update_monitor_state(
                     trade.id,
                     highest_price=decision.next_highest_price,
+                    mark_price=float(quote.price),
+                    mark_timestamp=quote.timestamp,
                     weakness_confirmations=decision.next_weakness_confirmations,
                     pending_exit_reason=pending_reason,
                     state=next_state,
@@ -333,14 +342,9 @@ class AuctionTradeLifecycle:
             cursor += timedelta(days=1)
         return days
 
-    @staticmethod
-    def _quote_is_fresh(quote: Quote, moment: datetime) -> bool:
-        if quote.timestamp is None:
-            return False
-        local_quote = quote.timestamp.astimezone(SHANGHAI_TZ)
-        local_moment = moment.astimezone(SHANGHAI_TZ)
-        if local_quote.date() != local_moment.date():
-            return False
-        if local_moment.hour >= 15:
-            return True
-        return abs((moment - quote.timestamp).total_seconds()) <= 120
+    def _quote_is_fresh(self, quote: Quote, moment: datetime) -> bool:
+        return is_auction_mark_fresh(
+            quote.timestamp,
+            as_of=moment,
+            calendar=self._calendar,
+        )

@@ -80,11 +80,12 @@ def _database(tmp_path) -> Database:
 
 
 class StaticQuotes:
-    def __init__(self, price: float) -> None:
+    def __init__(self, price: float, *, timestamp: datetime | None = None) -> None:
         self.price = price
+        self.timestamp = timestamp
 
     def fetch_quotes(self, symbols):
-        moment = StaticClock.current.astimezone(timezone.utc)
+        moment = (self.timestamp or StaticClock.current).astimezone(timezone.utc)
         return ProviderResult(
             source="test",
             as_of=moment,
@@ -127,12 +128,13 @@ def _lifecycle(
     database: Database,
     *,
     price: float = 10.0,
+    quote_timestamp: datetime | None = None,
     technical_builder=lambda trade, quote, moment: _technical(),
 ) -> AuctionTradeLifecycle:
     return AuctionTradeLifecycle(
         signal_store=AuctionSignalStore(database),
         trade_store=AuctionTradeStore(database),
-        quote_provider=StaticQuotes(price),
+        quote_provider=StaticQuotes(price, timestamp=quote_timestamp),
         strategy_version="auction-board-v1.4.0",
         technical_builder=technical_builder,
     )
@@ -147,6 +149,66 @@ def test_first_allow_creates_one_trade_and_restart_does_not_duplicate(tmp_path) 
     restarted = _lifecycle(database)
     assert restarted.refresh(ENTRY_TIME).created_entries == 0
     assert len(AuctionTradeStore(database).list_open("auction-board-v1.4.0")) == 1
+
+
+def test_refresh_marks_open_trade_with_latest_price_and_unrealized_return(tmp_path) -> None:
+    database = _database(tmp_path)
+    StaticClock.current = ENTRY_TIME
+
+    _lifecycle(database, price=10.5).refresh(ENTRY_TIME)
+
+    [trade] = AuctionTradeStore(database).list_open("auction-board-v1.4.0")
+    assert trade.mark_price == 10.5
+    assert trade.mark_return_pct == 5.0
+    assert trade.mark_timestamp == ENTRY_TIME
+
+
+def test_refresh_rejects_stale_quote_from_overwriting_open_trade_mark(tmp_path) -> None:
+    database = _database(tmp_path)
+    fresh_time = ENTRY_TIME
+    _lifecycle(database, price=10.5, quote_timestamp=fresh_time).refresh(fresh_time)
+
+    later = datetime(2026, 8, 3, 10, 0, tzinfo=SHANGHAI)
+    stale_time = datetime(2026, 8, 3, 9, 40, tzinfo=SHANGHAI)
+    _lifecycle(database, price=9.5, quote_timestamp=stale_time).refresh(later)
+
+    [trade] = AuctionTradeStore(database).list_open("auction-board-v1.4.0")
+    assert trade.mark_price == 10.5
+    assert trade.mark_return_pct == 5.0
+    assert trade.mark_timestamp == fresh_time
+
+
+def test_after_close_rejects_a_morning_quote_from_overwriting_the_mark(tmp_path) -> None:
+    database = _database(tmp_path)
+    close_time = datetime(2026, 8, 3, 14, 55, tzinfo=SHANGHAI)
+    _lifecycle(database, price=10.5, quote_timestamp=close_time).refresh(
+        datetime(2026, 8, 3, 15, 5, tzinfo=SHANGHAI)
+    )
+
+    morning_time = datetime(2026, 8, 3, 10, 0, tzinfo=SHANGHAI)
+    result = _lifecycle(
+        database, price=9.5, quote_timestamp=morning_time
+    ).refresh(datetime(2026, 8, 3, 18, 0, tzinfo=SHANGHAI))
+
+    [trade] = AuctionTradeStore(database).list_open("auction-board-v1.4.0")
+    assert result.updated_trades == 0
+    assert any("quote stale" in warning for warning in result.warnings)
+    assert trade.mark_price == 10.5
+    assert trade.mark_timestamp == close_time
+
+
+def test_refresh_updates_mark_timestamp_when_price_is_unchanged(tmp_path) -> None:
+    database = _database(tmp_path)
+    first_time = ENTRY_TIME
+    _lifecycle(database, price=10.5, quote_timestamp=first_time).refresh(first_time)
+
+    second_time = datetime(2026, 8, 3, 9, 32, tzinfo=SHANGHAI)
+    _lifecycle(database, price=10.5, quote_timestamp=second_time).refresh(second_time)
+
+    [trade] = AuctionTradeStore(database).list_open("auction-board-v1.4.0")
+    assert trade.mark_price == 10.5
+    assert trade.mark_return_pct == 5.0
+    assert trade.mark_timestamp == second_time
 
 
 def test_one_refresh_creates_trades_for_every_allowed_signal(tmp_path) -> None:

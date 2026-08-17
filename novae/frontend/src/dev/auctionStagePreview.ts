@@ -120,6 +120,9 @@ function trade(
     entry_timestamp: `${tradeDate}T09:31:00+08:00`,
     entry_price: entryPrice,
     highest_price: Math.max(entryPrice, options.highest_price ?? entryPrice * 1.06),
+    mark_price: options.mark_price ?? (state === "closed" ? options.exit_price ?? entryPrice * 1.048 : entryPrice * 1.024),
+    mark_return_pct: options.mark_return_pct ?? (state === "closed" ? options.return_pct ?? 4.8 : 2.4),
+    mark_timestamp: options.mark_timestamp ?? `${tradeDate}T15:00:00+08:00`,
     weakness_confirmations: options.weakness_confirmations ?? 0,
     pending_exit_reason: state === "exit_pending" ? options.pending_exit_reason ?? "两项弱势条件连续确认" : null,
     exit_timestamp: state === "closed" ? options.exit_timestamp ?? `${tradeDate}T14:55:00+08:00` : null,
@@ -357,6 +360,7 @@ export function auctionPerformancePreview(): AuctionPerformancePayload {
     open_trades: openTrades,
     trade_win_rate: 58.82,
     average_trade_return: 2.06,
+    average_open_return: 2.4,
     trade_maximum_drawdown_pct: 6.38,
   };
 }

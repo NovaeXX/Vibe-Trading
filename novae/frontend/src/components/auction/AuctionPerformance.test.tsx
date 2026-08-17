@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AuctionPerformancePayload, AuctionSimulatedTrade } from "../../lib/api";
@@ -21,6 +21,9 @@ const openTrade: AuctionSimulatedTrade = {
   exit_price: null,
   exit_reason: null,
   return_pct: null,
+  mark_price: 12.8,
+  mark_return_pct: 4.07,
+  mark_timestamp: "2026-08-11T15:00:00+08:00",
   holding_trade_days: 1,
   last_evaluated_at: "2026-08-11T15:00:00+08:00",
   created_at: "2026-08-10T09:30:01+08:00",
@@ -59,6 +62,7 @@ const accumulating: AuctionPerformancePayload = {
   open_trades: [openTrade],
   trade_win_rate: 50,
   average_trade_return: 1.2,
+  average_open_return: 4.07,
   trade_maximum_drawdown_pct: 3.4,
 };
 
@@ -92,6 +96,8 @@ describe("AuctionPerformance", () => {
     expect(screen.getByText("模拟交易胜率")).toBeInTheDocument();
     expect(screen.getByText("50.00%")).toBeInTheDocument();
     expect(screen.getByText("持仓中")).toBeInTheDocument();
+    expect(screen.getByText("全部持仓浮动收益")).toBeInTheDocument();
+    expect(screen.getByText("4.07%")).toBeInTheDocument();
   });
 
   it("reveals the strategy win rate only after the sample threshold", async () => {
@@ -117,5 +123,19 @@ describe("AuctionPerformance", () => {
     expect(screen.getByText("3.40%")).toBeInTheDocument();
     expect(screen.getByText("55.20%")).toBeInTheDocument();
     expect(screen.getByText("胜率分析")).toBeInTheDocument();
+  });
+
+  it("shows missing aggregate valuation as --", async () => {
+    render(
+      <AuctionPerformance
+        loadPerformance={vi.fn().mockResolvedValue({
+          ...accumulating,
+          average_open_return: null,
+        })}
+      />,
+    );
+
+    const label = await screen.findByText("全部持仓浮动收益");
+    expect(within(label.parentElement!).getByText("--")).toBeInTheDocument();
   });
 });

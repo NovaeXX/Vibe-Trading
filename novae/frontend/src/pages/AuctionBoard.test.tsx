@@ -122,6 +122,7 @@ const performance: AuctionPerformancePayload = {
   open_trades: [],
   trade_win_rate: null,
   average_trade_return: null,
+  average_open_return: null,
   trade_maximum_drawdown_pct: null,
 };
 
@@ -137,6 +138,9 @@ function reviewRanking(): AuctionRankingPayload {
     entry_timestamp: "2026-08-10T09:30:00+08:00",
     entry_price: 12.3,
     highest_price: 13.2,
+    mark_price: 12.9,
+    mark_return_pct: 4.88,
+    mark_timestamp: "2026-08-11T14:55:00+08:00",
     weakness_confirmations: 2,
     pending_exit_reason: null,
     exit_timestamp: "2026-08-11T14:55:00+08:00",
@@ -286,6 +290,9 @@ describe("AuctionBoardPage", () => {
       exit_price: null,
       exit_reason: null,
       return_pct: null,
+      mark_price: 12.8,
+      mark_return_pct: 4.07,
+      mark_timestamp: "2026-08-11T15:00:00+08:00",
       pending_exit_reason: "趋势转弱，等待卖出确认",
     };
     const loadDetail = vi.fn().mockResolvedValue({
@@ -317,10 +324,46 @@ describe("AuctionBoardPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "查看持仓中的 1 只股票" }));
     expect(screen.getByRole("heading", { name: "持仓明细" })).toBeInTheDocument();
     expect(screen.getByText("等待卖出")).toBeInTheDocument();
+    expect(screen.getByText("当前 / 卖出价")).toBeInTheDocument();
+    expect(screen.getByText("12.80")).toBeInTheDocument();
+    expect(screen.getByText("+4.07%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("row", { name: "查看等待卖出的竞价先锋详情" }));
     expect(loadDetail).toHaveBeenCalledWith("600001", undefined, "signal-1");
     expect(await screen.findByText("五项评分")).toBeInTheDocument();
+  });
+
+  it("shows missing open-trade valuation as unavailable", async () => {
+    const unknownMarkTrade = {
+      ...reviewRanking().data.trade_rows[0],
+      state: "open" as const,
+      exit_timestamp: null,
+      exit_price: null,
+      exit_reason: null,
+      return_pct: null,
+      mark_price: null,
+      mark_return_pct: null,
+      mark_timestamp: null,
+      weakness_confirmations: 0,
+    };
+    const { container } = render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(ranking)}
+        loadPerformance={vi.fn().mockResolvedValue({
+          ...performance,
+          open_trade_count: 1,
+          open_trades: [unknownMarkTrade],
+        })}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "查看持仓中的 1 只股票" }));
+    const row = container.querySelector(".auction-trade-table tbody tr");
+    expect(row).not.toBeNull();
+    const cells = within(row as HTMLTableRowElement).getAllByRole("cell");
+    expect(cells[3]).toHaveTextContent("--");
+    expect(cells[4]).toHaveTextContent("--");
+    expect(cells[4]).not.toHaveTextContent("0.00%");
   });
 
   it("does not show the buy alert before the user opens holdings", async () => {

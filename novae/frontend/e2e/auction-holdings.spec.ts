@@ -69,6 +69,8 @@ test("mobile holdings opens with visible trade cards and position details", asyn
   await expect(cards.first()).toBeVisible();
   await expect(cards.first()).toContainText(performance.open_trades[0].name);
   await expect(cards.first()).toContainText(performance.open_trades[0].code);
+  await expect(cards.first()).toContainText("买入 / 当前价");
+  await expect(cards.first()).toContainText("+2.40%");
   await expect(cards.first().locator("dt")).toHaveCount(3);
   await expect(cards.first().locator("dd")).toHaveCount(3);
   expect((await list.boundingBox())?.height ?? 0).toBeGreaterThan(100);
@@ -84,6 +86,7 @@ test("desktop holdings opens with a visible trade table", async ({ page }) => {
   await expect(dialog).toBeVisible();
   await expect(rows).toHaveCount(performance.open_trade_count);
   await expect(rows.first()).toContainText(performance.open_trades[0].name);
+  await expect(rows.first()).toContainText("+2.40%");
   await expect(rows.first().locator("td")).toHaveCount(8);
   expect((await tableWrap.boundingBox())?.height ?? 0).toBeGreaterThan(100);
 });
