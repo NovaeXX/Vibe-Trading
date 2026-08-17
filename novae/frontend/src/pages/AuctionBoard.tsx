@@ -386,9 +386,13 @@ function formatAuctionTime(value: string | null): string {
 function AuctionTradeHistory({
   trades,
   onOpen,
+  onScrollOffsetChange,
+  onViewportChange,
 }: {
   trades: AuctionSimulatedTrade[];
   onOpen?: (trade: AuctionSimulatedTrade) => void;
+  onScrollOffsetChange?: (offset: number) => void;
+  onViewportChange?: (viewport: HTMLDivElement | null) => void;
 }) {
   const isMobile = useMobileBreakpoint();
   const openLabel = (trade: AuctionSimulatedTrade) =>
@@ -403,7 +407,12 @@ function AuctionTradeHistory({
   };
   if (isMobile) {
     return (
-      <div className="auction-trade-cards" aria-label="策略模拟交易记录">
+      <div
+        className="auction-trade-cards"
+        ref={onViewportChange}
+        aria-label="策略模拟交易记录"
+        onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
+      >
         {trades.map((trade) => (
           <article
             className="auction-trade-card"
@@ -431,7 +440,11 @@ function AuctionTradeHistory({
     );
   }
   return (
-    <div className="auction-trade-table-wrap">
+    <div
+      className="auction-trade-table-wrap"
+      ref={onViewportChange}
+      onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
+    >
       <table className="auction-trade-table">
         <thead><tr><th>股票</th><th>模拟状态</th><th>买入价</th><th>卖出价</th><th>策略收益</th><th>持有交易日</th><th>退出原因</th><th>更新时间</th></tr></thead>
         <tbody>{trades.map((trade) => (
@@ -748,6 +761,8 @@ export function AuctionBoardPage({
   const [closedTab, setClosedTab] = useState<AuctionClosedTab>("review");
   const [tradeFilter, setTradeFilter] = useState<AuctionTradeFilter>("all");
   const [listScrollOffset, setListScrollOffset] = useState(0);
+  const pageRef = useRef<HTMLElement>(null);
+  const activeScrollViewportRef = useRef<HTMLDivElement | null>(null);
   const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
   const viewMode: AuctionViewMode = snapshot?.data.view_mode ?? "formal";
   const isClosedReview = viewMode === "review";
@@ -756,6 +771,10 @@ export function AuctionBoardPage({
   const isObservationView = viewMode === "observation"
     || viewMode === "preview"
     || (isClosedReview && closedTab === "observation");
+  const setActiveScrollViewport = useCallback((viewport: HTMLDivElement | null) => {
+    activeScrollViewportRef.current = viewport;
+    setListScrollOffset(viewport?.scrollTop ?? 0);
+  }, []);
 
   const allRows = useMemo(() => {
     const runtimeRows = snapshot?.data as Partial<AuctionRankingPayload["data"]> | undefined;
@@ -794,7 +813,85 @@ export function AuctionBoardPage({
     setSelectedSignalId(null);
     setDetachedSelected(null);
     setSelectedDetailError(null);
-  }, [closedTab]);
+    setListScrollOffset(0);
+  }, [closedTab, viewMode]);
+
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return undefined;
+
+    type GestureMode = "pending" | "vertical" | "horizontal";
+    let gesture: {
+      identifier: number;
+      startX: number;
+      startY: number;
+      lastY: number;
+      mode: GestureMode;
+    } | null = null;
+
+    const findTouch = (touches: TouchList, identifier: number): Touch | null => {
+      for (let index = 0; index < touches.length; index += 1) {
+        const touch = touches.item(index);
+        if (touch?.identifier === identifier) return touch;
+      }
+      return null;
+    };
+    const handleTouchStart = (event: TouchEvent) => {
+      const viewport = activeScrollViewportRef.current;
+      const target = event.target;
+      if (
+        event.touches.length !== 1
+        || !viewport
+        || (target instanceof Node && viewport.contains(target))
+      ) {
+        gesture = null;
+        return;
+      }
+      const touch = event.touches.item(0);
+      if (!touch) return;
+      gesture = {
+        identifier: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastY: touch.clientY,
+        mode: "pending",
+      };
+    };
+    const handleTouchMove = (event: TouchEvent) => {
+      if (!gesture || event.touches.length !== 1) return;
+      const viewport = activeScrollViewportRef.current;
+      const touch = findTouch(event.touches, gesture.identifier);
+      if (!viewport || !touch) return;
+
+      if (gesture.mode === "pending") {
+        const deltaX = Math.abs(touch.clientX - gesture.startX);
+        const deltaY = Math.abs(touch.clientY - gesture.startY);
+        if (Math.max(deltaX, deltaY) < 8) return;
+        gesture.mode = deltaY > deltaX ? "vertical" : "horizontal";
+      }
+      if (gesture.mode !== "vertical") return;
+
+      const deltaY = gesture.lastY - touch.clientY;
+      gesture.lastY = touch.clientY;
+      const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      viewport.scrollTop = Math.min(maxScroll, Math.max(0, viewport.scrollTop + deltaY));
+      setListScrollOffset(viewport.scrollTop);
+      viewport.dispatchEvent(new Event("scroll"));
+      if (event.cancelable) event.preventDefault();
+    };
+    const resetGesture = () => { gesture = null; };
+
+    page.addEventListener("touchstart", handleTouchStart, { passive: true });
+    page.addEventListener("touchmove", handleTouchMove, { passive: false });
+    page.addEventListener("touchend", resetGesture, { passive: true });
+    page.addEventListener("touchcancel", resetGesture, { passive: true });
+    return () => {
+      page.removeEventListener("touchstart", handleTouchStart);
+      page.removeEventListener("touchmove", handleTouchMove);
+      page.removeEventListener("touchend", resetGesture);
+      page.removeEventListener("touchcancel", resetGesture);
+    };
+  }, []);
 
   const rows = useMemo(() => {
     const term = filters.query.trim().toLowerCase();
@@ -968,7 +1065,7 @@ export function AuctionBoardPage({
     : viewMode === "preview"
       ? { eyebrow: "09:15-09:24:59 · 盘前报价参考", heading: "竞价预览", notice: "预览排序仅供观察，未形成正式买入信号" }
       : viewMode === "review"
-        ? { eyebrow: `策略模拟复盘 · ${snapshot?.data.review_trade_date ?? "最近交易日"}`, heading: "收盘复盘", notice: "仅为策略模拟成交，不代表券商真实交易" }
+        ? { eyebrow: `策略模拟复盘 · ${snapshot?.data.review_trade_date ?? "最近交易日"}`, heading: "收盘复盘", notice: null }
       : { eyebrow: "Level-1 决策 · 高风险轻仓 · 09:25 正式冻结", heading: "竞价打板", notice: null };
   const observationRowsForCounts = Array.isArray(snapshot?.data.observation_rows) ? snapshot.data.observation_rows : [];
   const tradeRowsForCounts = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
@@ -1003,7 +1100,7 @@ export function AuctionBoardPage({
         onRefresh={() => void handleRefresh()}
         onOpenSettings={onOpenSettings}
       />
-      <main className="workspace-content ranking-page auction-page" data-list-scrolled={listScrollOffset > 8}>
+      <main ref={pageRef} className="workspace-content ranking-page auction-page" data-list-scrolled={listScrollOffset > 8}>
         {modeTabs}
         <header className="ranking-heading auction-heading">
           <div><p>{stageCopy.eyebrow}</p><h1>{stageCopy.heading}</h1>{stageCopy.notice ? <span className="auction-stage-notice">{stageCopy.notice}</span> : null}</div>
@@ -1012,7 +1109,6 @@ export function AuctionBoardPage({
             <div><dt>刷新档位</dt><dd>{pollingTierLabel(snapshot)}</dd></div>
             {isClosedReview ? <>
               <div><dt>复盘信号</dt><dd>{reviewRowsForCounts.length}</dd></div>
-              <div><dt>模拟持仓</dt><dd>{tradeRowsForCounts.filter((trade) => trade.state !== "closed").length}</dd></div>
             </> : isObservationView ? <>
               <div><dt>次日候选</dt><dd>{observationRowsForCounts.length}</dd></div>
             </> : <>
@@ -1068,7 +1164,12 @@ export function AuctionBoardPage({
           <div className="ranking-error" role="alert"><TriangleAlert aria-hidden="true" size={20} /><div><h2>竞价策略暂不可用</h2><p>{error ?? "服务器尚未生成快照"}</p></div></div>
         ) : isTradeView ? (
           visibleTrades.length
-            ? <AuctionTradeHistory trades={visibleTrades} onOpen={handleOpenTradeDetail} />
+            ? <AuctionTradeHistory
+                trades={visibleTrades}
+                onOpen={handleOpenTradeDetail}
+                onScrollOffsetChange={setListScrollOffset}
+                onViewportChange={setActiveScrollViewport}
+              />
             : <div className="ranking-empty">当前筛选下暂无模拟交易记录</div>
         ) : visibleRows.length ? (
           <RankingTable
@@ -1087,6 +1188,7 @@ export function AuctionBoardPage({
             mobileLayout={mobileLayout}
             hideMobileSortControls
             onScrollOffsetChange={setListScrollOffset}
+            onViewportChange={setActiveScrollViewport}
           />
         ) : (
           <div className="ranking-empty">{viewMode === "preview" ? "当前层级暂无竞价预览候选" : isObservationView ? "当前层级暂无次日观察候选" : isReviewList ? "当前交易日暂无正式复盘信号" : "当前阶段暂无满足条件的竞价候选"}</div>

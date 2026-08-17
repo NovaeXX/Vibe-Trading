@@ -13,6 +13,7 @@ export default defineConfig({
       executablePath: process.env.CHROME_PATH ?? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     },
     viewport: { width: 390, height: 844 },
+    hasTouch: true,
   },
   webServer: {
     command: "node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 43176",

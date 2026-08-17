@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import type { RankingColumn, RankingSort } from "./RankingTable";
@@ -26,6 +26,7 @@ interface MobileRankingListProps<Row extends { code: string }> {
   onVisibleCodes?: (codes: string[]) => void;
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
+  onViewportChange?: (viewport: HTMLDivElement | null) => void;
   hideSortControls?: boolean;
   mobileLayout?: MobileRankingLayout<Row>;
 }
@@ -106,11 +107,16 @@ export function MobileRankingList<Row extends { code: string }>({
   onVisibleCodes,
   initialScrollOffset = 0,
   onScrollOffsetChange,
+  onViewportChange,
   hideSortControls = false,
   mobileLayout,
 }: MobileRankingListProps<Row>) {
   const [sortOpen, setSortOpen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const setViewportRef = useCallback((viewport: HTMLDivElement | null) => {
+    viewportRef.current = viewport;
+    onViewportChange?.(viewport);
+  }, [onViewportChange]);
   const variant = mobileLayout?.variant ?? "default";
   const {
     rowHeight,
@@ -208,7 +214,7 @@ export function MobileRankingList<Row extends { code: string }>({
         ) : null}
         <div
           className="mobile-ranking-viewport"
-          ref={viewportRef}
+          ref={setViewportRef}
           role="list"
           onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
         >

@@ -2,8 +2,24 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { auctionPerformancePreview, auctionStagePreview } from "../src/dev/auctionStagePreview";
 
-async function prepareAuctionPage(page: Page) {
+async function prepareAuctionPage(page: Page, openHoldings = true) {
   const snapshot = auctionStagePreview("closed");
+  const seedTrades = [...snapshot.data.trade_rows];
+  snapshot.data.trade_rows = Array.from({ length: 16 }, (_, index) => ({
+    ...seedTrades[index % seedTrades.length],
+    id: "e2e-trade-" + index,
+  }));
+  const seedReviewRows = [...snapshot.data.review_rows];
+  snapshot.data.review_rows = Array.from({ length: 16 }, (_, index) => {
+    const seed = seedReviewRows[index % seedReviewRows.length];
+    const code = String(100000 + index);
+    return {
+      ...seed,
+      signal: { ...seed.signal, id: "e2e-signal-" + index, code },
+      quote: seed.quote ? { ...seed.quote, code } : null,
+      trade: null,
+    };
+  });
   const performance = auctionPerformancePreview();
 
   await page.addInitScript(() => {
@@ -20,9 +36,26 @@ async function prepareAuctionPage(page: Page) {
   });
 
   await page.goto("/?view=radar");
-  await page.locator(".auction-performance-holdings button").click();
+  if (openHoldings) {
+    await page.locator(".auction-performance-holdings button").click();
+  }
 
   return { performance };
+}
+
+async function swipeUp(page: Page, x: number, startY: number, distance: number) {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y: startY }],
+  });
+  for (let step = 1; step <= 4; step += 1) {
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: startY - (distance * step) / 4 }],
+    });
+  }
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
 test("mobile holdings opens with visible trade cards and position details", async ({ page }) => {
@@ -53,4 +86,42 @@ test("desktop holdings opens with a visible trade table", async ({ page }) => {
   await expect(rows.first()).toContainText(performance.open_trades[0].name);
   await expect(rows.first().locator("td")).toHaveCount(8);
   expect((await tableWrap.boundingBox())?.height ?? 0).toBeGreaterThan(100);
+});
+
+
+test("mobile review list scrolls when the gesture starts in the header", async ({ page }) => {
+  await prepareAuctionPage(page, false);
+
+  const pageRoot = page.locator(".auction-page");
+  const heading = page.locator(".auction-heading");
+  const viewport = page.locator(".mobile-ranking-viewport");
+  await expect(viewport).toBeVisible();
+
+  const box = await heading.boundingBox();
+  expect(box).not.toBeNull();
+  await swipeUp(page, (box?.x ?? 0) + 24, (box?.y ?? 0) + 32, 120);
+
+  await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(8);
+  await expect(pageRoot).toHaveAttribute("data-list-scrolled", "true");
+  await expect(heading).toBeHidden();
+});
+
+test("mobile trade history scrolls from the header and collapses page chrome", async ({ page }) => {
+  await prepareAuctionPage(page, false);
+  await page.getByRole("tab", { name: "交易记录" }).click();
+
+  const pageRoot = page.locator(".auction-page");
+  const heading = page.locator(".auction-heading");
+  const viewport = page.locator(".auction-trade-cards");
+  await expect(viewport).toBeVisible();
+  await expect(page.getByText("仅为策略模拟成交，不代表券商真实交易")).toHaveCount(0);
+  await expect(heading.locator("dt", { hasText: "模拟持仓" })).toHaveCount(0);
+
+  const box = await heading.boundingBox();
+  expect(box).not.toBeNull();
+  await swipeUp(page, (box?.x ?? 0) + 24, (box?.y ?? 0) + 32, 120);
+
+  await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(8);
+  await expect(pageRoot).toHaveAttribute("data-list-scrolled", "true");
+  await expect(heading).toBeHidden();
 });

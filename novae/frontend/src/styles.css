@@ -8377,6 +8377,12 @@ button {
     margin-top: 6px;
   }
 
+  .auction-page > .auction-trade-cards,
+  .auction-page > .auction-trade-table-wrap {
+    min-height: 0;
+    flex: 1 1 0;
+  }
+
   .ranking-page[data-list-scrolled="true"]:not(.auction-page) > .radar-mode-tabs,
   .ranking-page[data-list-scrolled="true"]:not(.auction-page) > .ranking-heading,
   .ranking-page[data-list-scrolled="true"]:not(.auction-page) > .ranking-context-filter,

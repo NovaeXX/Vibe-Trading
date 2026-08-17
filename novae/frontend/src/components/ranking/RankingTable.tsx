@@ -1,5 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -45,6 +46,7 @@ export interface RankingTableProps<Row extends { code: string }> {
   onVisibleCodes?: (codes: string[]) => void;
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
+  onViewportChange?: (viewport: HTMLDivElement | null) => void;
   hideMobileSortControls?: boolean;
   mobileLayout?: MobileRankingLayout<Row>;
 }
@@ -59,8 +61,13 @@ function DesktopRankingTable<Row extends { code: string }>({
   onVisibleCodes,
   initialScrollOffset = 0,
   onScrollOffsetChange,
+  onViewportChange,
 }: Omit<RankingTableProps<Row>, "emptyMessage">) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const setViewportRef = useCallback((viewport: HTMLDivElement | null) => {
+    viewportRef.current = viewport;
+    onViewportChange?.(viewport);
+  }, [onViewportChange]);
   const sortedRows = useMemo(() => sortRankingRows(rows, columns, sort), [columns, rows, sort]);
   const gridTemplateColumns = columns.map((column) => column.stickyLeft !== undefined ? `${column.width}px` : `minmax(${column.width}px, 1fr)`).join(" ");
   const tableWidth = columns.reduce((total, column) => total + column.width, 0);
@@ -104,7 +111,7 @@ function DesktopRankingTable<Row extends { code: string }>({
     <div className="ranking-table-frame">
       <div
         className="ranking-viewport"
-        ref={viewportRef}
+        ref={setViewportRef}
         role="table"
         aria-rowcount={sortedRows.length + 1}
         onScroll={(event) => onScrollOffsetChange?.(event.currentTarget.scrollTop)}
@@ -167,6 +174,7 @@ export function RankingTable<Row extends { code: string }>({
   onVisibleCodes,
   initialScrollOffset = 0,
   onScrollOffsetChange,
+  onViewportChange,
   hideMobileSortControls = false,
   mobileLayout,
 }: RankingTableProps<Row>) {
@@ -184,6 +192,7 @@ export function RankingTable<Row extends { code: string }>({
     onVisibleCodes,
     initialScrollOffset,
     onScrollOffsetChange,
+    onViewportChange,
   };
 
   return isMobile

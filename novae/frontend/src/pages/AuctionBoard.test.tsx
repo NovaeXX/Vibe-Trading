@@ -246,7 +246,7 @@ afterEach(() => {
 
 describe("AuctionBoardPage", () => {
   it("defaults the closed market to review and exposes observation and trade tabs", async () => {
-    render(
+    const { container } = render(
       <AuctionBoardPage
         loadAuction={vi.fn().mockResolvedValue(reviewRanking())}
         loadPerformance={vi.fn().mockResolvedValue({
@@ -263,12 +263,20 @@ describe("AuctionBoardPage", () => {
     expect(screen.getByRole("tab", { name: "交易记录" })).toBeInTheDocument();
     expect(screen.getByText("模拟交易胜率")).toBeInTheDocument();
     expect(screen.getAllByText("已卖出").length).toBeGreaterThan(0);
+    expect(screen.queryByText("仅为策略模拟成交，不代表券商真实交易")).not.toBeInTheDocument();
+    expect(screen.queryByText("模拟持仓")).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "龙虎榜结论" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "次日观察" }));
     expect(await screen.findByText("观察先锋")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "交易记录" }));
     expect(screen.getByText("T+1 尾盘趋势转弱")).toBeInTheDocument();
+    const tradeViewport = container.querySelector<HTMLElement>(".auction-trade-table-wrap");
+    expect(tradeViewport).not.toBeNull();
+    if (tradeViewport) {
+      fireEvent.scroll(tradeViewport, { target: { scrollTop: 24 } });
+    }
+    expect(container.querySelector(".auction-page")).toHaveAttribute("data-list-scrolled", "true");
   });
   it("opens all unsold simulated holdings and loads details outside the current ranking", async () => {
     const historicalTrade = {
