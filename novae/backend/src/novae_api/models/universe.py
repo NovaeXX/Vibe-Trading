@@ -1,6 +1,8 @@
 from datetime import date, datetime
 from enum import Enum
 
+from typing import Any
+
 from pydantic import Field, field_validator
 
 from novae_api.models.common import ContractModel, require_timezone
@@ -15,6 +17,7 @@ class StockMaster(ContractModel):
     kind: str = Field(min_length=1, max_length=24)
     list_date: date | None = None
     org_id: str | None = Field(default=None, max_length=40)
+    host_market_code: str | None = Field(default=None, min_length=1, max_length=32)
 
     @property
     def qualified(self) -> str:
@@ -50,3 +53,20 @@ class UniverseSnapshot(ContractModel):
     warnings: list[str] = Field(default_factory=list)
 
     _validate_as_of = field_validator("as_of")(require_timezone)
+
+
+class SecurityMasterSnapshot(ContractModel):
+    snapshot_id: str = Field(pattern=r"^[a-f0-9-]{16,64}$")
+    captured_at: datetime
+    source: str = Field(min_length=1, max_length=64)
+    plugin_version: str = Field(min_length=1, max_length=32)
+    complete: bool
+    partition_report: dict[str, Any]
+    record_count: int = Field(ge=0)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    records: list[StockMaster]
+    published_at: datetime | None = None
+
+    _validate_times = field_validator("captured_at", "published_at")(
+        lambda value: require_timezone(value) if value is not None else value
+    )

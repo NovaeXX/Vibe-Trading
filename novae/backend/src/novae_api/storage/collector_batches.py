@@ -94,3 +94,15 @@ class CollectorBatchStore:
         if row is None:
             return None
         return CollectorBatch.model_validate_json(row["payload_json"])
+
+    def list_group(self, group_id: str) -> list[CollectorBatch]:
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT payload_json FROM collector_batches
+                WHERE group_id = ?
+                ORDER BY part_index, batch_id
+                """,
+                (group_id,),
+            ).fetchall()
+        return [CollectorBatch.model_validate_json(row["payload_json"]) for row in rows]

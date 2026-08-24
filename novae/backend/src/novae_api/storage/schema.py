@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -243,6 +243,35 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_collector_batches_dataset_captured
         ON collector_batches(dataset, captured_at DESC)
+        """,
+    ),
+    10: (
+        """
+        CREATE TABLE security_master_snapshots (
+            snapshot_id TEXT PRIMARY KEY,
+            captured_at TEXT NOT NULL,
+            source TEXT NOT NULL,
+            plugin_version TEXT NOT NULL,
+            complete INTEGER NOT NULL CHECK (complete IN (0, 1)),
+            partition_report_json TEXT NOT NULL,
+            record_count INTEGER NOT NULL,
+            content_sha256 TEXT NOT NULL,
+            published_at TEXT
+        )
+        """,
+        """
+        CREATE TABLE security_master_records (
+            snapshot_id TEXT NOT NULL REFERENCES security_master_snapshots(snapshot_id) ON DELETE CASCADE,
+            full_code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            host_market_code TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            PRIMARY KEY (snapshot_id, full_code)
+        )
+        """,
+        """
+        CREATE INDEX ix_security_master_published
+        ON security_master_snapshots(published_at DESC)
         """,
     ),
 }

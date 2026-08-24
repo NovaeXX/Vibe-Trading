@@ -54,7 +54,7 @@ def test_collector_batch_rejects_out_of_range_part_index() -> None:
         CollectorBatch.model_validate(valid_batch(partIndex=2, partCount=2))
 
 
-def test_security_master_requires_group_and_partition() -> None:
+def test_security_master_requires_group_partition_and_integrity_metadata() -> None:
     with pytest.raises(ValidationError):
         CollectorBatch.model_validate(valid_batch(dataset="security_master"))
 
@@ -63,6 +63,8 @@ def test_security_master_requires_group_and_partition() -> None:
             dataset="security_master",
             groupId=GROUP_ID,
             partition="USHA",
+            contentSha256="0" * 64,
+            partitionReport={"USHA": {"complete": True}},
         )
     )
 

@@ -120,3 +120,33 @@ def test_collector_identity_must_match_header_and_payload(tmp_path) -> None:
     )
 
     assert response.status_code == 401
+
+
+def test_security_master_batch_is_dispatched_to_publication_service(tmp_path) -> None:
+    client = build_client(tmp_path)
+
+    class FakeSecurityMasterService:
+        def __init__(self) -> None:
+            self.accepted = []
+
+        def accept(self, batch) -> None:
+            self.accepted.append(batch)
+
+    service = FakeSecurityMasterService()
+    client.app.state.security_master_service = service
+    catalog = {
+        **payload(),
+        "dataset": "security_master",
+        "groupId": "87654321-4321-4321-8321-ba0987654321",
+        "partition": "USHA",
+        "contentSha256": "0" * 64,
+        "partitionReport": {"USHA": {"complete": True}},
+    }
+    body = json.dumps(catalog).encode()
+
+    response = client.post(
+        "/api/novae/v1/collector/batches", content=body, headers=headers(body)
+    )
+
+    assert response.status_code == 202
+    assert [batch.batch_id for batch in service.accepted] == [BATCH_ID]

@@ -46,6 +46,12 @@ class CollectorBatch(CollectorModel):
     partition: str | None = Field(default=None, max_length=32)
     part_index: int = Field(default=0, alias="partIndex", ge=0)
     part_count: int = Field(default=1, alias="partCount", ge=1, le=100)
+    content_sha256: str | None = Field(
+        default=None, alias="contentSha256", pattern=r"^[a-f0-9]{64}$"
+    )
+    partition_report: dict[str, Any] | None = Field(
+        default=None, alias="partitionReport"
+    )
     provenance: SourceProvenance
     items: list[dict[str, Any]] = Field(max_length=5000)
 
@@ -56,7 +62,12 @@ class CollectorBatch(CollectorModel):
         if self.part_index >= self.part_count:
             raise ValueError("partIndex must be less than partCount")
         if self.dataset == "security_master" and (
-            self.group_id is None or self.partition is None
+            self.group_id is None
+            or self.partition is None
+            or self.content_sha256 is None
+            or self.partition_report is None
         ):
-            raise ValueError("security_master requires groupId and partition")
+            raise ValueError(
+                "security_master requires groupId, partition, contentSha256 and partitionReport"
+            )
         return self
