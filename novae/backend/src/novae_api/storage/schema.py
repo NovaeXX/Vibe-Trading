@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -211,5 +211,38 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_1d REAL",
         "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_3d REAL",
         "ALTER TABLE auction_outcomes ADD COLUMN baseline_return_5d REAL",
+    ),
+    9: (
+        """
+        CREATE TABLE collector_nonces (
+            collector_id TEXT NOT NULL,
+            nonce TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            PRIMARY KEY (collector_id, nonce)
+        )
+        """,
+        """
+        CREATE TABLE collector_batches (
+            batch_id TEXT PRIMARY KEY,
+            collector_id TEXT NOT NULL,
+            dataset TEXT NOT NULL CHECK (
+                dataset IN ('security_master','quote','candle','wencai','auction','realtime')
+            ),
+            captured_at TEXT NOT NULL,
+            plugin_version TEXT NOT NULL,
+            group_id TEXT,
+            partition_name TEXT,
+            part_index INTEGER NOT NULL,
+            part_count INTEGER NOT NULL,
+            trace_id TEXT NOT NULL,
+            payload_sha256 TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            received_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE INDEX ix_collector_batches_dataset_captured
+        ON collector_batches(dataset, captured_at DESC)
+        """,
     ),
 }

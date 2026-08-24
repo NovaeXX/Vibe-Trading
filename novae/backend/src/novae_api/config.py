@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from novae_api import __version__
@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     auction_runtime_enabled: bool = False
     auction_strategy_version: str = "auction-board-v1.0.0"
     auction_candidate_limit: int = Field(default=80, ge=1, le=100)
+    collector_enabled: bool = False
+    collector_id: str = Field(default="novae-windows-1", min_length=3, max_length=64)
+    collector_hmac_secret: SecretStr | None = None
+    collector_hmac_secret_file: Path | None = None
+    collector_clock_skew_seconds: int = Field(default=300, ge=30, le=900)
 
     @field_validator("database_path", mode="before")
     @classmethod
@@ -60,6 +65,37 @@ class Settings(BaseSettings):
         return tuple(
             host.strip().lower().rstrip(".") for host in value if host.strip()
         )
+
+    @field_validator("collector_hmac_secret", mode="before")
+    @classmethod
+    def normalize_collector_secret(cls, value: str | SecretStr | None):
+        if value is None:
+            return None
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        normalized = raw.strip()
+        return normalized or None
+
+    @field_validator("collector_hmac_secret_file", mode="before")
+    @classmethod
+    def resolve_collector_secret_file(cls, value: str | Path | None) -> Path | None:
+        if value is None or value == "":
+            return None
+        path = Path(value)
+        if path.is_absolute():
+            return path
+        return (BACKEND_ROOT / path).resolve()
+
+    @model_validator(mode="after")
+    def validate_collector_secret_source(self) -> "Settings":
+        configured = sum(
+            source is not None
+            for source in (self.collector_hmac_secret, self.collector_hmac_secret_file)
+        )
+        if configured > 1:
+            raise ValueError("configure only one collector secret source")
+        if self.collector_enabled and configured != 1:
+            raise ValueError("enabled collector requires exactly one secret source")
+        return self
 
     @property
     def personal_api_enabled(self) -> bool:

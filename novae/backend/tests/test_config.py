@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from novae_api.config import BACKEND_ROOT, Settings
 
 
@@ -77,3 +80,19 @@ def test_auction_candidate_limit_is_bounded(monkeypatch) -> None:
         assert "auction_candidate_limit" in str(error)
     else:
         raise AssertionError("candidate limit above 100 must be rejected")
+
+
+def test_enabled_collector_requires_one_nonempty_secret(monkeypatch) -> None:
+    monkeypatch.setenv("NOVAE_COLLECTOR_ENABLED", "true")
+    monkeypatch.setenv("NOVAE_COLLECTOR_HMAC_SECRET", "   ")
+
+    with pytest.raises(ValidationError, match="exactly one secret source"):
+        Settings(_env_file=None)
+
+
+def test_collector_rejects_inline_and_file_secrets_together(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("NOVAE_COLLECTOR_HMAC_SECRET", "inline-secret")
+    monkeypatch.setenv("NOVAE_COLLECTOR_HMAC_SECRET_FILE", str(tmp_path / "secret"))
+
+    with pytest.raises(ValidationError, match="only one collector secret source"):
+        Settings(_env_file=None)
