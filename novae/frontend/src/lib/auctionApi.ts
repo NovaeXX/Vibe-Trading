@@ -270,6 +270,7 @@ export interface AuctionPerformancePayload {
   missed_opportunity_rate: number | null;
   maximum_drawdown_pct: number | null;
   completed_trade_count: number;
+  closed_trades: AuctionSimulatedTrade[];
   open_trade_count: number;
   open_trades: AuctionSimulatedTrade[];
   trade_win_rate: number | null;

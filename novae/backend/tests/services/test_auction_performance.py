@@ -200,6 +200,8 @@ def test_win_rate_is_visible_as_provisional_before_sample_threshold() -> None:
     assert result.win_rate_1d == 51.72
     assert result.average_return_1d is not None
     assert result.completed_trade_count == 29
+    assert len(result.closed_trades) == 29
+    assert all(trade.state is AuctionTradeState.CLOSED for trade in result.closed_trades)
     assert result.trade_win_rate == 51.72
 
 

@@ -499,17 +499,22 @@ function AuctionTradeHistory({
   );
 }
 
-function AuctionHoldingsDialog({
+function AuctionTradeDialog({
   trades,
+  kind,
   onClose,
   onOpen,
 }: {
   trades: AuctionSimulatedTrade[];
+  kind: "holdings" | "sold";
   onClose: () => void;
   onOpen: (trade: AuctionSimulatedTrade) => void;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const isSold = kind === "sold";
+  const title = isSold ? "已卖出明细" : "持仓明细";
+  const closeLabel = `关闭${title}`;
 
   useEffect(() => {
     closeButtonRef.current?.focus();
@@ -523,25 +528,25 @@ function AuctionHoldingsDialog({
 
   return (
     <div className="auction-holdings-layer">
-      <button className="drawer-backdrop" type="button" aria-label="关闭持仓明细" onClick={onClose} />
+      <button className="drawer-backdrop" type="button" aria-label={closeLabel} onClick={onClose} />
       <aside
         ref={dialogRef}
         className="auction-holdings-dialog"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="auction-holdings-title"
+        aria-labelledby="auction-trades-dialog-title"
       >
         <header>
           <div>
-            <span>策略模拟持仓</span>
-            <h2 id="auction-holdings-title">持仓明细</h2>
+            <span>{isSold ? "策略模拟交易" : "策略模拟持仓"}</span>
+            <h2 id="auction-trades-dialog-title">{title}</h2>
           </div>
-          <strong>{trades.length} 只</strong>
+          <strong>{trades.length} {isSold ? "笔" : "只"}</strong>
           <button
             ref={closeButtonRef}
             className="icon-button"
             type="button"
-            aria-label="关闭持仓明细"
+            aria-label={closeLabel}
             title="关闭"
             onClick={onClose}
           >
@@ -551,7 +556,7 @@ function AuctionHoldingsDialog({
         {trades.length ? (
           <AuctionTradeHistory trades={trades} onOpen={onOpen} />
         ) : (
-          <div className="ranking-empty">当前没有未卖出的模拟持仓</div>
+          <div className="ranking-empty">{isSold ? "当前没有已卖出的模拟交易" : "当前没有未卖出的模拟持仓"}</div>
         )}
       </aside>
     </div>
@@ -780,8 +785,10 @@ export function AuctionBoardPage({
   const [sort, setSort] = useState<RankingSort | null>({ columnId: "score", direction: "desc" });
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
-  const [holdingPanelOpen, setHoldingPanelOpen] = useState(false);
-  const [holdingTrades, setHoldingTrades] = useState<AuctionSimulatedTrade[]>([]);
+  const [tradeDialog, setTradeDialog] = useState<{
+    kind: "holdings" | "sold";
+    trades: AuctionSimulatedTrade[];
+  } | null>(null);
   const [detachedSelected, setDetachedSelected] = useState<AuctionTableRow | null>(null);
   const [selectedDetailError, setSelectedDetailError] = useState<string | null>(null);
   const detailRequestRef = useRef(0);
@@ -968,12 +975,12 @@ export function AuctionBoardPage({
         ))
         ?? null
     : null;
-  const handleCloseHoldings = useCallback(() => {
-    setHoldingPanelOpen(false);
+  const handleCloseTradeDialog = useCallback(() => {
+    setTradeDialog(null);
   }, []);
 
   const handleOpenTradeDetail = useCallback((trade: AuctionSimulatedTrade) => {
-    setHoldingPanelOpen(false);
+    setTradeDialog(null);
     setSelectedCode(trade.code);
     setSelectedSignalId(trade.signal_id);
     setDetachedSelected(null);
@@ -1099,7 +1106,7 @@ export function AuctionBoardPage({
   const tradeRowsForCounts = Array.isArray(snapshot?.data.trade_rows) ? snapshot.data.trade_rows : [];
   const reviewRowsForCounts = Array.isArray(snapshot?.data.review_rows) ? snapshot.data.review_rows : [];
   const selectedTradeForDetail = selectedCode
-    ? [...holdingTrades, ...tradeRowsForCounts].find((trade) => (
+    ? [...(tradeDialog?.trades ?? []), ...tradeRowsForCounts].find((trade) => (
         selectedSignalId ? trade.signal_id === selectedSignalId : trade.code === selectedCode
       )) ?? null
     : null;
@@ -1158,8 +1165,10 @@ export function AuctionBoardPage({
           loadPerformance={loadPerformance}
           refreshKey={performanceRefreshKey}
           onOpenHoldings={(trades) => {
-            setHoldingTrades(trades);
-            setHoldingPanelOpen(true);
+            setTradeDialog({ kind: "holdings", trades });
+          }}
+          onOpenSold={(trades) => {
+            setTradeDialog({ kind: "sold", trades });
           }}
         />
 
@@ -1222,10 +1231,11 @@ export function AuctionBoardPage({
           <div className="ranking-empty">{viewMode === "preview" ? "当前层级暂无竞价预览候选" : isObservationView ? "当前层级暂无次日观察候选" : isReviewList ? "当前交易日暂无正式复盘信号" : "当前阶段暂无满足条件的竞价候选"}</div>
         )}
       </main>
-      {holdingPanelOpen ? (
-        <AuctionHoldingsDialog
-          trades={holdingTrades}
-          onClose={handleCloseHoldings}
+      {tradeDialog ? (
+        <AuctionTradeDialog
+          trades={tradeDialog.trades}
+          kind={tradeDialog.kind}
+          onClose={handleCloseTradeDialog}
           onOpen={handleOpenTradeDetail}
         />
       ) : null}

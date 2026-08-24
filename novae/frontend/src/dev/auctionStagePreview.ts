@@ -328,6 +328,15 @@ export function auctionStagePreview(phase: AuctionDemoPhase): AuctionRankingPayl
 
 export function auctionPerformancePreview(): AuctionPerformancePayload {
   const openTrades = closedPayload().data.trade_rows.filter((trade) => trade.state !== "closed");
+  const closedTradeSeeds = closedPayload().data.trade_rows.filter((trade) => trade.state === "closed");
+  const closedTrades = Array.from({ length: 34 }, (_, index) => {
+    const seed = closedTradeSeeds[index % closedTradeSeeds.length];
+    return {
+      ...seed,
+      id: `demo-closed-trade-${index + 1}`,
+      signal_id: `demo-closed-signal-${index + 1}`,
+    };
+  });
   return {
     strategy_version: strategyVersion,
     formal_signal_count: 48,
@@ -356,6 +365,7 @@ export function auctionPerformancePreview(): AuctionPerformancePayload {
     missed_opportunity_rate: 8.33,
     maximum_drawdown_pct: 7.2,
     completed_trade_count: 34,
+    closed_trades: closedTrades,
     open_trade_count: openTrades.length,
     open_trades: openTrades,
     trade_win_rate: 58.82,

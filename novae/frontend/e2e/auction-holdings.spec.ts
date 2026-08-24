@@ -37,7 +37,7 @@ async function prepareAuctionPage(page: Page, openHoldings = true) {
 
   await page.goto("/?view=radar");
   if (openHoldings) {
-    await page.locator(".auction-performance-holdings button").click();
+    await page.getByRole("button", { name: /查看持仓中的/ }).click();
   }
 
   return { performance };
@@ -89,6 +89,19 @@ test("desktop holdings opens with a visible trade table", async ({ page }) => {
   await expect(rows.first()).toContainText("+2.40%");
   await expect(rows.first().locator("td")).toHaveCount(8);
   expect((await tableWrap.boundingBox())?.height ?? 0).toBeGreaterThan(100);
+});
+
+test("mobile sold count opens the completed trade details", async ({ page }) => {
+  const { performance } = await prepareAuctionPage(page, false);
+
+  await page.getByRole("button", { name: /查看已卖出的/ }).click();
+
+  const dialog = page.locator(".auction-holdings-dialog");
+  const cards = dialog.locator(".auction-trade-card");
+  await expect(dialog.getByRole("heading", { name: "已卖出明细" })).toBeVisible();
+  await expect(cards).toHaveCount(performance.completed_trade_count);
+  await expect(cards.first()).toContainText(performance.closed_trades[0].name);
+  await expect(cards.first()).toContainText("策略收益");
 });
 
 

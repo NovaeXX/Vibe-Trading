@@ -17,10 +17,12 @@ export function AuctionPerformance({
   loadPerformance = getAuctionPerformance,
   refreshKey = 0,
   onOpenHoldings,
+  onOpenSold,
 }: {
   loadPerformance?: AuctionPerformanceLoader;
   refreshKey?: number;
   onOpenHoldings?: (trades: AuctionSimulatedTrade[]) => void;
+  onOpenSold?: (trades: AuctionSimulatedTrade[]) => void;
 }) {
   const [value, setValue] = useState<AuctionPerformancePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,24 +69,26 @@ export function AuctionPerformance({
         </div>
         <InfoPopover label="查看策略统计口径">
           <strong>历史统计按当前策略版本</strong>
-          <span>胜率属于整套打板策略；持仓数量与浮动收益统计全部未平仓，包含旧策略版本仍在管理的持仓。</span>
+          <span>胜率和平均收益属于整套打板策略；持仓数量包含旧策略版本仍在管理的未平仓交易。</span>
           <dl className="auction-performance-detail-metrics">
+            <div><dt>完成交易</dt><dd>{value.completed_trade_count} / {value.minimum_samples}</dd></div>
+            <div><dt>覆盖交易日</dt><dd>{value.covered_trade_days} / {value.minimum_trade_days}</dd></div>
             <div><dt>历史 T+1 正收益率</dt><dd>{pct(value.win_rate_1d)}</dd></div>
             <div><dt>T+3 正收益率</dt><dd>{pct(value.win_rate_3d)}</dd></div>
             <div><dt>T+5 正收益率</dt><dd>{pct(value.win_rate_5d)}</dd></div>
             <div><dt>正式信号基准</dt><dd>{pct(value.baseline_win_rate_1d)}</dd></div>
+            <div><dt>模拟最大回撤</dt><dd>{pct(value.trade_maximum_drawdown_pct)}</dd></div>
+            <div><dt>交易日等权</dt><dd>{pct(value.daily_equal_weight_win_rate)}</dd></div>
+            <div><dt>次日连板率</dt><dd>{pct(value.next_day_limit_up_rate)}</dd></div>
             <div><dt>执行覆盖率</dt><dd>{pct(value.execution_coverage_pct)}</dd></div>
             <div><dt>历史累计回撤</dt><dd>{pct(value.maximum_drawdown_pct)}</dd></div>
           </dl>
         </InfoPopover>
       </header>
-      <div className="auction-performance-content">
-        <dl className="auction-performance-metrics">
-          <div><dt>模拟交易胜率</dt><dd>{pct(value.trade_win_rate)}</dd></div>
-          <div><dt>平均交易收益</dt><dd>{pct(value.average_trade_return)}</dd></div>
-          <div><dt>全部持仓浮动收益</dt><dd>{pct(value.average_open_return)}</dd></div>
-          <div><dt>已卖出</dt><dd>{value.completed_trade_count}</dd></div>
-          <div className="auction-performance-holdings"><dt>持仓中</dt><dd>{onOpenHoldings ? (
+      <dl className="auction-performance-metrics">
+        <div><dt>模拟交易胜率</dt><dd>{pct(value.trade_win_rate)}</dd></div>
+        <div><dt>模拟平均收益</dt><dd>{pct(value.average_trade_return)}</dd></div>
+        <div className="auction-performance-action"><dt>持仓中</dt><dd>{onOpenHoldings ? (
             <button
               type="button"
               onClick={() => onOpenHoldings(value.open_trades)}
@@ -94,32 +98,19 @@ export function AuctionPerformance({
             >
               {value.open_trade_count}
             </button>
-          ) : value.open_trade_count}</dd></div>
-        </dl>
-        {value.ready ? (
-          <dl className="auction-performance-secondary">
-            <div><dt>模拟最大回撤</dt><dd>{pct(value.trade_maximum_drawdown_pct)}</dd></div>
-            <div><dt>交易日等权</dt><dd>{pct(value.daily_equal_weight_win_rate)}</dd></div>
-            <div><dt>次日连板率</dt><dd>{pct(value.next_day_limit_up_rate)}</dd></div>
-            <div><dt>执行覆盖率</dt><dd>{pct(value.execution_coverage_pct)}</dd></div>
-          </dl>
-        ) : (
-        <dl className="auction-performance-progress">
-          <div>
-            <dt>完成交易</dt>
-            <dd>{value.completed_trade_count} / {value.minimum_samples}</dd>
-          </div>
-          <div>
-            <dt>覆盖交易日</dt>
-            <dd>{value.covered_trade_days} / {value.minimum_trade_days}</dd>
-          </div>
-          <div>
-            <dt>正式信号</dt>
-            <dd>{value.formal_signal_count}</dd>
-          </div>
-        </dl>
-        )}
-      </div>
+        ) : value.open_trade_count}</dd></div>
+        <div className="auction-performance-action"><dt>已卖出</dt><dd>{onOpenSold ? (
+            <button
+              type="button"
+              onClick={() => onOpenSold(value.closed_trades)}
+              disabled={value.completed_trade_count === 0}
+              aria-label={`查看已卖出的 ${value.completed_trade_count} 笔交易`}
+              title={value.completed_trade_count ? "查看卖出明细" : "当前没有已卖出交易"}
+            >
+              {value.completed_trade_count}
+            </button>
+        ) : value.completed_trade_count}</dd></div>
+      </dl>
     </section>
   );
 }

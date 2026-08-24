@@ -118,6 +118,7 @@ const performance: AuctionPerformancePayload = {
   missed_opportunity_rate: null,
   maximum_drawdown_pct: null,
   completed_trade_count: 0,
+  closed_trades: [],
   open_trade_count: 0,
   open_trades: [],
   trade_win_rate: null,
@@ -256,6 +257,7 @@ describe("AuctionBoardPage", () => {
         loadPerformance={vi.fn().mockResolvedValue({
           ...performance,
           completed_trade_count: 1,
+          closed_trades: reviewRanking().data.trade_rows.filter((trade) => trade.state === "closed").slice(0, 1),
           trade_win_rate: 100,
         })}
       />,
@@ -603,6 +605,30 @@ describe("AuctionBoardPage", () => {
     const card = (await screen.findAllByTestId("mobile-ranking-row"))[0];
     expect(within(card).getByText("买入价 12.30")).toBeInTheDocument();
     expect(within(card).queryByText("执行买入")).not.toBeInTheDocument();
+  });
+
+  it("opens sold trade details from the win-rate card during the session", async () => {
+    const soldTrade = reviewRanking().data.trade_rows[0];
+    render(
+      <AuctionBoardPage
+        loadAuction={vi.fn().mockResolvedValue(ranking)}
+        loadPerformance={vi.fn().mockResolvedValue({
+          ...performance,
+          completed_trade_count: 1,
+          closed_trades: [soldTrade],
+          trade_win_rate: 100,
+          average_trade_return: soldTrade.return_pct,
+        })}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "查看已卖出的 1 笔交易" }));
+
+    const dialog = screen.getByRole("dialog", { name: "已卖出明细" });
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText("竞价先锋")).toBeInTheDocument();
+    expect(within(dialog).getByText("浮动 / 策略收益")).toBeInTheDocument();
+    expect(within(dialog).getByText("+4.88%")).toBeInTheDocument();
   });
 
   it("shows the frozen 09:25 price when a simulated auction order is pending", async () => {
