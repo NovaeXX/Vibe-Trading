@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import json
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
@@ -20,6 +22,26 @@ from novae_api.storage.security_master import IncompleteCatalogError, SecurityMa
 
 
 router = APIRouter(tags=["collector"])
+_BATCH_ID = re.compile(r"^[a-f0-9-]{16,64}$")
+
+
+def _batch_id_from_body(body: bytes) -> str:
+    try:
+        value = json.loads(body).get("batchId")
+    except (AttributeError, json.JSONDecodeError, UnicodeDecodeError):
+        return ""
+    text = str(value or "")
+    return text if _BATCH_ID.fullmatch(text) else ""
+
+
+def _collector_error(
+    request: Request, code: str, *, batch_id: str = ""
+) -> dict[str, str]:
+    return {
+        "code": code,
+        "collectorId": request.headers.get("X-NOVAE-Collector-Id", ""),
+        "batchId": batch_id,
+    }
 
 
 def get_collector_settings(request: Request) -> Settings:
@@ -72,7 +94,10 @@ async def ingest_collector_batch(
 ):
     settings = get_collector_settings(request)
     if not settings.collector_enabled:
-        raise HTTPException(status_code=503, detail="collector receiver is disabled")
+        raise HTTPException(
+            status_code=503,
+            detail=_collector_error(request, "collector_receiver_disabled"),
+        )
 
     body = await request.body()
     try:
@@ -86,29 +111,59 @@ async def ingest_collector_batch(
             clock_skew_seconds=settings.collector_clock_skew_seconds,
         )
     except CollectorReplayError as error:
-        raise HTTPException(status_code=409, detail="collector request replayed") from error
+        raise HTTPException(
+            status_code=409,
+            detail=_collector_error(
+                request,
+                "collector_request_replayed",
+                batch_id=_batch_id_from_body(body),
+            ),
+        ) from error
     except (CollectorAuthenticationError, OSError, RuntimeError) as error:
-        raise HTTPException(status_code=401, detail="collector authentication failed") from error
+        raise HTTPException(
+            status_code=401,
+            detail=_collector_error(request, "collector_authentication_failed"),
+        ) from error
 
     try:
         batch = CollectorBatch.model_validate_json(body)
     except ValidationError as error:
-        raise HTTPException(status_code=422, detail="invalid collector batch") from error
+        raise HTTPException(
+            status_code=422,
+            detail=_collector_error(
+                request,
+                "invalid_collector_batch",
+                batch_id=_batch_id_from_body(body),
+            ),
+        ) from error
 
     if (
         header_collector_id != settings.collector_id
         or batch.collector_id != header_collector_id
     ):
-        raise HTTPException(status_code=401, detail="collector identity mismatch")
+        raise HTTPException(
+            status_code=401,
+            detail=_collector_error(
+                request, "collector_identity_mismatch", batch_id=batch.batch_id
+            ),
+        )
     try:
-        stored = store.insert_once(batch)
+        stored = store.insert_once(batch, payload_bytes=body)
     except CollectorBatchConflict as error:
-        raise HTTPException(status_code=409, detail="collector batch conflict") from error
+        raise HTTPException(
+            status_code=409,
+            detail=_collector_error(
+                request, "collector_batch_conflict", batch_id=batch.batch_id
+            ),
+        ) from error
     if stored.dataset is CollectorDataset.SECURITY_MASTER:
         try:
             get_security_master_service(request, store).accept(stored)
         except IncompleteCatalogError as error:
             raise HTTPException(
-                status_code=422, detail="invalid security master group"
+                status_code=422,
+                detail=_collector_error(
+                    request, "invalid_security_master_group", batch_id=batch.batch_id
+                ),
             ) from error
     return {"accepted": True, "batchId": stored.batch_id}

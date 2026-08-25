@@ -106,8 +106,14 @@ def test_invalid_signature_and_replay_have_distinct_statuses(tmp_path) -> None:
     )
 
     assert unauthorized.status_code == 401
+    assert unauthorized.json()["detail"] == {
+        "code": "collector_authentication_failed",
+        "collectorId": "novae-windows-1",
+        "batchId": "",
+    }
     assert accepted.status_code == 202
     assert replayed.status_code == 409
+    assert replayed.json()["detail"]["batchId"] == BATCH_ID
 
 
 def test_collector_identity_must_match_header_and_payload(tmp_path) -> None:

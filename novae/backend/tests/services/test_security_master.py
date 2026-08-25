@@ -167,7 +167,7 @@ def test_invalid_full_code_never_replaces_previous_snapshot(tmp_path) -> None:
     assert service.current().data == previous
 
 
-def test_two_equivalent_complete_runs_verify_partition_mapping(tmp_path) -> None:
+def test_two_equivalent_runs_remain_pending_without_fallback_reconciliation(tmp_path) -> None:
     service = service_at(tmp_path)
     records = [item("600000.SH", "USHA", "浦发银行")]
     content_hash = raw_hash(records)
@@ -191,5 +191,5 @@ def test_two_equivalent_complete_runs_verify_partition_mapping(tmp_path) -> None
         )
     )
 
-    assert service.verification_state() == "verified"
-    assert service.current().warnings == ()
+    assert service.verification_state() == "pending"
+    assert service.current().warnings == ("security master verification pending",)

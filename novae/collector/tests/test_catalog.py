@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from novae_collector.catalog import CatalogCollector
+from novae_collector.main import collect_catalog_once
 from novae_collector.ths_client import PluginResponse
 
 
@@ -84,6 +85,20 @@ def test_verification_page_with_new_record_marks_partition_incomplete() -> None:
     assert "verification_returned_new_records" in result.errors
 
 
+def test_full_page_then_empty_is_not_treated_as_a_verified_terminal_page() -> None:
+    plugin = FakePlugin(
+        [
+            page([item("600000.SH"), item("600001.SH")]),
+            page([]),
+        ]
+    )
+
+    result = CatalogCollector(plugin, page_size=2).collect_partition("USHA")
+
+    assert result.complete is False
+    assert "empty_page_before_terminal" in result.errors
+
+
 def test_complete_partitions_build_one_hashed_group_with_bounded_parts() -> None:
     pages = {
         "USHA": [page([item("600000.SH"), item("600001.SH")]), page([])],
@@ -121,3 +136,69 @@ def test_complete_partitions_build_one_hashed_group_with_bounded_parts() -> None
     assert [batch.part_index for batch in batches] == [0, 1, 2, 3]
     assert all(batch.part_count == 4 for batch in batches)
     assert all(len(batch.items) <= 2 for batch in batches)
+
+
+def test_once_command_collects_and_sends_every_complete_catalog_part() -> None:
+    pages = {
+        partition: [
+            page([item(f"{index + 600000:06d}.SH", host_market=partition)]),
+            page([]),
+        ]
+        for index, partition in enumerate(("USHA", "USZA", "USTA", "USTM"))
+    }
+
+    class Plugin:
+        def request(self, path, payload):
+            return PluginResponse(
+                trace_id="trace",
+                data=pages[payload["hostMarketCode"]].pop(0),
+            )
+
+    class Uploader:
+        def __init__(self):
+            self.batches = []
+
+        def send(self, batch):
+            self.batches.append(batch)
+            return True
+
+    class Settings:
+        collector_id = "novae-windows-1"
+        plugin_version = "0.2.5"
+        max_batch_items = 500
+
+    uploader = Uploader()
+
+    result = collect_catalog_once(
+        Settings(), Plugin(), uploader, captured_at=NOW, page_size=2
+    )
+
+    assert result.complete is True
+    assert len(uploader.batches) == 4
+
+
+def test_once_command_never_sends_an_incomplete_catalog() -> None:
+    repeated = page([item("600000.SH")])
+
+    class Plugin:
+        def request(self, path, payload):
+            return PluginResponse(trace_id="trace", data=repeated)
+
+    class Uploader:
+        batches = []
+
+        def send(self, batch):
+            self.batches.append(batch)
+
+    class Settings:
+        collector_id = "novae-windows-1"
+        plugin_version = "0.2.5"
+        max_batch_items = 500
+
+    uploader = Uploader()
+    result = collect_catalog_once(
+        Settings(), Plugin(), uploader, captured_at=NOW, page_size=2
+    )
+
+    assert result.complete is False
+    assert uploader.batches == []

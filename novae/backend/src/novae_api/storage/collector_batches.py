@@ -25,10 +25,20 @@ class CollectorBatchStore:
         self.database = database
 
     def claim_nonce(
-        self, collector_id: str, nonce: str, *, expires_at: datetime
+        self,
+        collector_id: str,
+        nonce: str,
+        *,
+        expires_at: datetime,
+        now: datetime | None = None,
     ) -> bool:
         try:
             with self.database.transaction(immediate=True) as connection:
+                if now is not None:
+                    connection.execute(
+                        "DELETE FROM collector_nonces WHERE expires_at < ?",
+                        (now.isoformat(),),
+                    )
                 connection.execute(
                     """
                     INSERT INTO collector_nonces (collector_id, nonce, expires_at)
@@ -40,9 +50,18 @@ class CollectorBatchStore:
             return False
         return True
 
-    def insert_once(self, batch: CollectorBatch) -> CollectorBatch:
-        payload = _payload_json(batch)
-        payload_sha256 = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    def insert_once(
+        self, batch: CollectorBatch, *, payload_bytes: bytes | None = None
+    ) -> CollectorBatch:
+        exact_bytes = payload_bytes or _payload_json(batch).encode("utf-8")
+        try:
+            payload = exact_bytes.decode("utf-8")
+            transported = CollectorBatch.model_validate_json(payload)
+        except (UnicodeDecodeError, ValueError) as error:
+            raise CollectorBatchConflict("collector payload is not valid UTF-8 JSON") from error
+        if transported != batch:
+            raise CollectorBatchConflict("collector payload does not match validated batch")
+        payload_sha256 = hashlib.sha256(exact_bytes).hexdigest()
         with self.database.transaction(immediate=True) as connection:
             existing = connection.execute(
                 """
@@ -53,6 +72,14 @@ class CollectorBatchStore:
                 (batch.batch_id,),
             ).fetchone()
             if existing is not None:
+                if payload_bytes is None:
+                    existing_batch = CollectorBatch.model_validate_json(
+                        existing["payload_json"]
+                    )
+                    if existing_batch == batch:
+                        return existing_batch
+                elif existing["payload_sha256"] == payload_sha256:
+                    return CollectorBatch.model_validate_json(existing["payload_json"])
                 if existing["payload_sha256"] != payload_sha256:
                     raise CollectorBatchConflict(
                         "collector batch ID already has a different payload"

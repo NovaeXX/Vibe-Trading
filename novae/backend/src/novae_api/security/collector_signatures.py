@@ -63,6 +63,8 @@ def verify_collector_request(
         raise CollectorAuthenticationError("invalid collector signature")
 
     expires_at = timestamp + timedelta(seconds=clock_skew_seconds)
-    if not nonce_store.claim_nonce(collector_id, nonce, expires_at=expires_at):
+    if not nonce_store.claim_nonce(
+        collector_id, nonce, expires_at=expires_at, now=now
+    ):
         raise CollectorReplayError("collector nonce was already used")
     return collector_id

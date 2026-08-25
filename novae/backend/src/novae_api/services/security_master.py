@@ -1,4 +1,4 @@
-from datetime import datetime
+from collections.abc import Callable
 import hashlib
 import json
 import re
@@ -63,9 +63,11 @@ class SecurityMasterService:
         self,
         store: SecurityMasterStore,
         batch_store: CollectorBatchStore,
+        fallback_reconciler: Callable[[list[StockMaster]], bool] | None = None,
     ) -> None:
         self.store = store
         self.batch_store = batch_store
+        self.fallback_reconciler = fallback_reconciler
 
     def accept(self, batch: CollectorBatch) -> SecurityMasterSnapshot | None:
         if batch.dataset is not CollectorDataset.SECURITY_MASTER or batch.group_id is None:
@@ -150,13 +152,19 @@ class SecurityMasterService:
             return "pending"
         current, previous = snapshots
         if current.content_sha256 == previous.content_sha256:
-            return "verified"
-        previous_count = max(previous.record_count, 1)
-        drift = abs(current.record_count - previous.record_count) / previous_count
-        previous_exchanges = {record.exchange for record in previous.records}
-        current_exchanges = {record.exchange for record in current.records}
-        if drift <= 0.005 and previous_exchanges <= current_exchanges:
-            return "verified"
+            stable = True
+        else:
+            previous_count = max(previous.record_count, 1)
+            drift = abs(current.record_count - previous.record_count) / previous_count
+            previous_exchanges = {record.exchange for record in previous.records}
+            current_exchanges = {record.exchange for record in current.records}
+            stable = drift <= 0.005 and previous_exchanges <= current_exchanges
+        if stable and self.fallback_reconciler is not None:
+            try:
+                if self.fallback_reconciler(current.records):
+                    return "verified"
+            except Exception:
+                return "pending"
         return "pending"
 
     def current_or_none(self) -> ProviderResult[list[StockMaster]] | None:
