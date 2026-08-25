@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -272,6 +272,58 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_security_master_published
         ON security_master_snapshots(published_at DESC)
+        """,
+    ),
+    11: (
+        """
+        CREATE TABLE collector_batch_scopes (
+            batch_id TEXT NOT NULL REFERENCES collector_batches(batch_id) ON DELETE CASCADE,
+            dataset TEXT NOT NULL,
+            scope_kind TEXT NOT NULL CHECK (
+                scope_kind IN ('symbol', 'query', 'query_date')
+            ),
+            scope_key TEXT NOT NULL,
+            PRIMARY KEY (batch_id, scope_kind, scope_key)
+        )
+        """,
+        """
+        INSERT OR IGNORE INTO collector_batch_scopes (
+            batch_id, dataset, scope_kind, scope_key
+        )
+        SELECT batch.batch_id, batch.dataset, 'symbol',
+               trim(json_extract(item.value, '$.security.fullCode'))
+        FROM collector_batches AS batch,
+             json_each(batch.payload_json, '$.items') AS item
+        WHERE trim(coalesce(
+            json_extract(item.value, '$.security.fullCode'), ''
+        )) != ''
+        """,
+        """
+        INSERT OR IGNORE INTO collector_batch_scopes (
+            batch_id, dataset, scope_kind, scope_key
+        )
+        SELECT batch.batch_id, batch.dataset, 'query',
+               trim(json_extract(item.value, '$.queryText'))
+        FROM collector_batches AS batch,
+             json_each(batch.payload_json, '$.items') AS item
+        WHERE batch.dataset = 'wencai'
+          AND trim(coalesce(json_extract(item.value, '$.queryText'), '')) != ''
+        """,
+        """
+        INSERT OR IGNORE INTO collector_batch_scopes (
+            batch_id, dataset, scope_kind, scope_key
+        )
+        SELECT batch.batch_id, batch.dataset, 'query_date',
+               date(batch.captured_at, '+8 hours') || '|' ||
+               trim(json_extract(item.value, '$.queryText'))
+        FROM collector_batches AS batch,
+             json_each(batch.payload_json, '$.items') AS item
+        WHERE batch.dataset = 'wencai'
+          AND trim(coalesce(json_extract(item.value, '$.queryText'), '')) != ''
+        """,
+        """
+        CREATE INDEX ix_collector_batch_scopes_lookup
+        ON collector_batch_scopes(dataset, scope_kind, scope_key, batch_id)
         """,
     ),
 }

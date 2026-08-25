@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -40,6 +41,22 @@ def require_timezone(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("timezone-aware datetime is required")
     return value
+
+
+class DataProvenance(ContractModel):
+    source: str = Field(min_length=1)
+    source_timestamp: datetime
+    received_at: datetime
+    freshness: Literal["fresh", "stale", "unknown"]
+    fallback_used: bool = False
+    trace_id: str | None = Field(default=None, max_length=128)
+    plugin_version: str | None = Field(default=None, max_length=32)
+    fallback_source: str | None = Field(default=None, max_length=64)
+    fallback_source_timestamp: datetime | None = None
+
+    _validate_timestamps = field_validator(
+        "source_timestamp", "received_at", "fallback_source_timestamp"
+    )(lambda value: require_timezone(value) if value is not None else value)
 
 
 class DataMeta(ContractModel):

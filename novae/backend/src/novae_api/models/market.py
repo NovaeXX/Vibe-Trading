@@ -1,9 +1,15 @@
 from datetime import date, datetime
 from enum import Enum
+from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from novae_api.models.common import ContractModel, DataMeta, require_timezone
+from novae_api.models.common import (
+    ContractModel,
+    DataMeta,
+    DataProvenance,
+    require_timezone,
+)
 
 
 class BoardKind(str, Enum):
@@ -62,6 +68,9 @@ class Quote(ContractModel):
     volume_ratio: float | None = Field(default=None, ge=0)
     amplitude: float | None = Field(default=None, ge=0)
     timestamp: datetime | None = None
+    is_suspended: bool | None = None
+    trade_date: date | None = None
+    provenance: DataProvenance | None = None
 
     _validate_timestamp = field_validator("timestamp")(
         lambda value: require_timezone(value) if value is not None else value
@@ -76,6 +85,7 @@ class KlineBar(ContractModel):
     close: float = Field(gt=0)
     volume: float = Field(ge=0)
     amount: float | None = Field(default=None, ge=0)
+    provenance: DataProvenance | None = None
 
     _validate_timestamp = field_validator("timestamp")(require_timezone)
 
@@ -86,6 +96,20 @@ class KlineBar(ContractModel):
         if self.low > min(self.open, self.high, self.close):
             raise ValueError("low must cover open, high and close")
         return self
+
+
+class WencaiSnapshot(ContractModel):
+    query_text: str = Field(min_length=1)
+    signal_date: date
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    source: str = Field(min_length=1)
+    source_timestamp: datetime
+    freshness: Literal["fresh", "stale", "unknown"]
+    trace_id: str | None = None
+
+    _validate_source_timestamp = field_validator("source_timestamp")(
+        require_timezone
+    )
 
 
 

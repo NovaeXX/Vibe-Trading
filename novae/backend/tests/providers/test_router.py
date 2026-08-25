@@ -74,3 +74,20 @@ def test_eastmoney_is_used_only_after_primary_sources_fail() -> None:
     assert result.source == "eastmoney"
     assert len(eastmoney.calls) == 1
     assert len(result.warnings) == 2
+
+
+def test_plugin_provider_is_not_overwritten_by_existing_sources() -> None:
+    plugin_quote = make_quote().model_copy(update={"price": 1600.0})
+    plugin = StubQuoteProvider(
+        "tonghuasun_plugin", data={"600519.SH": plugin_quote}
+    )
+    tencent = StubQuoteProvider("tencent", data={"600519.SH": make_quote()})
+    router = AStockRouter(
+        primary_quote_providers=[plugin, tencent],
+        eastmoney=None,
+    )
+
+    result = router.fetch_quotes(["600519.SH"])
+
+    assert result.data["600519.SH"].price == 1600.0
+    assert tencent.calls == []
