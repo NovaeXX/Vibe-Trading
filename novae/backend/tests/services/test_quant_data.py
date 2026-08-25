@@ -165,6 +165,25 @@ def test_plugin_quote_batch_confirms_trading_day() -> None:
     assert service.plugin_trading_day(date(2026, 8, 26)) is False
 
 
+def test_realtime_batch_also_confirms_trading_day() -> None:
+    realtime = plugin_batch("realtime", [quote_item("600000.SH", 10.12)])
+    assert QuantDataService(BatchSource(realtime)).plugin_trading_day(
+        date(2026, 8, 25)
+    ) is True
+
+
+def test_realtime_plugin_event_takes_priority_over_rest_snapshot() -> None:
+    rest = plugin_batch("quote", [quote_item("600000.SH", 10.12)])
+    realtime = plugin_batch(
+        "realtime", [quote_item("600000.SH", 10.18)],
+        captured_at=NOW + timedelta(seconds=1),
+    )
+    result = QuantDataService(RecentBatchSource(realtime, rest)).quotes(
+        [symbol("600000.SH")], at=NOW + timedelta(seconds=1)
+    )
+    assert result.data["600000.SH"].price == 10.18
+
+
 def test_fallback_fills_missing_common_fields_without_overwriting_plugin() -> None:
     plugin = plugin_batch("quote", [quote_item("600000.SH", 10.12)])
     fallback_quote = quote(9.8).model_copy(

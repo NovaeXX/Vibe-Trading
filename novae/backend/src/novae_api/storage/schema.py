@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -538,6 +538,41 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             created_at TEXT NOT NULL,
             PRIMARY KEY (lot_id, strategy_version, trade_date)
         )
+        """,
+    ),
+    16: (
+        """
+        CREATE TABLE realtime_events (
+            event_key TEXT PRIMARY KEY,
+            full_code TEXT NOT NULL,
+            source_timestamp TEXT NOT NULL,
+            sequence_no TEXT,
+            source_tick_id TEXT,
+            payload_json TEXT NOT NULL,
+            dispatched_at TEXT,
+            received_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE realtime_feed_state (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            last_event_at TEXT,
+            dropped_count INTEGER NOT NULL DEFAULT 0,
+            timestamp_regressions INTEGER NOT NULL DEFAULT 0,
+            backfill_required INTEGER NOT NULL DEFAULT 0,
+            required_codes_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        INSERT INTO realtime_feed_state (
+            singleton, dropped_count, timestamp_regressions,
+            backfill_required, updated_at
+        ) VALUES (1, 0, 0, 0, '1970-01-01T00:00:00+00:00')
+        """,
+        """
+        CREATE INDEX ix_realtime_events_symbol_time
+        ON realtime_events(full_code, source_timestamp)
         """,
     ),
 }

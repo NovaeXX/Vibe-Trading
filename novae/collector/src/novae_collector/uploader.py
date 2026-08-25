@@ -79,17 +79,25 @@ class BatchUploader:
         )
 
     def send(self, batch: CollectorBatch) -> bool:
+        stored = self.enqueue(batch)
+        self.flush()
+        return self.spool.get(stored.batch_id) is None
+
+    def enqueue(self, batch: CollectorBatch) -> StoredBatch:
+        """Durably queue a batch without blocking the realtime receive loop."""
         if batch.collector_id != self.settings.collector_id:
             raise CollectorConfigurationError(
                 "collector batch identity does not match uploader configuration"
             )
         now = self.clock()
-        stored = self.spool.enqueue(batch, now=now)
-        return self._attempt(stored, now=now)
+        return self.spool.enqueue(batch, now=now)
 
     def flush(self, *, limit: int = 100) -> int:
         now = self.clock()
         accepted = 0
         for stored in self.spool.due(now=now, limit=limit):
-            accepted += int(self._attempt(stored, now=now))
+            completed = self._attempt(stored, now=now)
+            accepted += int(completed)
+            if not completed:
+                break
         return accepted

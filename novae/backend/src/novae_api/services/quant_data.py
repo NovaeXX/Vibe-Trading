@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+import json
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -8,7 +9,7 @@ from novae_api.models.auction import FinalAuctionSnapshot
 from novae_api.models.collector import CollectorDataset
 from novae_api.models.common import DataProvenance
 from novae_api.models.market import KlineBar, Quote, WencaiSnapshot
-from novae_api.providers.astock.symbols import AStockSymbol
+from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
 from novae_api.providers.base import ProviderError, ProviderResult
 
 
@@ -104,7 +105,11 @@ class QuantDataService:
 
     def plugin_trading_day(self, day: date) -> bool:
         """Confirm a session when any plugin quote explicitly carries its date."""
-        for batch in self._batches_for(CollectorDataset.QUOTE):
+        batches = [
+            *self._batches_for(CollectorDataset.REALTIME),
+            *self._batches_for(CollectorDataset.QUOTE),
+        ]
+        for batch in batches:
             if batch.provenance.source != "tonghuasun_plugin":
                 continue
             for row in batch.items:
@@ -200,7 +205,11 @@ class QuantDataService:
         at: datetime,
         symbols: Sequence[AStockSymbol],
     ) -> tuple[dict[str, Quote], list[str]]:
-        batches = self._batches_for_symbols(CollectorDataset.QUOTE, symbols)
+        batches = [
+            *self._batches_for_symbols(CollectorDataset.REALTIME, symbols),
+            *self._batches_for_symbols(CollectorDataset.QUOTE, symbols),
+        ]
+        batches.sort(key=lambda item: item.captured_at, reverse=True)
         if not batches:
             return {}, ["plugin quote unavailable"]
         quotes: dict[str, Quote] = {}
@@ -456,6 +465,73 @@ class QuantDataService:
         plugin_quote = plugin.get(symbol.qualified)
         fallback, fallback_warnings = self._fetch_fallback_quotes([symbol], at=at)
         fallback_quote = fallback.get(symbol.qualified)
+        return self._build_execution_evidence(
+            plugin_quote, fallback_quote, at=at,
+            reasons=[*warnings, *fallback_warnings],
+        )
+
+    def execution_evidence_for_event(
+        self, row: dict[str, Any], *, at: datetime
+    ) -> ExecutionEvidence:
+        """Evaluate one exact WS event, never a later row from its batch."""
+        security, values, raw_provenance = self._row_parts(row)
+        full_code = str(security.get("fullCode") or row.get("fullCode") or "")
+        plugin_quote = None
+        warnings: list[str] = []
+        provenance = self._provenance(
+            raw_provenance, at=at, max_age=timedelta(seconds=30)
+        )
+        if full_code and provenance is not None:
+            code, exchange = full_code.rsplit(".", 1)
+            try:
+                plugin_quote = Quote(
+                    code=code, exchange=exchange,
+                    name=str(security.get("name") or values.get("security_name") or code),
+                    price=_number(values.get("latest") or values.get("price")),
+                    previous_close=_number(values.get("prev_close")),
+                    open=_number(values.get("open")), high=_number(values.get("high")),
+                    low=_number(values.get("low")),
+                    volume=_number(values.get("transaction_volume") or values.get("volume")),
+                    amount=_number(values.get("transaction_amount")),
+                    limit_up=_number(values.get("limit_up")),
+                    limit_down=_number(values.get("limit_down")),
+                    is_suspended=_boolean(values.get("suspended")),
+                    trade_date=_date(values.get("trade_date")) or provenance.source_timestamp.astimezone(SHANGHAI_TZ).date(),
+                    timestamp=provenance.source_timestamp, provenance=provenance,
+                )
+            except (TypeError, ValueError):
+                warnings.append(f"invalid plugin quote: {full_code}")
+        symbol = normalize_symbol(full_code)
+        fallback, fallback_warnings = self._fetch_fallback_quotes([symbol], at=at)
+        return self._build_execution_evidence(
+            plugin_quote, fallback.get(full_code), at=at,
+            reasons=[*warnings, *fallback_warnings],
+        )
+
+    def _feed_backfill_required(self, full_code: str | None) -> bool:
+        database = getattr(self._batches, "database", None)
+        if database is None:
+            return False
+        with database.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT backfill_required, required_codes_json
+                FROM realtime_feed_state WHERE singleton = 1
+                """
+            ).fetchone()
+        if not row or not row["backfill_required"]:
+            return False
+        required = set(json.loads(row["required_codes_json"] or "[]"))
+        return not required or full_code is None or full_code in required
+
+    def _build_execution_evidence(
+        self,
+        plugin_quote: Quote | None,
+        fallback_quote: Quote | None,
+        *,
+        at: datetime,
+        reasons: list[str],
+    ) -> ExecutionEvidence:
         conflict = bool(
             plugin_quote
             and fallback_quote
@@ -466,9 +542,14 @@ class QuantDataService:
             if plugin_quote is not None and fallback_quote is not None
             else plugin_quote or fallback_quote
         )
-        reasons = [*warnings, *fallback_warnings]
         if conflict:
             reasons.append("trade state conflict")
+        full_code = (
+            f"{selected.code}.{selected.exchange}" if selected is not None else None
+        )
+        feed_blocked = self._feed_backfill_required(full_code)
+        if feed_blocked:
+            reasons.append("realtime feed requires REST backfill")
         local_trade_date = at.astimezone(SHANGHAI_TZ).date()
         trade_state_complete = bool(
             selected
@@ -487,6 +568,7 @@ class QuantDataService:
             and selected.is_suspended is False
             and trade_state_complete
             and not conflict
+            and not feed_blocked
         )
         return ExecutionEvidence(selected, can_prove, conflict, tuple(reasons))
 

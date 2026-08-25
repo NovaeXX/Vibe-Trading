@@ -147,3 +147,27 @@ def test_uploader_rejects_batch_from_another_collector_before_network(tmp_path) 
         uploader.send(mismatched)
 
     assert requests == []
+
+
+def test_failed_older_batch_blocks_newer_batch_to_preserve_order(tmp_path) -> None:
+    requests = []
+    current = [NOW]
+    uploader = BatchUploader(
+        settings(tmp_path),
+        client=httpx.Client(
+            base_url="https://novae.example.com",
+            transport=httpx.MockTransport(
+                lambda request: requests.append(json.loads(request.content))
+                or httpx.Response(503)
+            ),
+        ),
+        spool=Spool(tmp_path / "spool.db"), clock=lambda: current[0],
+    )
+    first = batch()
+    second = batch().model_copy(update={
+        "batch_id": "22345678-1234-4234-8234-1234567890ab",
+        "captured_at": NOW + timedelta(milliseconds=1),
+    })
+    assert uploader.send(first) is False
+    assert uploader.send(second) is False
+    assert [item["batchId"] for item in requests] == [first.batch_id]

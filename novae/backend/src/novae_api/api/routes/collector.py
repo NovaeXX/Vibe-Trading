@@ -8,6 +8,8 @@ from pydantic import ValidationError
 from novae_api.config import Settings, get_settings
 from novae_api.models.collector import CollectorBatch, CollectorDataset
 from novae_api.services.security_master import SecurityMasterService
+from novae_api.services.quant_data import QuantDataService
+from novae_api.services.realtime_feed import RealtimeFeed
 from novae_api.security.collector_signatures import (
     CollectorAuthenticationError,
     CollectorReplayError,
@@ -73,6 +75,21 @@ def get_security_master_service(
         service = SecurityMasterService(SecurityMasterStore(store.database), store)
         request.app.state.security_master_service = service
     return service
+
+
+def get_realtime_feed(
+    request: Request, store: CollectorBatchStore
+) -> RealtimeFeed:
+    feed = getattr(request.app.state, "realtime_feed", None)
+    if feed is None:
+        feed = RealtimeFeed(
+            store.database,
+            runtime=getattr(request.app.state, "quant_runtime", None),
+            data=QuantDataService(store),
+            batch_store=store,
+        )
+        request.app.state.realtime_feed = feed
+    return feed
 
 
 def collector_secret(settings: Settings) -> str:
@@ -166,4 +183,6 @@ async def ingest_collector_batch(
                     request, "invalid_security_master_group", batch_id=batch.batch_id
                 ),
             ) from error
+    elif stored.dataset is CollectorDataset.REALTIME:
+        get_realtime_feed(request, store).ingest_batch(stored)
     return {"accepted": True, "batchId": stored.batch_id}

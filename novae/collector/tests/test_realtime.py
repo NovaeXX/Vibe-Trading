@@ -1,0 +1,150 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from novae_collector.realtime import (
+    RealtimeCollector,
+    RealtimeProtocolError,
+    SubscriptionPlanner,
+    realtime_event_key,
+)
+
+
+NOW = datetime(2026, 8, 25, 1, 30, tzinfo=timezone.utc)
+
+
+class Uploader:
+    def __init__(self): self.batches = []
+    def send(self, batch): self.batches.append(batch); return True
+
+
+def collector(*, monotonic=lambda: 0):
+    return RealtimeCollector(
+        base_url="http://127.0.0.1:17180", token="secret",
+        collector_id="novae-windows-1", plugin_version="0.2.5",
+        uploader=Uploader(), subscription_provider=lambda: SubscriptionPlanner().plan(
+            exits=[], positions=[], candidates=[]
+        ),
+        rest_backfill=lambda codes: True, clock=lambda: NOW,
+        monotonic=monotonic,
+    )
+
+
+def event(sequence="42", *, timestamp=NOW):
+    return {
+        "security": {"fullCode": "600000.SH"},
+        "timestampUtc": timestamp.isoformat(),
+        "sequenceNo": sequence,
+        "values": {"latest": 10.1, "transaction_volume": 1000},
+    }
+
+
+def test_subscription_priority_is_exit_then_position_then_candidate():
+    plan = SubscriptionPlanner(max_codes=80).plan(
+        exits=["600000.SH"], positions=["000001.SZ"],
+        candidates=[f"600{i:03d}.SH" for i in range(100)],
+    )
+    assert plan.codes[:2] == ("600000.SH", "000001.SZ")
+    assert len(plan.codes) == 80
+    assert plan.dropped_candidates
+
+
+def test_dropped_count_requires_rest_backfill():
+    instance = collector()
+    instance.handle_message({
+        "type": "data", "data": {"droppedCount": 3, "items": [event()]}
+    })
+    assert instance.rest_backfill_requested is True
+    assert instance.dropped_count == 3
+
+
+def test_timestamp_regression_requires_rest_backfill():
+    instance = collector()
+    instance.handle_message({"type": "data", "data": {"items": [event()]}})
+    instance.handle_message({
+        "type": "data",
+        "data": {"items": [event("43", timestamp=NOW - timedelta(seconds=1))]},
+    })
+    assert instance.rest_backfill_requested is True
+
+
+def test_event_key_prefers_tick_then_sequence_then_hash():
+    assert realtime_event_key({**event(), "sourceTickId": "abc"}) == "tick:abc"
+    assert realtime_event_key(event()) == "seq:600000.SH:42"
+    no_ids = event(); no_ids.pop("sequenceNo")
+    assert len(realtime_event_key(no_ids)) == 64
+
+
+def test_batch_flushes_at_100_events():
+    instance = collector()
+    instance.handle_message({
+        "type": "data",
+        "data": {"items": [event(str(index)) for index in range(100)]},
+    })
+    batch = instance.flush_if_due()
+    assert batch is not None
+    assert len(batch.items) == 100
+
+
+def test_aged_batch_flushes_every_buffered_event():
+    ticks = [0.0, 2.0, 2.0, 2.0]
+    instance = collector(monotonic=lambda: ticks.pop(0) if ticks else 2.0)
+    instance.handle_message({
+        "type": "data",
+        "data": {"items": [event(str(index)) for index in range(250)]},
+    })
+    instance.flush_if_due()
+    assert [len(batch.items) for batch in instance.uploader.batches] == [100, 100, 50]
+    assert instance.buffer == []
+
+
+def test_dropped_count_is_attached_once_per_envelope():
+    instance = collector()
+    accepted = instance.handle_message({
+        "type": "data", "data": {"droppedCount": 3, "items": [event("1"), event("2")]}
+    })
+    assert [item["droppedCount"] for item in accepted] == [3, 0]
+
+
+def test_timestamp_watermark_is_per_security():
+    instance = collector()
+    later = event("1", timestamp=NOW)
+    earlier_other = event("2", timestamp=NOW - timedelta(seconds=1))
+    earlier_other["security"]["fullCode"] = "000001.SZ"
+    instance.handle_message({"type": "data", "data": {"items": [later]}})
+    instance.handle_message({"type": "data", "data": {"items": [earlier_other]}})
+    assert instance.rest_backfill_requested is False
+
+
+def test_malformed_data_and_dropped_count_are_protocol_errors():
+    instance = collector()
+    with pytest.raises(RealtimeProtocolError, match="data_invalid"):
+        instance.handle_message({"type": "data", "data": []})
+    with pytest.raises(RealtimeProtocolError, match="dropped_count_invalid"):
+        instance.handle_message({
+            "type": "data", "data": {"droppedCount": "bad", "items": []}
+        })
+
+
+def test_dropped_count_goes_to_first_valid_item():
+    instance = collector()
+    accepted = instance.handle_message({
+        "type": "data",
+        "data": {"droppedCount": 2, "items": [None, event("1")]},
+    })
+    assert accepted[0]["droppedCount"] == 2
+
+
+def test_subscription_request_matches_plugin_protocol():
+    instance = collector()
+    plan = SubscriptionPlanner().plan(
+        exits=["600000.SH"], positions=[], candidates=[]
+    )
+    request = instance.request(plan)
+    assert request["action"] == "subscribe"
+    assert request["kind"] == "realtime"
+    assert request["market"] == "cn-a"
+    assert request["capture"] is False
+    assert request["maxItems"] == 100
+    assert request["waitTimeoutMs"] == 15_000
+    assert request["heartbeatMs"] == 15_000

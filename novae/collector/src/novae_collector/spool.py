@@ -98,13 +98,18 @@ class Spool:
             rows = connection.execute(
                 """
                 SELECT * FROM spool_batches
-                WHERE next_attempt_at <= ?
-                ORDER BY created_at, batch_id
+                ORDER BY rowid
                 LIMIT ?
                 """,
-                (now.isoformat(), limit),
+                (limit,),
             ).fetchall()
-        return [self._stored(row) for row in rows]
+        due: list[StoredBatch] = []
+        for row in rows:
+            stored = self._stored(row)
+            if stored.next_attempt_at > now:
+                break
+            due.append(stored)
+        return due
 
     def mark_failed(self, batch_id: str, *, now: datetime) -> StoredBatch:
         with self._connect() as connection:

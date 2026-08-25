@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -9,6 +10,7 @@ from novae_collector.catalog import CatalogCollector, CatalogSyncResult
 from novae_collector.config import CollectorSettings
 from novae_collector.market_data import MarketDataCollector
 from novae_collector.models import CollectorBatch
+from novae_collector.realtime import RealtimeCollector, SubscriptionPlanner
 from novae_collector.spool import Spool
 from novae_collector.ths_client import TonghuasunClient
 from novae_collector.uploader import BatchUploader
@@ -28,6 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="novae-collector")
     parser.add_argument("command", choices=("run", "once", "market", "health"))
     parser.add_argument("--codes", nargs="*", default=[])
+    parser.add_argument("--position-codes", nargs="*", default=[])
+    parser.add_argument("--exit-codes", nargs="*", default=[])
     parser.add_argument("--wencai", action="append", default=[])
     parser.add_argument("--candles", action="store_true")
     parser.add_argument("--auction", action="store_true")
@@ -170,6 +174,38 @@ def main() -> int:
                 ensure_ascii=False,
             )
         )
+        return 0
+    if args.command == "run":
+        collect_catalog_once(settings, plugin, uploader)
+        planner = SubscriptionPlanner(max_codes=80)
+
+        def subscriptions():
+            return planner.plan(
+                exits=args.exit_codes,
+                positions=args.position_codes,
+                candidates=args.codes,
+            )
+
+        def backfill(codes) -> bool:
+            if not codes:
+                return False
+            result = collect_market_once(
+                settings, plugin, uploader, codes=list(codes),
+                wencai_queries=[], clock=lambda: datetime.now(timezone.utc),
+            )
+            uploader.flush()
+            return all(
+                uploader.spool.get(batch.batch_id) is None
+                for batch in result.batches
+            )
+
+        realtime = RealtimeCollector(
+            base_url=str(settings.plugin_base_url), token=settings.plugin_token,
+            collector_id=settings.collector_id,
+            plugin_version=settings.plugin_version, uploader=uploader,
+            subscription_provider=subscriptions, rest_backfill=backfill,
+        )
+        asyncio.run(realtime.stream())
         return 0
     next_catalog_at = 0.0
     while True:
