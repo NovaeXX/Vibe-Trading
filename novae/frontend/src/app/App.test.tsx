@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "./App";
 
-const primaryEntries = ["市场总览", "实时雷达", "高倍潜力", "自选股", "每日日报"];
+const primaryEntries = ["市场总览", "实时雷达", "量化模拟", "高倍潜力", "自选股", "每日日报"];
 const idleMarketLoader = () => new Promise<never>(() => undefined);
 
 describe("NOVAE application shell", () => {
@@ -12,7 +12,7 @@ describe("NOVAE application shell", () => {
     window.history.replaceState({}, "", "/?view=overview");
   });
 
-  it("shows the brand, market status and five primary entries", () => {
+  it("shows the brand, market status and six primary entries", () => {
     render(<App marketOverviewLoader={idleMarketLoader} />);
 
     expect(screen.getByRole("heading", { name: "NOVAE" })).toBeInTheDocument();

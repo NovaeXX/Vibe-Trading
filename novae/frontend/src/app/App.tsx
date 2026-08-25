@@ -3,7 +3,7 @@ import {
   ChartNoAxesCombined,
 } from "lucide-react";
 
-import type { GlobalObservationLoader, PotentialLoader, RadarLoader } from "../lib/api";
+import type { GlobalObservationLoader, PotentialLoader, QuantDashboardLoader, RadarLoader } from "../lib/api";
 import { WorkspaceNavigation } from "../components/navigation/WorkspaceNavigation";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 import { WatchlistProvider } from "../components/watchlist/WatchlistContext";
@@ -11,6 +11,7 @@ import { useWorkspaceHistory } from "../hooks/useWorkspaceHistory";
 import { MarketOverview, type RadarBoardFilter } from "../pages/MarketOverview";
 import { MultibaggerPage } from "../pages/Multibagger";
 import { RadarPage } from "../pages/Radar";
+import { QuantStrategyPage } from "../pages/QuantStrategy";
 import { WatchlistPage } from "../pages/Watchlist";
 import { DailyReportPage } from "../pages/DailyReport";
 
@@ -29,9 +30,10 @@ interface AppProps {
   marketOverviewLoader?: GlobalObservationLoader;
   radarLoader?: RadarLoader;
   potentialLoader?: PotentialLoader;
+  quantLoader?: QuantDashboardLoader;
 }
 
-export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppProps) {
+export function App({ marketOverviewLoader, radarLoader, potentialLoader, quantLoader }: AppProps) {
   const { workspace: activeWorkspace, navigate } = useWorkspaceHistory();
   const [radarFilter, setRadarFilter] = useState<RadarBoardFilter | null>(loadRadarFilter);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -61,6 +63,7 @@ export function App({ marketOverviewLoader, radarLoader, potentialLoader }: AppP
         <div className="workspace">
           {activeWorkspace === "overview" ? <MarketOverview loadObservation={marketOverviewLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "radar" ? <RadarPage boardFilter={radarFilter} onClearBoardFilter={clearRadarFilter} loadRanking={radarLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+          {activeWorkspace === "quant" ? <QuantStrategyPage loadDashboard={quantLoader} /> : null}
           {activeWorkspace === "potential" ? <MultibaggerPage loadRanking={potentialLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "watchlist" ? <WatchlistPage loadRadar={radarLoader} loadPotential={potentialLoader} onOpenRadar={openRadarWithoutFilter} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "daily" ? <DailyReportPage onOpenSettings={() => setSettingsOpen(true)} /> : null}

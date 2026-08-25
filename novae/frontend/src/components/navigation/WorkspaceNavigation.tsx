@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  ChartNoAxesCombined,
   Newspaper,
   Radar,
   Star,
@@ -19,6 +20,7 @@ type NavigationItem = {
 const desktopNavigation: NavigationItem[] = [
   { id: "overview", label: "市场总览", icon: LayoutDashboard },
   { id: "radar", label: "实时雷达", icon: Radar },
+  { id: "quant", label: "量化模拟", icon: ChartNoAxesCombined },
   { id: "potential", label: "高倍潜力", icon: Telescope },
   { id: "watchlist", label: "自选股", icon: Star },
   { id: "daily", label: "每日日报", icon: Newspaper },
@@ -27,6 +29,7 @@ const desktopNavigation: NavigationItem[] = [
 const mobileNavigation: NavigationItem[] = [
   { id: "radar", label: "短线", icon: Radar },
   { id: "potential", label: "长线", icon: Telescope },
+  { id: "quant", label: "策略", icon: ChartNoAxesCombined },
   { id: "overview", label: "行情", icon: LayoutDashboard },
   { id: "watchlist", label: "自选", icon: Star },
   { id: "daily", label: "资讯", icon: Newspaper },

@@ -56,7 +56,7 @@ describe("WorkspaceNavigation", () => {
 
   afterEach(() => media?.restore());
 
-  it("switches from the desktop rail to five accessible mobile targets", async () => {
+  it("switches from the desktop rail to six accessible mobile targets", async () => {
     media = installMatchMedia(false);
     const user = userEvent.setup();
     render(<NavigationHarness />);
@@ -67,10 +67,11 @@ describe("WorkspaceNavigation", () => {
     act(() => media?.setMatches(true));
     const mobileNavigation = screen.getByRole("navigation", { name: "移动端主导航" });
     const targets = [...mobileNavigation.querySelectorAll("button")];
-    expect(targets).toHaveLength(5);
+    expect(targets).toHaveLength(6);
     expect(targets.map((target) => target.getAttribute("aria-label"))).toEqual([
       "短线",
       "长线",
+      "策略",
       "行情",
       "自选",
       "资讯",
@@ -96,6 +97,7 @@ describe("WorkspaceNavigation", () => {
     expect(dockRule).toContain("backdrop-filter: blur(20px)");
 
     const itemRule = lastCssRule(".workspace-navigation .navigation-item");
+    expect(itemRule).toContain("min-width: 0");
     expect(itemRule).toContain("gap: 8px");
     expect(itemRule).toContain("margin: 2px 4px");
 

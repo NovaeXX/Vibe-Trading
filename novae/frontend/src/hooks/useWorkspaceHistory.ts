@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 export const workspaceIds = [
   "overview",
   "radar",
+  "quant",
   "potential",
   "watchlist",
   "daily",

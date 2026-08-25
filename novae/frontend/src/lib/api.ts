@@ -856,6 +856,120 @@ export interface ApiRequest {
   signal?: AbortSignal;
 }
 
+export type QuantAccountKind = "rsi" | "market_stabilization" | "composite_69";
+export type QuantIntentState = "pending" | "filled" | "blocked" | "expired" | "deferred_exit";
+export type QuantSourceState = "healthy" | "degraded" | "unavailable";
+export type QuantMoney = string | number;
+
+export interface QuantAccountSummary {
+  account: QuantAccountKind;
+  cash: QuantMoney;
+  initialCash: QuantMoney;
+  equity: QuantMoney | null;
+  positionCount: number;
+  maxPositions: number;
+  dailyEntryCount: number;
+  maxDailyEntries: number;
+  industryPositionCounts: Record<string, number>;
+}
+
+export interface QuantCandidate {
+  id: string;
+  account: QuantAccountKind;
+  signalDate: string;
+  fullCode: string;
+  name: string;
+  industry: string | null;
+  score: number;
+  amount: number;
+  signalAtr: number;
+  reasons: string[];
+  wencaiEnhanced: boolean;
+  createdAt: string;
+}
+
+export interface QuantIntent {
+  id: string;
+  candidateId: string;
+  lotId: string | null;
+  account: QuantAccountKind;
+  fullCode: string;
+  side: "buy" | "sell";
+  state: QuantIntentState;
+  requestedQuantity: number;
+  triggerAt: string;
+  reason: string;
+  updatedAt: string;
+}
+
+export interface QuantPosition {
+  id: string;
+  candidateId: string;
+  account: QuantAccountKind;
+  fullCode: string;
+  quantity: number;
+  sellableQuantity: number;
+  entryTradeDate: string;
+  entryPrice: QuantMoney;
+  stopPrice: QuantMoney;
+  targetPrice: QuantMoney;
+  holdingSessions: number;
+}
+
+export interface QuantFill {
+  id: string;
+  intentId: string;
+  lotId: string;
+  account: QuantAccountKind;
+  fullCode: string;
+  side: "buy" | "sell";
+  quantity: number;
+  price: QuantMoney;
+  fee: QuantMoney;
+  tradeDate: string;
+  sourceTimestamp: string;
+  provenance: Record<string, unknown>;
+}
+
+export interface QuantPerformance {
+  netValue: QuantMoney;
+  maxDrawdown: QuantMoney;
+  realizedWinRate: QuantMoney;
+  realizedTrades: number;
+  pendingExitCount: number;
+  pluginCoverage: QuantMoney;
+  fallbackCoverage: QuantMoney;
+  asOf: string | null;
+}
+
+export interface QuantSourceHealth {
+  state: QuantSourceState;
+  pluginLastBatchAt: string | null;
+  wsLastEventAt: string | null;
+  droppedCount: number;
+  timestampRegressions: number;
+  restBackfillRequired: boolean;
+  fallbackActive: boolean;
+  securityMasterSnapshotId: string | null;
+  wencaiAvailable: boolean;
+}
+
+export interface QuantDashboard {
+  simulation: true;
+  strategyVersion: string;
+  accounts: QuantAccountSummary[];
+  candidates: QuantCandidate[];
+  buyIntents: QuantIntent[];
+  positions: QuantPosition[];
+  pendingExits: QuantIntent[];
+  trades: QuantFill[];
+  performance: QuantPerformance;
+  sourceHealth: QuantSourceHealth;
+  updatedAt: string;
+}
+
+export type QuantDashboardLoader = (request?: ApiRequest) => Promise<QuantDashboard>;
+
 export type RadarLoader = (request?: ApiRequest) => Promise<RadarReadResponse>;
 export type PotentialLoader = (request?: ApiRequest) => Promise<PotentialReadResponse>;
 export type AuctionLoader = (request?: ApiRequest) => Promise<AuctionRankingPayload>;
@@ -1050,6 +1164,12 @@ export function getPotentialRanking(
   request: ApiRequest = {},
 ): Promise<PotentialReadResponse> {
   return readJson("/api/novae/v1/potential", "高倍潜力请求失败", request);
+}
+
+export function getQuantDashboard(
+  request: ApiRequest = {},
+): Promise<QuantDashboard> {
+  return readJson("/api/novae/v1/quant", "量化模拟数据读取失败", request);
 }
 
 export function getLiveQuotes(
