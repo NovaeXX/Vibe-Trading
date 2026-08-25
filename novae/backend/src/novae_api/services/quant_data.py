@@ -23,6 +23,9 @@ class ExecutionEvidence:
     can_prove_fill: bool
     trade_state_conflict: bool
     reasons: tuple[str, ...] = ()
+    corporate_action_verified: bool = False
+    limit_up_locked: bool | None = None
+    limit_down_locked: bool | None = None
 
 
 def _aware_datetime(value: Any) -> datetime | None:

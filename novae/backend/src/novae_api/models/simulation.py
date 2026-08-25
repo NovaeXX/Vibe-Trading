@@ -1,8 +1,9 @@
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
+from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from zoneinfo import ZoneInfo
 
 from novae_api.models.common import ContractModel, require_timezone
@@ -59,10 +60,23 @@ class StrategyAccount(ContractModel):
     strategy_version: str = Field(min_length=1, max_length=64)
     cash: Decimal = Field(ge=0, decimal_places=2)
     initial_cash: Decimal = Field(gt=0, decimal_places=2)
+    equity: Decimal | None = Field(default=None, ge=0, decimal_places=2)
     max_positions: int = Field(ge=1, le=100)
     max_daily_entries: int = Field(ge=1, le=20)
     max_industry_positions: int = Field(ge=1, le=20)
     target_weight: Decimal = Field(gt=0, le=1, decimal_places=4)
+    open_symbols: list[str] = Field(default_factory=list)
+    position_count: int = Field(default=0, ge=0)
+    daily_entry_count: int = Field(default=0, ge=0)
+    industry_position_counts: dict[str, int] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_execution_counters(self) -> "StrategyAccount":
+        if self.position_count < len(set(self.open_symbols)):
+            raise ValueError("position count cannot be below unique open symbols")
+        if any(value < 0 for value in self.industry_position_counts.values()):
+            raise ValueError("industry position counts cannot be negative")
+        return self
 
 
 class SimulationIntent(ContractModel):
@@ -138,6 +152,8 @@ class SimulationFill(ContractModel):
 
 
 class SimulationLot(ContractModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+
     id: str = Field(min_length=1, max_length=96)
     candidate_id: str = Field(min_length=1, max_length=96)
     account: StrategyAccountKind
@@ -151,13 +167,63 @@ class SimulationLot(ContractModel):
     signal_atr: Decimal = Field(gt=0, decimal_places=6)
     stop_price: Decimal = Field(gt=0, decimal_places=6)
     target_price: Decimal = Field(gt=0, decimal_places=6)
-    holding_sessions: int = Field(default=0, ge=0)
+    holding_sessions: int = Field(default=1, ge=1)
 
     @model_validator(mode="after")
     def validate_sellable_quantity(self) -> "SimulationLot":
         if self.sellable_quantity > self.quantity:
             raise ValueError("sellable quantity cannot exceed lot quantity")
         return self
+
+
+class CorporateActionEvidence(ContractModel):
+    """Verified or unresolved corporate-action terms from an audited source."""
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+
+    id: str = Field(min_length=1, max_length=96)
+    event: Literal[
+        "split", "dividend", "allotment", "merger", "delisting", "adjustment"
+    ]
+    effective_date: date
+    quantity_multiplier: Decimal = Field(gt=0, decimal_places=8)
+    reference_price_multiplier: Decimal | None = Field(
+        default=None, gt=0, decimal_places=8
+    )
+    cash_per_share: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=6)
+    source_timestamp: datetime
+    provenance: dict = Field(min_length=1)
+    verified: bool
+
+    _validate_source_timestamp = field_validator("source_timestamp")(
+        require_timezone
+    )
+
+    @model_validator(mode="after")
+    def validate_effective_date(self) -> "CorporateActionEvidence":
+        if self.source_timestamp.astimezone(SHANGHAI_TZ).date() < self.effective_date:
+            raise ValueError("corporate action evidence predates effective date")
+        return self
+
+
+class SimulationAdjustment(ContractModel):
+    """Immutable before/after lot snapshot for one verified source event."""
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    id: str = Field(min_length=1, max_length=160)
+    lot_id: str = Field(min_length=1, max_length=96)
+    source_event: str = Field(min_length=1, max_length=96)
+    old_quantity: int = Field(ge=0)
+    new_quantity: int = Field(ge=0)
+    old_reference_price: Decimal = Field(gt=0, decimal_places=6)
+    new_reference_price: Decimal = Field(gt=0, decimal_places=6)
+    cash_delta: Decimal = Field(ge=0, decimal_places=2)
+    adjusted_lot: SimulationLot
+    source_timestamp: datetime
+    provenance: dict = Field(min_length=1)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    _validate_source_timestamp = field_validator("source_timestamp")(
+        require_timezone
+    )
 
 
 def default_simulation_config() -> SimulationConfig:

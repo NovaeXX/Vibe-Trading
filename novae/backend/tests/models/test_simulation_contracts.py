@@ -44,6 +44,28 @@ def test_default_config_seeds_exactly_three_isolated_accounts() -> None:
     assert all(item.initial_cash == Decimal("100000.00") for item in config.accounts)
 
 
+def test_entry_lot_starts_at_holding_session_one() -> None:
+    from novae_api.models.simulation import SimulationLot
+
+    lot = SimulationLot(
+        id="lot-1",
+        candidate_id="candidate-1",
+        account=StrategyAccountKind.RSI,
+        strategy_version="a-stock-enhanced-v1.0.0",
+        full_code="600000.SH",
+        entry_fill_id="fill-1",
+        quantity=100,
+        sellable_quantity=0,
+        entry_trade_date=date(2026, 8, 26),
+        entry_price=Decimal("10"),
+        signal_atr=Decimal("0.5"),
+        stop_price=Decimal("9.25"),
+        target_price=Decimal("11.5"),
+    )
+
+    assert lot.holding_sessions == 1
+
+
 def test_buy_fill_requires_hundred_share_lot_but_sell_allows_odd_lot() -> None:
     with pytest.raises(ValidationError, match="100-share"):
         fill(quantity=101)

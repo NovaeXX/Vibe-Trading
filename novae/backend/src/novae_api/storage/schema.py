@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -499,6 +499,14 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_simulation_fills_account_date
         ON simulation_fills(account, strategy_version, trade_date, side)
+        """,
+    ),
+    14: (
+        """
+        UPDATE simulation_lots
+        SET holding_sessions = 1,
+            payload_json = json_set(payload_json, '$.holding_sessions', 1)
+        WHERE holding_sessions = 0
         """,
     ),
 }
