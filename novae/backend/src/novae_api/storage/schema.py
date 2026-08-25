@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -375,6 +375,130 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_quant_candidates_run_rank
         ON quant_candidates(run_id, score DESC, amount DESC, full_code ASC)
+        """,
+    ),
+    13: (
+        """
+        CREATE TABLE strategy_accounts (
+            account TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            cash_cents INTEGER NOT NULL CHECK (cash_cents >= 0),
+            initial_cash_cents INTEGER NOT NULL CHECK (initial_cash_cents > 0),
+            config_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (account, strategy_version)
+        )
+        """,
+        """
+        CREATE TABLE simulation_intents (
+            id TEXT PRIMARY KEY,
+            candidate_id TEXT NOT NULL REFERENCES quant_candidates(id),
+            lot_id TEXT,
+            account TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            full_code TEXT NOT NULL,
+            side TEXT NOT NULL CHECK (side IN ('buy','sell')),
+            state TEXT NOT NULL CHECK (
+                state IN ('pending','filled','blocked','expired','deferred_exit')
+            ),
+            requested_quantity INTEGER NOT NULL CHECK (requested_quantity > 0),
+            trigger_at TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (account, strategy_version)
+                REFERENCES strategy_accounts(account, strategy_version)
+        )
+        """,
+        """
+        CREATE TABLE simulation_fills (
+            id TEXT PRIMARY KEY,
+            intent_id TEXT NOT NULL REFERENCES simulation_intents(id),
+            lot_id TEXT NOT NULL REFERENCES simulation_lots(id)
+                DEFERRABLE INITIALLY DEFERRED,
+            account TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            full_code TEXT NOT NULL,
+            side TEXT NOT NULL CHECK (side IN ('buy','sell')),
+            quantity INTEGER NOT NULL CHECK (quantity > 0),
+            price_micros INTEGER NOT NULL CHECK (price_micros > 0),
+            fee_cents INTEGER NOT NULL CHECK (fee_cents >= 0),
+            trade_date TEXT NOT NULL,
+            source_timestamp TEXT NOT NULL,
+            provenance_json TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            content_sha256 TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (account, strategy_version)
+                REFERENCES strategy_accounts(account, strategy_version)
+        )
+        """,
+        """
+        CREATE TABLE simulation_lots (
+            id TEXT PRIMARY KEY,
+            candidate_id TEXT NOT NULL REFERENCES quant_candidates(id),
+            account TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            full_code TEXT NOT NULL,
+            entry_fill_id TEXT NOT NULL UNIQUE REFERENCES simulation_fills(id),
+            quantity INTEGER NOT NULL CHECK (quantity >= 0),
+            sellable_quantity INTEGER NOT NULL CHECK (
+                sellable_quantity >= 0 AND sellable_quantity <= quantity
+            ),
+            entry_trade_date TEXT NOT NULL,
+            entry_price_micros INTEGER NOT NULL CHECK (entry_price_micros > 0),
+            signal_atr_micros INTEGER NOT NULL CHECK (signal_atr_micros > 0),
+            stop_price_micros INTEGER NOT NULL CHECK (stop_price_micros > 0),
+            target_price_micros INTEGER NOT NULL CHECK (target_price_micros > 0),
+            holding_sessions INTEGER NOT NULL CHECK (holding_sessions >= 0),
+            payload_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (account, strategy_version)
+                REFERENCES strategy_accounts(account, strategy_version)
+        )
+        """,
+        """
+        CREATE TABLE simulation_adjustments (
+            id TEXT PRIMARY KEY,
+            lot_id TEXT REFERENCES simulation_lots(id),
+            source_event TEXT NOT NULL,
+            old_quantity INTEGER,
+            new_quantity INTEGER,
+            old_reference_price_micros INTEGER,
+            new_reference_price_micros INTEGER,
+            cash_delta_cents INTEGER NOT NULL DEFAULT 0,
+            payload_json TEXT NOT NULL,
+            content_sha256 TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE simulation_daily_equity (
+            account TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            cash_cents INTEGER NOT NULL,
+            market_value_cents INTEGER NOT NULL,
+            equity_cents INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (account, strategy_version, trade_date),
+            FOREIGN KEY (account, strategy_version)
+                REFERENCES strategy_accounts(account, strategy_version)
+        )
+        """,
+        """
+        CREATE INDEX ix_simulation_intents_account_state
+        ON simulation_intents(account, strategy_version, state, trigger_at)
+        """,
+        """
+        CREATE INDEX ix_simulation_lots_account_open
+        ON simulation_lots(account, strategy_version, quantity, full_code)
+        """,
+        """
+        CREATE INDEX ix_simulation_fills_account_date
+        ON simulation_fills(account, strategy_version, trade_date, side)
         """,
     ),
 }
