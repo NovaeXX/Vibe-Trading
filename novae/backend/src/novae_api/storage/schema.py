@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -324,6 +324,57 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_collector_batch_scopes_lookup
         ON collector_batch_scopes(dataset, scope_kind, scope_key, batch_id)
+        """,
+    ),
+    12: (
+        """
+        CREATE TABLE wencai_snapshots (
+            id TEXT PRIMARY KEY,
+            query_text TEXT NOT NULL,
+            signal_date TEXT NOT NULL,
+            source_timestamp TEXT NOT NULL,
+            freshness TEXT NOT NULL CHECK (freshness IN ('fresh','stale','unknown')),
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE quant_candidate_runs (
+            id TEXT PRIMARY KEY,
+            strategy_version TEXT NOT NULL,
+            signal_date TEXT NOT NULL,
+            security_master_snapshot_id TEXT NOT NULL,
+            bar_content_sha256 TEXT NOT NULL,
+            wencai_snapshot_id TEXT REFERENCES wencai_snapshots(id),
+            wencai_state TEXT NOT NULL CHECK (
+                wencai_state IN ('available','unavailable','disabled')
+            ),
+            inputs_json TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(strategy_version, signal_date)
+        )
+        """,
+        """
+        CREATE TABLE quant_candidates (
+            id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL REFERENCES quant_candidate_runs(id),
+            strategy_version TEXT NOT NULL,
+            account TEXT NOT NULL CHECK (
+                account IN ('rsi','market_stabilization','composite_69')
+            ),
+            signal_date TEXT NOT NULL,
+            full_code TEXT NOT NULL,
+            score REAL NOT NULL,
+            amount REAL NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(strategy_version, account, signal_date, full_code)
+        )
+        """,
+        """
+        CREATE INDEX ix_quant_candidates_run_rank
+        ON quant_candidates(run_id, score DESC, amount DESC, full_code ASC)
         """,
     ),
 }
