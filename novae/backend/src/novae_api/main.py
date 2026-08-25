@@ -20,6 +20,7 @@ from novae_api.api.routes.reports import router as reports_router
 from novae_api.api.routes.watchlists import router as watchlists_router
 from novae_api.config import get_settings
 from novae_api.services.auction_runtime import create_auction_runtime
+from novae_api.services.quant_runtime import create_quant_runtime
 
 settings = get_settings()
 
@@ -36,6 +37,12 @@ async def lifespan(application: FastAPI):
         application.state.auction_runtime = runtime
     if runtime is not None and settings.auction_runtime_enabled:
         runtime.start()
+    if settings.quant_runtime_enabled and not hasattr(application.state, "quant_runtime"):
+        application.state.quant_runtime = create_quant_runtime(
+            database_path=settings.database_path,
+            strategy_version=settings.quant_strategy_version,
+            shadow_mode=settings.quant_shadow_mode,
+        )
     try:
         yield
     finally:

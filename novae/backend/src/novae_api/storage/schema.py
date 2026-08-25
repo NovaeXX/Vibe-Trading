@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -507,6 +507,37 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         SET holding_sessions = 1,
             payload_json = json_set(payload_json, '$.holding_sessions', 1)
         WHERE holding_sessions = 0
+        """,
+    ),
+    15: (
+        """
+        CREATE TABLE quant_runtime_operations (
+            strategy_version TEXT NOT NULL,
+            phase TEXT NOT NULL CHECK (
+                phase IN ('close','open','realtime','day_end')
+            ),
+            trade_date TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (
+                state IN ('started','completed','degraded')
+            ),
+            result_json TEXT,
+            error_code TEXT,
+            owner_id TEXT NOT NULL,
+            lease_generation INTEGER NOT NULL CHECK (lease_generation > 0),
+            lease_until TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            completed_at TEXT,
+            PRIMARY KEY (strategy_version, phase, trade_date)
+        )
+        """,
+        """
+        CREATE TABLE simulation_lot_session_advances (
+            lot_id TEXT NOT NULL REFERENCES simulation_lots(id),
+            strategy_version TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (lot_id, strategy_version, trade_date)
+        )
         """,
     ),
 }

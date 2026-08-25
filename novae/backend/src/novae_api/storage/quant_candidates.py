@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 
 from novae_api.models.market import WencaiSnapshot
@@ -30,6 +30,17 @@ class QuantCandidateStore:
             if row is not None else None
         )
 
+    def candidate(self, candidate_id: str) -> QuantCandidate:
+        """Read one frozen candidate by its immutable identifier."""
+        with self.database.connection() as connection:
+            row = connection.execute(
+                "SELECT payload_json FROM quant_candidates WHERE id = ?",
+                (candidate_id,),
+            ).fetchone()
+        if row is None:
+            raise LookupError(candidate_id)
+        return QuantCandidate.model_validate_json(row["payload_json"])
+
     def candidates_for(
         self, signal_date: date, *, strategy_version: str = STRATEGY_VERSION
     ) -> list[QuantCandidate] | None:
@@ -56,8 +67,28 @@ class QuantCandidateStore:
         candidates: list[QuantCandidate],
         *,
         wencai: WencaiSnapshot | None,
+        operation_claim=None,
     ) -> list[QuantCandidate]:
         with self.database.transaction(immediate=True) as connection:
+            if operation_claim is not None:
+                row = connection.execute(
+                    """
+                    SELECT 1 FROM quant_runtime_operations
+                    WHERE strategy_version = ? AND phase = ? AND trade_date = ?
+                      AND owner_id = ? AND lease_generation = ?
+                      AND state = 'started' AND lease_until > ?
+                    """,
+                    (
+                        operation_claim.strategy_version,
+                        operation_claim.phase,
+                        operation_claim.trade_date.isoformat(),
+                        operation_claim.owner_id,
+                        operation_claim.lease_generation,
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                ).fetchone()
+                if row is None:
+                    raise RuntimeError("stale candidate-freeze operation claim")
             existing = connection.execute(
                 """
                 SELECT id FROM quant_candidate_runs

@@ -158,6 +158,13 @@ def test_quotes_merge_latest_rows_across_separate_collector_batches() -> None:
     assert set(result.data) == {"600000.SH", "000001.SZ"}
 
 
+def test_plugin_quote_batch_confirms_trading_day() -> None:
+    plugin = plugin_batch("quote", [quote_item("600000.SH", 10.12)])
+    service = QuantDataService(BatchSource(plugin))
+    assert service.plugin_trading_day(date(2026, 8, 25)) is True
+    assert service.plugin_trading_day(date(2026, 8, 26)) is False
+
+
 def test_fallback_fills_missing_common_fields_without_overwriting_plugin() -> None:
     plugin = plugin_batch("quote", [quote_item("600000.SH", 10.12)])
     fallback_quote = quote(9.8).model_copy(

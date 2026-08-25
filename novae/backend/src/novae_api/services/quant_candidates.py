@@ -75,6 +75,7 @@ class CandidateStore(Protocol):
         candidates: list[QuantCandidate],
         *,
         wencai: WencaiSnapshot | None,
+        operation_claim=None,
     ) -> list[QuantCandidate]: ...
 
 
@@ -116,6 +117,7 @@ class QuantCandidateService:
         sector_strength: Callable[[UniverseMember], float] | None = None,
         auction_strength: Callable[[UniverseMember, date], float] | None = None,
         max_eligible_symbols: int = 6_000,
+        strategy_version: str = STRATEGY_VERSION,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._security_master = security_master
@@ -131,6 +133,7 @@ class QuantCandidateService:
         if max_eligible_symbols < 1:
             raise ValueError("max eligible symbols must be positive")
         self._max_eligible_symbols = max_eligible_symbols
+        self._strategy_version = strategy_version
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     def _master_snapshot(self) -> SecurityMasterSnapshot:
@@ -144,9 +147,11 @@ class QuantCandidateService:
             raise TypeError("security master must expose its frozen snapshot")
         return snapshot
 
-    def generate(self, signal_date: date) -> list[QuantCandidate]:
+    def generate(
+        self, signal_date: date, *, operation_claim=None
+    ) -> list[QuantCandidate]:
         frozen = self._store.candidates_for(
-            signal_date, strategy_version=STRATEGY_VERSION
+            signal_date, strategy_version=self._strategy_version
         )
         if frozen is not None:
             return frozen
@@ -244,6 +249,7 @@ class QuantCandidateService:
         )
         run = QuantCandidateRun(
             id=run_id,
+            strategy_version=self._strategy_version,
             signal_date=signal_date,
             security_master_snapshot_id=master.snapshot_id,
             bar_content_sha256=bar_hash,
@@ -282,10 +288,13 @@ class QuantCandidateService:
             },
             created_at=created_at,
         )
+        freeze_options = {
+            "wencai": wencai if wencai_available else None,
+        }
+        if operation_claim is not None:
+            freeze_options["operation_claim"] = operation_claim
         return self._store.freeze(
-            run,
-            rank_candidates(candidates),
-            wencai=wencai if wencai_available else None,
+            run, rank_candidates(candidates), **freeze_options
         )
 
     @staticmethod
@@ -365,8 +374,8 @@ class QuantCandidateService:
                 ))
         return candidates
 
-    @staticmethod
     def _candidate(
+        self,
         member: UniverseMember,
         *,
         account: StrategyAccountKind,
@@ -379,13 +388,14 @@ class QuantCandidateService:
         created_at: datetime,
     ) -> QuantCandidate:
         identity = _canonical_hash({
-            "version": STRATEGY_VERSION,
+            "version": self._strategy_version,
             "account": account.value,
             "signalDate": signal_date.isoformat(),
             "fullCode": member.security.qualified,
         })
         return QuantCandidate(
             id=f"candidate-{identity[:32]}",
+            strategy_version=self._strategy_version,
             account=account,
             signal_date=signal_date,
             full_code=member.security.qualified,

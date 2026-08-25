@@ -18,7 +18,7 @@ class StrategyAccountKind(str, Enum):
 
 class QuantCandidate(ContractModel):
     id: str = Field(min_length=1, max_length=96)
-    strategy_version: Literal["a-stock-enhanced-v1.0.0"] = STRATEGY_VERSION
+    strategy_version: str = Field(default=STRATEGY_VERSION, min_length=1, max_length=64)
     account: StrategyAccountKind
     signal_date: date
     full_code: str = Field(pattern=r"^\d{6}\.(SH|SZ|BJ)$")
@@ -37,7 +37,7 @@ class QuantCandidate(ContractModel):
 
 class QuantCandidateRun(ContractModel):
     id: str = Field(min_length=1, max_length=96)
-    strategy_version: Literal["a-stock-enhanced-v1.0.0"] = STRATEGY_VERSION
+    strategy_version: str = Field(default=STRATEGY_VERSION, min_length=1, max_length=64)
     signal_date: date
     security_master_snapshot_id: str = Field(min_length=16, max_length=96)
     bar_content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")

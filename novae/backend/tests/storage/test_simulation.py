@@ -229,3 +229,16 @@ def test_t1_settlement_and_exit_fill_use_sellable_quantity(tmp_path) -> None:
     assert lot.quantity == 0
     assert lot.sellable_quantity == 0
     assert store.account(StrategyAccountKind.RSI).cash == Decimal("100089.00")
+
+
+def test_holding_session_advance_is_idempotent_per_trade_date(tmp_path) -> None:
+    store = seeded(tmp_path)
+    store.create_intent(buy_intent())
+    store.record_fill(buy_fill())
+
+    first = store.advance_holding_sessions(date(2026, 8, 27))
+    second = store.advance_holding_sessions(date(2026, 8, 27))
+
+    assert first[0].holding_sessions == 2
+    assert second == []
+    assert store.lot("lot-1").holding_sessions == 2

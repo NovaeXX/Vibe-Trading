@@ -30,6 +30,14 @@ class ChinaTradingCalendar:
     def is_trading_day(self, day: date) -> bool:
         return bool(self._calendar.is_session(day.isoformat()))
 
+    def next_trading_day(self, day: date) -> date:
+        """Return the first exchange session after a calendar date."""
+        if self.is_trading_day(day):
+            return self._calendar.next_session(day.isoformat()).date()
+        return self._calendar.date_to_session(
+            day.isoformat(), direction="next"
+        ).date()
+
     def inspect(self, as_of: datetime) -> TradingMoment:
         require_timezone(as_of)
         local_time = as_of.astimezone(SHANGHAI_TZ)

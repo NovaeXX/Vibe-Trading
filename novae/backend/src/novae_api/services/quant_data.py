@@ -102,6 +102,24 @@ class QuantDataService:
         latest = self._batches.latest(dataset)
         return [latest] if latest is not None else []
 
+    def plugin_trading_day(self, day: date) -> bool:
+        """Confirm a session when any plugin quote explicitly carries its date."""
+        for batch in self._batches_for(CollectorDataset.QUOTE):
+            if batch.provenance.source != "tonghuasun_plugin":
+                continue
+            for row in batch.items:
+                _, values, provenance = self._row_parts(row)
+                quote_day = _date(
+                    values.get("tradeDate") or values.get("trade_date")
+                )
+                source_time = _aware_datetime(provenance.get("sourceTimestamp"))
+                if quote_day == day and (
+                    source_time is None
+                    or source_time.astimezone(SHANGHAI_TZ).date() == day
+                ):
+                    return True
+        return False
+
     def _batches_for_symbols(
         self, dataset: CollectorDataset, symbols: Sequence[AStockSymbol]
     ):

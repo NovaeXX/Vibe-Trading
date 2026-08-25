@@ -36,6 +36,7 @@ def _price(value: float | Decimal) -> Decimal:
 
 class FeeSchedule(ContractModel):
     """Versionable A-share fee inputs used by deterministic sizing."""
+    effective_from: date = date(2000, 1, 1)
     commission_rate: Decimal = Field(
         default=Decimal("0.0003"), ge=0, le=1, decimal_places=8
     )
@@ -76,6 +77,27 @@ class FeeSchedule(ContractModel):
             + gross * self.transfer_fee_rate
             + gross * self.stamp_duty_rate
         )
+
+
+def select_fee_schedule(
+    schedules: list[FeeSchedule] | tuple[FeeSchedule, ...], trade_date: date
+) -> FeeSchedule:
+    """Select the latest fee schedule effective on a trade date.
+
+    Args:
+        schedules: Versioned fee records.
+        trade_date: Simulated execution date.
+
+    Returns:
+        Most recent applicable schedule.
+
+    Raises:
+        LookupError: If no schedule is effective yet.
+    """
+    eligible = [item for item in schedules if item.effective_from <= trade_date]
+    if not eligible:
+        raise LookupError(f"no fee schedule for {trade_date.isoformat()}")
+    return max(eligible, key=lambda item: item.effective_from)
 
 
 @dataclass(frozen=True, slots=True)

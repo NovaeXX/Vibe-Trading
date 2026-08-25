@@ -51,6 +51,10 @@ class SimulationLimitExceeded(SimulationLedgerError):
     pass
 
 
+class StaleOperationClaim(SimulationLedgerError):
+    pass
+
+
 def _canonical_bytes(value) -> bytes:
     return json.dumps(
         value,
@@ -144,10 +148,52 @@ class SimulationStore:
         account: StrategyAccountKind,
         *,
         strategy_version: str = STRATEGY_VERSION,
+        trade_date: date | None = None,
     ) -> StrategyAccount:
         with self.database.connection() as connection:
             row = self._account_row(connection, account, strategy_version)
-        return self._account_model(row)
+            open_rows = connection.execute(
+                """
+                SELECT l.full_code, c.payload_json
+                FROM simulation_lots l
+                JOIN quant_candidates c ON c.id = l.candidate_id
+                WHERE l.account = ? AND l.strategy_version = ? AND l.quantity > 0
+                """,
+                (account.value, strategy_version),
+            ).fetchall()
+            daily_count = 0
+            if trade_date is not None:
+                daily_count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM simulation_fills
+                    WHERE account = ? AND strategy_version = ?
+                      AND side = 'buy' AND trade_date = ?
+                    """,
+                    (account.value, strategy_version, trade_date.isoformat()),
+                ).fetchone()["count"]
+            equity_row = connection.execute(
+                """
+                SELECT equity_cents FROM simulation_daily_equity
+                WHERE account = ? AND strategy_version = ?
+                ORDER BY trade_date DESC LIMIT 1
+                """,
+                (account.value, strategy_version),
+            ).fetchone()
+        industries: dict[str, int] = {}
+        for open_row in open_rows:
+            industry = QuantCandidate.model_validate_json(
+                open_row["payload_json"]
+            ).industry
+            if industry is not None:
+                industries[industry] = industries.get(industry, 0) + 1
+        return self._account_model(row).model_copy(update={
+            "equity": _money(equity_row["equity_cents"])
+            if equity_row is not None else None,
+            "open_symbols": sorted({open_row["full_code"] for open_row in open_rows}),
+            "position_count": len(open_rows),
+            "daily_entry_count": daily_count,
+            "industry_position_counts": industries,
+        })
 
     def debit(
         self,
@@ -197,18 +243,33 @@ class SimulationStore:
             )
         return self.account(account, strategy_version=strategy_version)
 
-    def create_intent(self, intent: SimulationIntent) -> SimulationIntent:
-        return self._create_intent(intent, required_side=FillSide.BUY)
+    def create_intent(
+        self, intent: SimulationIntent, *, operation_claim=None
+    ) -> SimulationIntent:
+        return self._create_intent(
+            intent, required_side=FillSide.BUY,
+            operation_claim=operation_claim,
+        )
 
-    def request_exit(self, intent: SimulationIntent) -> SimulationIntent:
-        return self._create_intent(intent, required_side=FillSide.SELL)
+    def request_exit(
+        self, intent: SimulationIntent, *, operation_claim=None
+    ) -> SimulationIntent:
+        return self._create_intent(
+            intent, required_side=FillSide.SELL,
+            operation_claim=operation_claim,
+        )
 
     def _create_intent(
-        self, intent: SimulationIntent, *, required_side: FillSide
+        self,
+        intent: SimulationIntent,
+        *,
+        required_side: FillSide,
+        operation_claim=None,
     ) -> SimulationIntent:
         if intent.side is not required_side:
             raise ValueError(f"intent must be {required_side.value}")
         with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
             existing = connection.execute(
                 "SELECT payload_json FROM simulation_intents WHERE id = ?",
                 (intent.id,),
@@ -261,10 +322,13 @@ class SimulationStore:
             )
         return intent
 
-    def record_fill(self, fill: SimulationFill) -> SimulationLot:
+    def record_fill(
+        self, fill: SimulationFill, *, operation_claim=None
+    ) -> SimulationLot:
         if fill.side is not FillSide.BUY:
             raise ValueError("record_fill only accepts buy fills")
         with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
             existing = self._existing_fill(connection, fill)
             if existing is not None:
                 return self._lot_model(self._lot_row(connection, fill.lot_id))
@@ -331,10 +395,13 @@ class SimulationStore:
             self._set_intent_filled(connection, intent, fill.source_timestamp)
             return lot
 
-    def record_exit_fill(self, fill: SimulationFill) -> SimulationLot:
+    def record_exit_fill(
+        self, fill: SimulationFill, *, operation_claim=None
+    ) -> SimulationLot:
         if fill.side is not FillSide.SELL:
             raise ValueError("record_exit_fill only accepts sell fills")
         with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
             existing = self._existing_fill(connection, fill)
             if existing is not None:
                 return self._lot_model(self._lot_row(connection, fill.lot_id))
@@ -366,17 +433,25 @@ class SimulationStore:
             self._set_intent_filled(connection, intent, fill.source_timestamp)
             return updated
 
-    def settle_t1(self, trade_date: date) -> list[SimulationLot]:
+    def settle_t1(
+        self,
+        trade_date: date,
+        *,
+        strategy_version: str = STRATEGY_VERSION,
+        operation_claim=None,
+    ) -> list[SimulationLot]:
         settled: list[SimulationLot] = []
         now = datetime.now(timezone.utc)
         with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
             rows = connection.execute(
                 """
                 SELECT * FROM simulation_lots
-                WHERE quantity > sellable_quantity AND entry_trade_date < ?
+                WHERE strategy_version = ?
+                  AND quantity > sellable_quantity AND entry_trade_date < ?
                 ORDER BY id
                 """,
-                (trade_date.isoformat(),),
+                (strategy_version, trade_date.isoformat()),
             ).fetchall()
             for row in rows:
                 lot = self._lot_model(row).model_copy(
@@ -385,6 +460,213 @@ class SimulationStore:
                 self._update_lot(connection, lot, now)
                 settled.append(lot)
         return settled
+
+    def list_accounts(
+        self, *, strategy_version: str = STRATEGY_VERSION
+    ) -> list[StrategyAccount]:
+        """Return snapshots for all three isolated strategy accounts."""
+        return [
+            self.account(account, strategy_version=strategy_version)
+            for account in StrategyAccountKind
+        ]
+
+    def list_intents(
+        self,
+        *,
+        strategy_version: str = STRATEGY_VERSION,
+        execute_date: date | None = None,
+        side: FillSide | None = None,
+        states: set[IntentState] | None = None,
+    ) -> list[SimulationIntent]:
+        """List intents filtered by version, session, side, and state."""
+        clauses = ["strategy_version = ?"]
+        params: list[object] = [strategy_version]
+        if execute_date is not None:
+            clauses.append("substr(trigger_at, 1, 10) = ?")
+            params.append(execute_date.isoformat())
+        if side is not None:
+            clauses.append("side = ?")
+            params.append(side.value)
+        if states:
+            placeholders = ",".join("?" for _ in states)
+            clauses.append(f"state IN ({placeholders})")
+            params.extend(sorted(item.value for item in states))
+        with self.database.connection() as connection:
+            where_clause = " AND ".join(clauses)
+            rows = connection.execute(
+                "SELECT payload_json FROM simulation_intents "
+                f"WHERE {where_clause} ORDER BY trigger_at, id",
+                params,
+            ).fetchall()
+        return [SimulationIntent.model_validate_json(row["payload_json"]) for row in rows]
+
+    def list_fills(
+        self, *, strategy_version: str = STRATEGY_VERSION
+    ) -> list[SimulationFill]:
+        """List immutable fills for one strategy version."""
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT payload_json FROM simulation_fills
+                WHERE strategy_version = ? ORDER BY trade_date, source_timestamp, id
+                """,
+                (strategy_version,),
+            ).fetchall()
+        return [SimulationFill.model_validate_json(row["payload_json"]) for row in rows]
+
+    def list_lots(
+        self, *, strategy_version: str = STRATEGY_VERSION, open_only: bool = True
+    ) -> list[SimulationLot]:
+        """List open or historical lots for one strategy version."""
+        condition = " AND quantity > 0" if open_only else ""
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM simulation_lots WHERE strategy_version = ?{condition} ORDER BY id",
+                (strategy_version,),
+            ).fetchall()
+        return [self._lot_model(row) for row in rows]
+
+    def update_intent(
+        self,
+        intent_id: str,
+        *,
+        state: IntentState,
+        reason: str,
+        updated_at: datetime,
+        requested_quantity: int | None = None,
+        operation_claim=None,
+    ) -> SimulationIntent:
+        """Persist an allowed intent state transition and optional sizing."""
+        with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
+            row = connection.execute(
+                "SELECT payload_json FROM simulation_intents WHERE id = ?",
+                (intent_id,),
+            ).fetchone()
+            if row is None:
+                raise LookupError(intent_id)
+            current = SimulationIntent.model_validate_json(row["payload_json"])
+            updated = current.model_copy(update={
+                "state": state,
+                "reason": reason,
+                "updated_at": updated_at,
+                "requested_quantity": requested_quantity or current.requested_quantity,
+            })
+            connection.execute(
+                """
+                UPDATE simulation_intents
+                SET state = ?, reason = ?, requested_quantity = ?, payload_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    updated.state.value,
+                    updated.reason,
+                    updated.requested_quantity,
+                    updated.model_dump_json(),
+                    updated_at.isoformat(),
+                    intent_id,
+                ),
+            )
+        return updated
+
+    def advance_holding_sessions(
+        self,
+        trade_date: date,
+        *,
+        strategy_version: str = STRATEGY_VERSION,
+        operation_claim=None,
+    ) -> list[SimulationLot]:
+        """Advance each open lot once for a distinct trading session."""
+        now = datetime.now(timezone.utc)
+        updated: list[SimulationLot] = []
+        with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
+            rows = connection.execute(
+                """
+                SELECT * FROM simulation_lots
+                WHERE strategy_version = ? AND quantity > 0 AND entry_trade_date < ?
+                ORDER BY id
+                """,
+                (strategy_version, trade_date.isoformat()),
+            ).fetchall()
+            for row in rows:
+                inserted = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO simulation_lot_session_advances (
+                        lot_id, strategy_version, trade_date, created_at
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        row["id"], strategy_version,
+                        trade_date.isoformat(), now.isoformat(),
+                    ),
+                )
+                if inserted.rowcount == 0:
+                    continue
+                lot = self._lot_model(row).model_copy(
+                    update={"holding_sessions": row["holding_sessions"] + 1}
+                )
+                self._update_lot(connection, lot, now)
+                updated.append(lot)
+        return updated
+
+    def record_daily_equity(
+        self,
+        account: StrategyAccountKind,
+        trade_date: date,
+        *,
+        market_value: Decimal,
+        strategy_version: str = STRATEGY_VERSION,
+        operation_claim=None,
+    ) -> None:
+        """Upsert a daily account-equity snapshot from verified valuation."""
+        snapshot = self.account(account, strategy_version=strategy_version)
+        equity = snapshot.cash + market_value
+        payload = {
+            "account": account.value,
+            "strategyVersion": strategy_version,
+            "tradeDate": trade_date.isoformat(),
+            "cash": str(snapshot.cash),
+            "marketValue": str(market_value),
+            "equity": str(equity),
+        }
+        with self.database.transaction(immediate=True) as connection:
+            self._assert_operation_claim(connection, operation_claim)
+            connection.execute(
+                """
+                INSERT INTO simulation_daily_equity (
+                    account, strategy_version, trade_date, cash_cents,
+                    market_value_cents, equity_cents, payload_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account, strategy_version, trade_date) DO UPDATE SET
+                    cash_cents=excluded.cash_cents,
+                    market_value_cents=excluded.market_value_cents,
+                    equity_cents=excluded.equity_cents,
+                    payload_json=excluded.payload_json,
+                    created_at=excluded.created_at
+                """,
+                (
+                    account.value, strategy_version, trade_date.isoformat(),
+                    _cents(snapshot.cash), _cents(market_value, round_gross=True),
+                    _cents(equity, round_gross=True),
+                    json.dumps(payload, ensure_ascii=False, sort_keys=True),
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+
+    def daily_equity(
+        self, *, strategy_version: str = STRATEGY_VERSION
+    ) -> list[dict]:
+        """Read daily account-equity snapshots in deterministic order."""
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT payload_json FROM simulation_daily_equity
+                WHERE strategy_version = ? ORDER BY trade_date, account
+                """,
+                (strategy_version,),
+            ).fetchall()
+        return [json.loads(row["payload_json"]) for row in rows]
 
     def intent(self, intent_id: str) -> SimulationIntent:
         with self.database.connection() as connection:
@@ -612,3 +894,26 @@ class SimulationStore:
                 strategy_version,
             ),
         )
+
+    @staticmethod
+    def _assert_operation_claim(connection, claim) -> None:
+        if claim is None:
+            return
+        row = connection.execute(
+            """
+            SELECT 1 FROM quant_runtime_operations
+            WHERE strategy_version = ? AND phase = ? AND trade_date = ?
+              AND owner_id = ? AND lease_generation = ? AND state = 'started'
+              AND lease_until > ?
+            """,
+            (
+                claim.strategy_version, claim.phase,
+                claim.trade_date.isoformat(), claim.owner_id,
+                claim.lease_generation,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        ).fetchone()
+        if row is None:
+            raise StaleOperationClaim(
+                f"stale operation claim: {claim.phase}/{claim.trade_date}"
+            )
