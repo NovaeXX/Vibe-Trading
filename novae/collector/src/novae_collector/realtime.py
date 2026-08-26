@@ -319,6 +319,13 @@ class RealtimeCollector:
             while True:
                 plan = self.subscription_provider()
                 self._current_codes = plan.codes
+                if not plan.codes:
+                    if first_connection or self.rest_backfill_requested:
+                        await self._perform_backfill(plan)
+                    first_connection = False
+                    attempt = 0
+                    await asyncio.sleep(5)
+                    continue
                 try:
                     async with connector(
                         self.ws_url,
