@@ -22,6 +22,7 @@ REALTIME_FIELDS = (
     "limit_up", "limit_down",
 )
 RECONNECT_DELAYS = (1, 2, 5, 10, 30)
+IDLE_HEARTBEAT_SECONDS = 60
 FULL_CODE = re.compile(r"^\d{6}\.(SH|SZ|BJ)$")
 
 
@@ -164,6 +165,7 @@ class RealtimeCollector:
         self.rest_backfill_requested = False
         self.dropped_count = 0
         self._last_backfill_attempt = 0.0
+        self._last_idle_heartbeat_at: float | None = None
         self._current_codes: tuple[str, ...] = ()
 
     @property
@@ -320,8 +322,10 @@ class RealtimeCollector:
                 plan = self.subscription_provider()
                 self._current_codes = plan.codes
                 if not plan.codes:
-                    if first_connection or self.rest_backfill_requested:
-                        await self._perform_backfill(plan)
+                    await self.maintain_idle_plan(
+                        plan,
+                        force=first_connection or self.rest_backfill_requested,
+                    )
                     first_connection = False
                     attempt = 0
                     await asyncio.sleep(5)
@@ -399,6 +403,22 @@ class RealtimeCollector:
             },
             "timestampUtc": self.clock().isoformat(),
         }]))
+
+    async def maintain_idle_plan(
+        self, plan: SubscriptionPlan, *, force: bool = False
+    ) -> bool:
+        """Publish a lightweight health batch while no securities need WS data."""
+        now = self.monotonic()
+        if (
+            not force
+            and self._last_idle_heartbeat_at is not None
+            and now - self._last_idle_heartbeat_at < IDLE_HEARTBEAT_SECONDS
+        ):
+            return False
+        completed = await self._perform_backfill(plan)
+        if completed:
+            self._last_idle_heartbeat_at = now
+        return completed
 
     async def _perform_backfill(self, plan: SubscriptionPlan) -> bool:
         self._last_backfill_attempt = self.monotonic()

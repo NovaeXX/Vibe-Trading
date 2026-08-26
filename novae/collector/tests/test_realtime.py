@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -188,3 +189,24 @@ def test_subscription_request_matches_plugin_protocol():
     assert request["maxItems"] == 100
     assert request["waitTimeoutMs"] == 15_000
     assert request["heartbeatMs"] == 15_000
+
+
+def test_empty_subscription_plan_emits_periodic_health_heartbeat():
+    current = [0.0]
+    instance = collector(monotonic=lambda: current[0])
+    plan = SubscriptionPlanner().plan(exits=[], positions=[], candidates=[])
+
+    assert asyncio.run(instance.maintain_idle_plan(plan, force=True)) is True
+    assert len(instance.uploader.batches) == 1
+
+    current[0] = 59.0
+    assert asyncio.run(instance.maintain_idle_plan(plan)) is False
+    assert len(instance.uploader.batches) == 1
+
+    current[0] = 60.0
+    assert asyncio.run(instance.maintain_idle_plan(plan)) is True
+    assert len(instance.uploader.batches) == 2
+    assert instance.uploader.batches[-1].items[0]["control"] == {
+        "restBackfillCompleted": True,
+        "codes": [],
+    }
