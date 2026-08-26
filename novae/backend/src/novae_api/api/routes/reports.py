@@ -163,30 +163,17 @@ def generate_daily_report(
 
 @router.post("/reports/daily/ensure", response_model=DailyReportReadResponse)
 def ensure_daily_report(
-    payload: DailyReportGenerateRequest | None = None,
-    session: ResolvedSession = Depends(require_connected),
+    session: ResolvedSession | None = Depends(resolve_request_session),
     service: DailyReportService = Depends(get_daily_report_service),
     jobs: RankingJobService = Depends(get_ranking_job_service),
-    runtime: ModelRuntime = Depends(get_model_runtime),
 ) -> DailyReportReadResponse:
-    model = _resolve_model(session, payload, runtime)
-    refresh_job = jobs.get_latest_job(_daily_job_kind(session.owner_id))
-    refresh_needed = service.needs_refresh(
-        session.owner_id,
-        analysis_expected=True,
-    )
-    if refresh_needed:
-        refresh_job = _trigger_report(
-            owner_id=session.owner_id,
-            service=service,
-            jobs=jobs,
-            model=model,
-        )
-    report = service.latest(session.owner_id)
+    owner_id = _owner_id(session)
+    refresh_job = jobs.get_latest_job(_daily_job_kind(owner_id))
+    report = service.latest(owner_id)
     return DailyReportReadResponse(
         report=report,
         refresh_job=refresh_job,
-        message="正在根据最新新闻生成日报" if refresh_needed else None,
+        message=None if report is not None else "每日日报尚未生成",
     )
 
 

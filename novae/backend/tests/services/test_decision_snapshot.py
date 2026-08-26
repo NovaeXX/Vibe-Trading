@@ -137,7 +137,10 @@ def test_decision_snapshot_keeps_working_when_fund_flow_is_unavailable() -> None
 
     result = service.snapshot("600000")
 
+    assert result.score is not None
     assert result.dimension_scores["fund_flow"] is None
+    assert result.dimension_statuses["fund_flow"] == "资金流评分暂不可用"
+    assert result.dimension_statuses["historical_performance"] == "样本不足"
     assert "资金流评分暂不可用" in result.warnings
 
 def test_batch_keeps_successful_stocks_when_one_symbol_is_invalid() -> None:

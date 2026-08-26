@@ -5,6 +5,7 @@ import { FilterBar } from "../components/ranking/FilterBar";
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { MarketStatusBar } from "../components/market/MarketStatusBar";
 import { StockDrawer } from "../components/stock/StockDrawer";
 import { WatchButton } from "../components/watchlist/WatchButton";
@@ -13,8 +14,16 @@ import { useRankingPreferences } from "../hooks/useRankingPreferences";
 import { useRadarMode, type RadarMode } from "../hooks/useRadarMode";
 import { useVisibleQuotes } from "../hooks/useVisibleQuotes";
 import {
+  auctionDetailPreview,
+  auctionObservationDetailPreview,
+  auctionPerformancePreview,
+  auctionStagePreview,
+  resolveAuctionDemo,
+} from "../dev/auctionStagePreview";
+import {
   type AuctionDetailLoader,
   type AuctionLoader,
+  type AuctionObservationDetailLoader,
   type AuctionPerformanceLoader,
   type AuctionRefreshLoader,
   getLiveQuotes,
@@ -43,6 +52,7 @@ import { AuctionBoardPage } from "./AuctionBoard";
 const radarMobileLayout: MobileRankingLayout<RadarRow> = {
   primaryColumnIds: ["score", "price", "entry"],
   secondaryColumnId: "sector",
+  mobileLabels: { score: "短线分" },
 };
 
 interface RadarPageProps {
@@ -57,6 +67,7 @@ interface RadarPageProps {
   loadAuction?: AuctionLoader;
   loadAuctionPerformance?: AuctionPerformanceLoader;
   loadAuctionDetail?: AuctionDetailLoader;
+  loadAuctionObservationDetail?: AuctionObservationDetailLoader;
   refreshAuction?: AuctionRefreshLoader;
 }
 
@@ -136,7 +147,7 @@ function TrendRadarPage({
         label: "股票",
         width: 190,
         stickyLeft: 64,
-        render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.exchange} · {row.code}</span><WatchButton stock={row} source="radar" /></div></div>,
+        render: (row) => <StockIdentity name={row.name} code={`${row.exchange} · ${row.code}`} action={<WatchButton stock={row} source="radar" />} />,
       },
       {
         id: "price",
@@ -212,7 +223,7 @@ function TrendRadarPage({
         onRefresh={() => void feed.refresh()}
         onOpenSettings={onOpenSettings}
       />
-      <main className="workspace-content ranking-page">
+      <main className="workspace-content ranking-page" data-list-scrolled={preferences.scrollOffset > 8}>
         {modeTabs}
         <header className="ranking-heading">
           <div><p>短周期 · 未来 1-5 个交易日</p><h1>实时雷达</h1></div>
@@ -309,15 +320,29 @@ function RadarModeTabs({ mode, onChange }: { mode: RadarMode; onChange: (mode: R
 
 export function RadarPage(props: RadarPageProps) {
   const { mode, setMode } = useRadarMode();
-  const modeTabs = <RadarModeTabs mode={mode} onChange={setMode} />;
+  const demoPhase = resolveAuctionDemo(window.location.search, import.meta.env.DEV);
+  const demoLoaders = useMemo(() => {
+    if (!demoPhase) return null;
+    const snapshot = auctionStagePreview(demoPhase);
+    const performance = auctionPerformancePreview();
+    return {
+      ranking: async () => snapshot,
+      performance: async () => performance,
+      detail: async (code: string) => auctionDetailPreview(code),
+      observationDetail: async (code: string) => auctionObservationDetailPreview(code),
+    };
+  }, [demoPhase]);
+  const activeMode: RadarMode = demoLoaders ? "auction" : mode;
+  const modeTabs = <RadarModeTabs mode={activeMode} onChange={setMode} />;
 
-  if (mode === "auction") {
+  if (activeMode === "auction") {
     return (
       <AuctionBoardPage
         modeTabs={modeTabs}
-        loadAuction={props.loadAuction}
-        loadPerformance={props.loadAuctionPerformance}
-        loadDetail={props.loadAuctionDetail}
+        loadAuction={demoLoaders?.ranking ?? props.loadAuction}
+        loadPerformance={demoLoaders?.performance ?? props.loadAuctionPerformance}
+        loadDetail={demoLoaders?.detail ?? props.loadAuctionDetail}
+        loadObservationDetail={demoLoaders?.observationDetail ?? props.loadAuctionObservationDetail}
         loadKline={props.loadKline}
         refreshAuction={props.refreshAuction}
         onOpenSettings={props.onOpenSettings}

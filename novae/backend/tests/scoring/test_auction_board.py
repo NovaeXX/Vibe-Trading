@@ -104,6 +104,144 @@ def test_missing_final_snapshot_marks_dimension_missing() -> None:
     ) is AuctionFormalState.INCOMPLETE
 
 
+def test_real_final_auction_scores_without_sector_change() -> None:
+    result = score_auction_candidate(
+        replace(score_input(), sector_change_pct=None)
+    )
+
+    assert result.final_auction is not None
+    assert "final_auction" not in result.missing_reasons
+    assert result.coverage_pct < 100
+    assert result.auxiliary_missing_reasons["final_auction_relative"]
+
+
+def test_popularity_never_contributes_more_than_ten_points() -> None:
+    original = score_input()
+    candidate = original.candidate.model_copy(
+        update={
+            "popularity_rank": 1,
+            "popularity_heat": 9_999_999,
+            "popularity_rank_change": 50,
+            "popularity_tag": "15天11板",
+        }
+    )
+
+    result = score_auction_candidate(
+        replace(
+            original,
+            candidate=candidate,
+            popularity_rank=1,
+            popularity_heat=9_999_999,
+            popularity_rank_change=50,
+            popularity_tag="15天11板",
+        )
+    )
+
+    assert result.popularity_fund <= 10
+    assert result.inputs["popularity_rank"] == 1
+
+
+def test_auxiliary_popularity_absence_does_not_make_formal_signal_incomplete() -> None:
+    result = score_auction_candidate(
+        replace(
+            score_input(),
+            hot_rank=None,
+            hot_rank_change=None,
+            recent_main_net_ratio=None,
+            institutional_net=None,
+        )
+    )
+
+    assert result.popularity_fund is None
+    assert result.coverage_pct < 100
+    assert classify_formal_state(
+        result,
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is not AuctionFormalState.INCOMPLETE
+
+
+def test_blocked_and_untradeable_precede_final_auction_completeness() -> None:
+    incomplete = score_auction_candidate(replace(score_input(), final_auction=None))
+
+    assert classify_formal_state(
+        incomplete,
+        risk_gate=RiskGate.BLOCKED,
+        complete=False,
+    ) is AuctionFormalState.BLOCKED
+    assert classify_formal_state(
+        incomplete,
+        risk_gate=RiskGate.PASSED,
+        complete=False,
+        tradeable=False,
+    ) is AuctionFormalState.UNTRADEABLE
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "missing_key"),
+    [
+        ("yesterday_amount", None, "final_auction_amount_ratio"),
+        ("yesterday_amount", 0, "final_auction_amount_ratio"),
+        ("float_shares", None, "final_auction_volume_ratio"),
+        ("float_shares", 0, "final_auction_volume_ratio"),
+    ],
+)
+def test_missing_final_auction_comparison_bases_keep_price_evidence(
+    field: str,
+    replacement: float | None,
+    missing_key: str,
+) -> None:
+    result = score_auction_candidate(
+        replace(score_input(), **{field: replacement})
+    )
+
+    assert result.final_auction is not None
+    assert result.final_auction > 0
+    assert missing_key in result.auxiliary_missing_reasons
+    assert not result.critical_missing_reasons
+    assert result.coverage_pct < 100
+    assert classify_formal_state(
+        result,
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is not AuctionFormalState.INCOMPLETE
+
+
+def test_missing_auxiliary_sector_does_not_raise_or_trigger() -> None:
+    result = score_auction_candidate(
+        replace(
+            score_input(),
+            sector_return_pct=None,
+            market_median_pct=None,
+            sector_main_net_ratio=None,
+            theme_limit_count=None,
+            sector_leader_rank=None,
+        )
+    )
+
+    assert result.sector_strength is None
+    assert classify_formal_state(
+        result,
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is not AuctionFormalState.TRIGGERED
+
+
+def test_sector_and_fund_dimensions_use_available_subcomponents() -> None:
+    result = score_auction_candidate(
+        replace(
+            score_input(),
+            sector_main_net_ratio=None,
+            hot_rank=None,
+            hot_rank_change=None,
+            institutional_net=None,
+        )
+    )
+
+    assert result.sector_strength is not None
+    assert result.popularity_fund is not None
+
+
 def test_risk_gate_precedes_high_score() -> None:
     result = score_auction_candidate(score_input())
 
@@ -125,14 +263,33 @@ def test_formal_thresholds_are_deterministic() -> None:
     assert classify_formal_state(
         result.model_copy(
             update={
-                "total": 67,
-                "market_sentiment": 12,
-                "sector_strength": 12,
+                "total": 58,
+                "market_sentiment": 10,
+                "sector_strength": 8,
                 "previous_board": 16,
-                "final_auction": 18,
-                "popularity_fund": 9,
+                "final_auction": 17,
+                "popularity_fund": 7,
+            }
+        ),
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is AuctionFormalState.TRIGGERED
+    assert classify_formal_state(
+        result.model_copy(
+            update={
+                "total": 52,
+                "market_sentiment": 10,
+                "sector_strength": 8,
+                "previous_board": 14,
+                "final_auction": 14,
+                "popularity_fund": 6,
             }
         ),
         risk_gate=RiskGate.PASSED,
         complete=True,
     ) is AuctionFormalState.CONFIRM_OPEN
+    assert classify_formal_state(
+        result.model_copy(update={"total": 51.99, "final_auction": 14}),
+        risk_gate=RiskGate.PASSED,
+        complete=True,
+    ) is AuctionFormalState.WEAK

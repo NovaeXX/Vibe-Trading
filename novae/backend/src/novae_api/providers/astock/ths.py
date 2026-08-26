@@ -9,6 +9,7 @@ from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.providers.base import ProviderResult, SourceTimeout, SourceUnavailable
 
 THS_HOT_URL = "http://zx.10jqka.com.cn/event/api/getharden/date/{date}/orderby/date/orderway/desc/charset/GBK/"
+THS_POPULARITY_URL = "https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
@@ -26,6 +27,18 @@ class HotReason(ContractModel):
     turnover: float | None = None
     amount: float | None = None
     large_order_net: float | None = None
+
+
+class ThsPopularityItem(ContractModel):
+    code: str = Field(min_length=6, max_length=6)
+    exchange: str
+    name: str = Field(min_length=1)
+    rank: int = Field(ge=1)
+    heat: float | None = Field(default=None, ge=0)
+    rank_change: int | None = None
+    pct: float | None = None
+    popularity_tag: str | None = None
+    concepts: list[str] = Field(default_factory=list)
 
 
 def _number(value) -> float | None:
@@ -101,6 +114,81 @@ class ThsProvider:
             )
         return ProviderResult(
             source=self.name,
+            as_of=datetime.now(timezone.utc),
+            data=rows,
+        )
+
+    def fetch_popularity(
+        self,
+        period: str = "day",
+    ) -> ProviderResult[list[ThsPopularityItem]]:
+        if period not in {"hour", "day"}:
+            raise ValueError("THS popularity period must be hour or day")
+        try:
+            response = self._client.get(
+                THS_POPULARITY_URL,
+                params={
+                    "stock_type": "a",
+                    "type": period,
+                    "list_type": "normal",
+                },
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.TimeoutException as error:
+            raise SourceTimeout("ths popularity request timed out") from error
+        except (httpx.HTTPError, ValueError) as error:
+            raise SourceUnavailable(f"ths popularity request failed: {error}") from error
+        if not isinstance(payload, dict) or str(payload.get("status_code")) != "0":
+            raise SourceUnavailable(
+                f"ths popularity upstream error: {payload.get('status_msg', '') if isinstance(payload, dict) else 'invalid payload'}"
+            )
+        data = payload.get("data")
+        raw_rows = data.get("stock_list") if isinstance(data, dict) else None
+        if not isinstance(raw_rows, list):
+            raise SourceUnavailable("ths popularity payload has no stock list")
+
+        rows: list[ThsPopularityItem] = []
+        for raw in raw_rows:
+            if not isinstance(raw, dict):
+                continue
+            try:
+                symbol = normalize_symbol(str(raw.get("code") or ""))
+                rank = int(raw.get("order"))
+            except (TypeError, ValueError):
+                continue
+            name = str(raw.get("name") or "").strip()
+            if not name:
+                continue
+            tag = raw.get("tag") if isinstance(raw.get("tag"), dict) else {}
+            concepts = tag.get("concept_tag")
+            rows.append(
+                ThsPopularityItem(
+                    code=symbol.code,
+                    exchange=symbol.exchange.value,
+                    name=name,
+                    rank=rank,
+                    heat=_number(raw.get("rate")),
+                    rank_change=(
+                        int(raw["hot_rank_chg"])
+                        if raw.get("hot_rank_chg") not in (None, "")
+                        else None
+                    ),
+                    pct=_number(raw.get("rise_and_fall")),
+                    popularity_tag=str(tag.get("popularity_tag") or "").strip() or None,
+                    concepts=[
+                        str(item).strip()
+                        for item in concepts
+                        if str(item).strip()
+                    ]
+                    if isinstance(concepts, list)
+                    else [],
+                )
+            )
+        rows.sort(key=lambda item: (item.rank, item.code))
+        return ProviderResult(
+            source="ths_popularity",
             as_of=datetime.now(timezone.utc),
             data=rows,
         )

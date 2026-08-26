@@ -12,8 +12,10 @@ class FakeQuoteProvider:
 
     def __init__(self, quote: Quote) -> None:
         self.quote = quote
+        self.calls = 0
 
     def fetch_quotes(self, symbols):
+        self.calls += 1
         return ProviderResult(
             source=self.name,
             as_of=self.quote.timestamp,
@@ -35,10 +37,27 @@ def quote_at(timestamp: datetime) -> Quote:
     )
 
 
-def test_final_auction_rejects_quote_outside_server_window() -> None:
+def test_final_auction_accepts_a_short_source_timestamp_lag() -> None:
     provider = AuctionQuoteProvider(
         quote_providers=[
-            FakeQuoteProvider(quote_at(datetime(2026, 8, 3, 1, 24, 59, tzinfo=timezone.utc)))
+            FakeQuoteProvider(quote_at(datetime(2026, 8, 3, 1, 24, 30, tzinfo=timezone.utc)))
+        ]
+    )
+
+    result = provider.fetch_final(
+        [normalize_symbol("600000.SH")],
+        date(2026, 8, 3),
+    )
+
+    assert result.data["600000.SH"].source_timestamp == datetime(
+        2026, 8, 3, 1, 24, 30, tzinfo=timezone.utc
+    )
+
+
+def test_final_auction_rejects_quote_before_the_lag_tolerance() -> None:
+    provider = AuctionQuoteProvider(
+        quote_providers=[
+            FakeQuoteProvider(quote_at(datetime(2026, 8, 3, 1, 24, 29, tzinfo=timezone.utc)))
         ]
     )
 
@@ -66,6 +85,49 @@ def test_final_auction_keeps_real_source_timestamp_and_amount() -> None:
     assert snapshot.source_timestamp == timestamp
     assert snapshot.amount == 12_500_000
     assert snapshot.source == "fake"
+
+
+def test_final_auction_falls_back_when_primary_has_zero_flow() -> None:
+    timestamp = datetime(2026, 8, 3, 1, 25, tzinfo=timezone.utc)
+    primary = FakeQuoteProvider(
+        quote_at(timestamp).model_copy(update={"volume": 0, "amount": 0})
+    )
+    backup = FakeQuoteProvider(quote_at(timestamp))
+    backup.name = "backup"
+    provider = AuctionQuoteProvider(quote_providers=[primary, backup])
+
+    result = provider.fetch_final(
+        [normalize_symbol("600000.SH")],
+        date(2026, 8, 3),
+    )
+
+    snapshot = result.data["600000.SH"]
+    assert primary.calls == 1
+    assert backup.calls == 1
+    assert snapshot.volume == 1_200_000
+    assert snapshot.amount == 12_500_000
+    assert snapshot.source == "backup"
+
+
+def test_final_auction_marks_zero_flow_as_missing_instead_of_real_zero() -> None:
+    timestamp = datetime(2026, 8, 3, 1, 25, tzinfo=timezone.utc)
+    provider = AuctionQuoteProvider(
+        quote_providers=[
+            FakeQuoteProvider(
+                quote_at(timestamp).model_copy(update={"volume": 0, "amount": 0})
+            )
+        ]
+    )
+
+    result = provider.fetch_final(
+        [normalize_symbol("600000.SH")],
+        date(2026, 8, 3),
+    )
+
+    snapshot = result.data["600000.SH"]
+    assert snapshot.volume is None
+    assert snapshot.amount is None
+    assert any("missing auction flow" in warning for warning in result.warnings)
 
 
 class FakeMootdxClient:

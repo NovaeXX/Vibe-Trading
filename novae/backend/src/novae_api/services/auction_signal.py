@@ -58,7 +58,7 @@ class AuctionSignalService:
             breakdown = score_auction_candidate(context.score_input)
             complete = (
                 context.score_input.final_auction is not None
-                and not breakdown.missing_reasons
+                and not breakdown.critical_missing_reasons
             )
             formal_state = classify_formal_state(
                 breakdown,

@@ -188,7 +188,7 @@ def test_member_generate_requires_and_uses_transient_personal_api() -> None:
     assert jobs.triggered[-1] == "daily_report:member-1"
 
 
-def test_ensure_only_triggers_when_news_changed() -> None:
+def test_ensure_is_a_read_only_compatibility_alias() -> None:
     client, service, jobs, _ = build_client(needs_refresh=False)
 
     unchanged = client.post("/api/reports/daily/ensure")
@@ -198,8 +198,8 @@ def test_ensure_only_triggers_when_news_changed() -> None:
     assert unchanged.status_code == 200
     assert unchanged.json()["report"]["id"] == "report-1"
     assert changed.status_code == 200
-    assert changed.json()["refresh_job"]["id"] == "job-1"
-    assert jobs.triggered == ["daily_report:owner"]
+    assert changed.json()["report"]["id"] == "report-1"
+    assert jobs.triggered == []
 
 
 def test_unknown_report_is_404() -> None:

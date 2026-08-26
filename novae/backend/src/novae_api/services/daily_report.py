@@ -13,6 +13,7 @@ from novae_api.models.news_report import (
     NewsEvent,
     NewsImpactAnalysisResult,
 )
+from novae_api.models.instruments import MarketCode
 from novae_api.models.report import ReportVersion
 from novae_api.providers.ai.base import AnalysisModel
 from novae_api.services.news_ai_analysis import NewsImpactAnalyzer
@@ -44,7 +45,7 @@ class DailyReportService:
         stock_loader: StockLoader | None = None,
         now: Callable[[], datetime] | None = None,
         analysis_retry_after: timedelta = timedelta(minutes=10),
-        max_events: int = 60,
+        max_events: int = 30,
     ) -> None:
         if analysis_retry_after <= timedelta(0):
             raise ValueError("analysis retry interval must be positive")
@@ -111,6 +112,8 @@ class DailyReportService:
             raise DailyReportUnavailable(
                 "新闻数据不是最新状态，已保留上一份报告，请先恢复新闻采集"
             )
+        if model is None:
+            raise DailyReportUnavailable("AI 分析服务未配置，已保留上一份报告")
 
         warnings = list(window.warnings)
         untranslated_ids = tuple(dict.fromkeys(
@@ -147,19 +150,27 @@ class DailyReportService:
                 events=(),
                 warnings=("当前窗口没有能映射到投资对象的新闻事件",),
             )
+        if report_events and analysis.status is not AnalysisStatus.COMPLETED:
+            raise DailyReportUnavailable(
+                "AI 分析服务不可用或结果未通过校验，已保留上一份报告"
+            )
         warnings.extend(analysis.warnings)
         analyzed_event_count = len(analysis.events)
-        visible_events = (
-            tuple(
-                event
-                for event in analysis.events
-                if event.direction in {
-                    ImpactDirection.BULLISH,
-                    ImpactDirection.BEARISH,
-                }
+        visible_events = tuple(
+            event
+            for event in analysis.events
+            if event.direction in {
+                ImpactDirection.BULLISH,
+                ImpactDirection.BEARISH,
+            }
+            and any(
+                target.kind == "stock" and target.market is MarketCode.A
+                for target in event.targets
             )
-            if analysis.status is AnalysisStatus.COMPLETED
-            else analysis.events
+        )
+        important_event_summaries = self._important_event_summaries(
+            report_events,
+            analysis,
         )
         unique_warnings = list(dict.fromkeys(warnings))
         content = DailyNewsReportContent(
@@ -169,12 +180,13 @@ class DailyReportService:
             source_news_count=len(window.items),
             retained_event_count=len(visible_events),
             status=analysis.status,
+            important_event_summaries=important_event_summaries,
             events=list(visible_events),
             warnings=unique_warnings,
         )
         news_fingerprint = self._window_fingerprint(window)
         content_hash = hashlib.sha256(
-            f"news-report-v3:{news_fingerprint}:{analysis.status.value}".encode("utf-8")
+            f"news-report-v4:{news_fingerprint}:{analysis.status.value}".encode("utf-8")
         ).hexdigest()
         category_counts = Counter(event.category.value for event in visible_events)
         direction_counts = Counter(event.direction.value for event in visible_events)
@@ -187,6 +199,7 @@ class DailyReportService:
             "matched_event_count": len(source_events),
             "analyzed_event_count": analyzed_event_count,
             "retained_event_count": len(visible_events),
+            "important_summary_count": len(important_event_summaries),
             "analysis_status": analysis.status.value,
             "news_fingerprint": news_fingerprint,
             "category_counts": dict(category_counts),
@@ -248,6 +261,32 @@ class DailyReportService:
         rank = {event.event_id: index for index, event in enumerate(events)}
         selected.sort(key=lambda event: rank[event.event_id])
         return tuple(selected)
+
+    @staticmethod
+    def _important_event_summaries(
+        source_events: tuple[NewsEvent, ...],
+        analysis: NewsImpactAnalysisResult,
+        *,
+        limit: int = 5,
+    ) -> list[str]:
+        analyzed_by_id = {event.event_id: event for event in analysis.events}
+        ordered = sorted(
+            source_events,
+            key=lambda event: (event.important, event.published_at),
+            reverse=True,
+        )
+        summaries: list[str] = []
+        seen: set[str] = set()
+        for source in ordered:
+            analyzed = analyzed_by_id.get(source.event_id)
+            summary = (analyzed.summary if analyzed is not None else source.summary).strip()
+            if not summary or summary in seen:
+                continue
+            seen.add(summary)
+            summaries.append(summary)
+            if len(summaries) >= limit:
+                break
+        return summaries
 
     @staticmethod
     def _window_fingerprint(window: NewsWindowSnapshot) -> str:

@@ -30,7 +30,15 @@ class FakeEastmoneyClient:
                     "zttj": {"days": 3, "ct": 2},
                 }
             ],
-            "getTopicZBPool": [],
+            "getTopicZBPool": [
+                {
+                    "c": "000001",
+                    "n": "平安银行",
+                    "p": 10800,
+                    "zdp": 7.8,
+                    "zttj": {"days": 0, "ct": 0},
+                }
+            ],
             "getTopicDTPool": [],
             "getYesterdayZTPool": [],
         }
@@ -55,3 +63,4 @@ def test_limit_pool_maps_v36_fields_and_fetches_four_pools() -> None:
     assert row.price == 10.42
     assert row.first_seal == "09:25:00"
     assert row.board_stat == "3天2板"
+    assert result.data.broken[0].board_stat is None

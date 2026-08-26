@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
+from math import log10
+import re
 
 from novae_api.models.auction import (
     AuctionCandidate,
@@ -8,6 +10,8 @@ from novae_api.models.auction import (
     FinalAuctionSnapshot,
 )
 from novae_api.models.common import RiskGate
+from novae_api.scoring.numeric import clamp as _clamp
+from novae_api.scoring.numeric import scale as _scale
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,16 +36,10 @@ class AuctionScoreInput:
     hot_rank_change: int | None
     recent_main_net_ratio: float | None
     institutional_net: float | None
-
-
-def _clamp(value: float, low: float, high: float) -> float:
-    return min(high, max(low, value))
-
-
-def _scale(value: float, low: float, high: float, points: float) -> float:
-    if high <= low:
-        raise ValueError("score range must increase")
-    return _clamp((value - low) / (high - low), 0, 1) * points
+    popularity_rank: int | None = None
+    popularity_heat: float | None = None
+    popularity_rank_change: int | None = None
+    popularity_tag: str | None = None
 
 
 def _first_seal_score(value: str) -> float:
@@ -96,22 +94,22 @@ def _market_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
 
 
 def _sector_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
-    required = (
-        value.sector_return_pct,
-        value.market_median_pct,
-        value.sector_main_net_ratio,
-        value.theme_limit_count,
-        value.sector_leader_rank,
-    )
-    if any(item is None for item in required):
+    components: list[tuple[float, float]] = []
+    if value.sector_return_pct is not None and value.market_median_pct is not None:
+        relative = value.sector_return_pct - value.market_median_pct
+        components.append((_scale(relative, 0, 5, 6), 6))
+    if value.sector_main_net_ratio is not None:
+        components.append((_scale(value.sector_main_net_ratio, -2, 5, 6), 6))
+    if value.theme_limit_count is not None:
+        components.append((_scale(value.theme_limit_count, 0, 5, 5), 5))
+    if value.sector_leader_rank is not None:
+        components.append(
+            ({1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0), 3)
+        )
+    if not components:
         return None, "板块强度字段不完整"
-    relative = value.sector_return_pct - value.market_median_pct
-    leader_points = {1: 3, 2: 2, 3: 1}.get(value.sector_leader_rank, 0)
-    score = (
-        _scale(relative, 0, 5, 6)
-        + _scale(value.sector_main_net_ratio, -2, 5, 6)
-        + _scale(value.theme_limit_count, 0, 5, 5)
-        + leader_points
+    score = sum(points for points, _ in components) * 20 / sum(
+        maximum for _, maximum in components
     )
     return round(score, 4), None
 
@@ -139,46 +137,74 @@ def _previous_board_score(value: AuctionScoreInput) -> tuple[float | None, str |
     return round(score, 4), None
 
 
-def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+def _final_auction_components(
+    value: AuctionScoreInput,
+) -> tuple[list[tuple[float, float]], str | None]:
     snapshot = value.final_auction
     if snapshot is None:
-        return None, "缺少最终竞价快照"
-    if (
-        value.yesterday_amount in (None, 0)
-        or value.float_shares in (None, 0)
-        or value.sector_change_pct is None
-    ):
-        return None, "最终竞价比较字段不完整"
+        return [], "缺少最终竞价快照"
+    if snapshot.previous_close <= 0:
+        return [], "最终竞价昨收无效"
     change_pct = (snapshot.price / snapshot.previous_close - 1) * 100
-    amount_ratio = snapshot.amount / value.yesterday_amount
-    volume_ratio = snapshot.volume / value.float_shares
-    relative = change_pct - value.sector_change_pct
-    score = (
-        _auction_change_score(change_pct)
-        + _scale(amount_ratio, 0, 0.1, 7)
-        + _scale(volume_ratio, 0, 0.02, 5)
-        + _scale(relative, -1, 3, 5)
-    )
+    components = [(_auction_change_score(change_pct), 8.0)]
+    if (
+        snapshot.amount is not None
+        and value.yesterday_amount is not None
+        and value.yesterday_amount > 0
+    ):
+        amount_ratio = snapshot.amount / value.yesterday_amount
+        components.append((_scale(amount_ratio, 0, 0.1, 7), 7.0))
+    if (
+        snapshot.volume is not None
+        and value.float_shares is not None
+        and value.float_shares > 0
+    ):
+        volume_ratio = snapshot.volume / value.float_shares
+        components.append((_scale(volume_ratio, 0, 0.02, 5), 5.0))
+    if value.sector_change_pct is not None:
+        components.append(
+            (_scale(change_pct - value.sector_change_pct, -1, 3, 5), 5.0)
+        )
+    return components, None
+
+
+def _final_auction_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
+    components, error = _final_auction_components(value)
+    if error is not None:
+        return None, error
+    score = sum(points for points, _ in components)
     return round(score, 4), None
 
 
 def _popularity_score(value: AuctionScoreInput) -> tuple[float | None, str | None]:
-    required = (
-        value.hot_rank,
-        value.hot_rank_change,
-        value.recent_main_net_ratio,
-        value.institutional_net,
-    )
-    if any(item is None for item in required):
+    components: list[tuple[float, float]] = []
+    if value.popularity_rank is not None:
+        components.append((_scale(101 - value.popularity_rank, 1, 100, 2), 2))
+    if value.popularity_heat is not None:
+        components.append((_scale(log10(value.popularity_heat + 1), 4, 7, 1), 1))
+    if value.popularity_rank_change is not None:
+        components.append((_scale(value.popularity_rank_change, -20, 20, 0.5), 0.5))
+    if value.popularity_tag:
+        match = re.search(r"(\d+)天(\d+)板", value.popularity_tag)
+        tag_score = 0.75
+        if match:
+            days, boards = (int(part) for part in match.groups())
+            tag_score = _clamp(boards / max(days, 1), 0, 1) * 1.5
+        components.append((tag_score, 1.5))
+    if value.recent_main_net_ratio is not None:
+        components.append((_scale(value.recent_main_net_ratio, -2, 5, 3), 3))
+    if value.institutional_net is not None:
+        components.append(
+            (
+                2
+                if value.institutional_net > 0
+                else 1 if value.institutional_net == 0 else 0,
+                2,
+            )
+        )
+    if not components:
         return None, "人气与资金字段不完整"
-    rank_points = _scale(101 - value.hot_rank, 1, 100, 3.2)
-    change_points = _scale(value.hot_rank_change, -10, 10, 0.8)
-    institutional_points = 3 if value.institutional_net > 0 else 1.5 if value.institutional_net == 0 else 0
-    score = (
-        min(4, rank_points + change_points)
-        + _scale(value.recent_main_net_ratio, -2, 5, 3)
-        + institutional_points
-    )
+    score = min(10, sum(points for points, _ in components))
     return round(score, 4), None
 
 
@@ -191,11 +217,48 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
         "popularity_fund": _popularity_score(value),
     }
     scores = {name: result[0] for name, result in dimensions.items()}
-    missing = {
+    critical_missing = {
         name: result[1]
         for name, result in dimensions.items()
-        if result[0] is None and result[1] is not None
+        if name == "final_auction" and result[0] is None and result[1] is not None
     }
+    auxiliary_missing = {
+        name: result[1]
+        for name, result in dimensions.items()
+        if name != "final_auction" and result[0] is None and result[1] is not None
+    }
+    if value.sector_change_pct is None and scores["final_auction"] is not None:
+        auxiliary_missing["final_auction_relative"] = "缺少板块竞价涨幅"
+    if value.final_auction is not None:
+        if value.final_auction.amount is None:
+            auxiliary_missing["final_auction_amount"] = "缺少最终竞价成交额"
+        if value.final_auction.volume is None:
+            auxiliary_missing["final_auction_volume"] = "缺少最终竞价成交量"
+        if (
+            value.final_auction.amount is not None
+            and (value.yesterday_amount is None or value.yesterday_amount <= 0)
+        ):
+            auxiliary_missing["final_auction_amount_ratio"] = "缺少昨日成交额，无法计算竞价金额比"
+        if (
+            value.final_auction.volume is not None
+            and (value.float_shares is None or value.float_shares <= 0)
+        ):
+            auxiliary_missing["final_auction_volume_ratio"] = "缺少流通股本，无法计算竞价量比"
+
+    coverage = sum(
+        weight
+        for name, weight in (
+            ("market_sentiment", 20),
+            ("sector_strength", 20),
+            ("previous_board", 25),
+            ("popularity_fund", 10),
+        )
+        if scores[name] is not None
+    )
+    if scores["final_auction"] is not None and value.final_auction is not None:
+        final_components, _ = _final_auction_components(value)
+        coverage += sum(maximum for _, maximum in final_components)
+    missing = {**critical_missing, **auxiliary_missing}
     return AuctionScoreBreakdown(
         **scores,
         total=round(sum(score or 0 for score in scores.values()), 4),
@@ -224,8 +287,15 @@ def score_auction_candidate(value: AuctionScoreInput) -> AuctionScoreBreakdown:
             "hot_rank_change": value.hot_rank_change,
             "recent_main_net_ratio": value.recent_main_net_ratio,
             "institutional_net": value.institutional_net,
+            "popularity_rank": value.popularity_rank,
+            "popularity_heat": value.popularity_heat,
+            "popularity_rank_change": value.popularity_rank_change,
+            "popularity_tag": value.popularity_tag,
         },
         missing_reasons=missing,
+        coverage_pct=float(coverage),
+        critical_missing_reasons=critical_missing,
+        auxiliary_missing_reasons=auxiliary_missing,
     )
 
 
@@ -240,23 +310,23 @@ def classify_formal_state(
         return AuctionFormalState.BLOCKED
     if not tradeable:
         return AuctionFormalState.UNTRADEABLE
-    dimensions = (
-        breakdown.market_sentiment,
-        breakdown.sector_strength,
-        breakdown.previous_board,
-        breakdown.final_auction,
-        breakdown.popularity_fund,
-    )
-    if not complete or any(value is None for value in dimensions):
+    if (
+        not complete
+        or breakdown.final_auction is None
+        or breakdown.critical_missing_reasons
+    ):
         return AuctionFormalState.INCOMPLETE
     if (
         risk_gate is RiskGate.PASSED
-        and breakdown.total >= 72
+        and breakdown.total >= 58
+        and breakdown.final_auction is not None
         and breakdown.final_auction >= 17
+        and breakdown.market_sentiment is not None
         and breakdown.market_sentiment >= 10
-        and breakdown.sector_strength >= 11
+        and breakdown.sector_strength is not None
+        and breakdown.sector_strength >= 8
     ):
         return AuctionFormalState.TRIGGERED
-    if breakdown.total >= 62:
+    if breakdown.total >= 52 and breakdown.final_auction >= 14:
         return AuctionFormalState.CONFIRM_OPEN
     return AuctionFormalState.WEAK

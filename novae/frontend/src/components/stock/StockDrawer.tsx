@@ -90,6 +90,7 @@ export interface StockDrawerStrategyContext {
   tabLabel: string;
   summary: ReactNode;
   panel: ReactNode;
+  hideScoreTab?: boolean;
 }
 
 interface StockDrawerProps {
@@ -504,6 +505,9 @@ export function StockDrawer({
   const isPotential = isPotentialRow(row);
   const isRadar = isRadarRow(row);
   const dimensionScores = row.dimension_scores ?? {};
+  const dimensionStatuses = "dimension_statuses" in row
+    ? row.dimension_statuses ?? {}
+    : {};
   const contributions = "contributions" in row ? row.contributions : {};
   const missingDimensions = "missing_dimensions" in row
     ? row.missing_dimensions
@@ -563,7 +567,7 @@ export function StockDrawer({
         <div className="drawer-tabs" role="tablist" aria-label="股票详情视图">
           {strategyContext ? <button type="button" role="tab" aria-selected={activeTab === "strategy"} onClick={() => setActiveTab("strategy")}>{strategyContext.tabLabel}</button> : null}
           <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>日K线</button>
-          <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button>
+          {!strategyContext?.hideScoreTab ? <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button> : null}
           <button type="button" role="tab" aria-selected={activeTab === "diagnosis"} onClick={() => setActiveTab("diagnosis")}>五维诊股</button>
           <button type="button" role="tab" aria-selected={activeTab === "risk"} onClick={() => setActiveTab("risk")}>风险与缺失</button>
           <button type="button" role="tab" aria-selected={activeTab === "announcements"} onClick={() => setActiveTab("announcements")}>公司公告</button>
@@ -632,7 +636,7 @@ export function StockDrawer({
                   <div className="score-meter" aria-hidden="true">
                     <span style={{ width: `${value ?? 0}%` }} />
                   </div>
-                  <strong>{value == null ? "缺失" : value.toFixed(1)}</strong>
+                  <strong>{value == null ? dimensionStatuses[key] ?? "暂不可用" : value.toFixed(1)}</strong>
                   {contributions[key] !== undefined ? (
                     <small>贡献 {contributions[key].toFixed(2)}</small>
                   ) : null}

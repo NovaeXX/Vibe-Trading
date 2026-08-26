@@ -38,12 +38,6 @@ function metaString(report: ReportVersion | null, key: string): string | null {
 }
 
 
-function metaNumber(report: ReportVersion | null, key: string): number | null {
-  const value = report?.metadata[key];
-  return typeof value === "number" ? value : null;
-}
-
-
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return "--";
   return new Intl.DateTimeFormat("zh-CN", {
@@ -142,8 +136,6 @@ export function DailyReportPage({
   const content = report?.content ?? null;
   const windowStart = content?.window_start ?? metaString(report, "window_start");
   const windowEnd = content?.window_end ?? metaString(report, "window_end");
-  const sourceNewsCount = content?.source_news_count ?? metaNumber(report, "source_news_count");
-  const retainedEventCount = content?.retained_event_count ?? metaNumber(report, "retained_event_count");
   const status = content?.status
     ?? (metaString(report, "analysis_status") as AnalysisStatus | null);
   const busy = starting || job?.status === "running" || job?.status === "queued";
@@ -174,8 +166,6 @@ export function DailyReportPage({
 
         <section className="report-fact-strip" aria-label="日报数据摘要">
           <div><span>新闻窗口</span><strong>{formatDateTime(windowStart)} - {formatDateTime(windowEnd)}</strong></div>
-          <div><span>原始新闻</span><strong>{sourceNewsCount ?? "--"} 条</strong></div>
-          <div><span>有效事件</span><strong>{retainedEventCount ?? "--"} 条</strong></div>
           <div><span>分析状态</span><strong>{analysisLabel(status)}</strong></div>
         </section>
 
@@ -199,7 +189,7 @@ export function DailyReportPage({
           ) : (
             <div className="report-empty-state">
               <FileText aria-hidden="true" size={30} />
-              <div><h2>还没有新闻日报</h2><p>交易日 08:30 自动生成一次，也可点击“生成最新日报”手动更新。</p></div>
+              <div><h2>还没有新闻日报</h2><p>点击“生成最新日报”，系统将总结重要事件及其对 A 股的影响。</p></div>
             </div>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -201,9 +201,20 @@ function useMobileViewport() {
 
 afterEach(() => {
   window.matchMedia = originalMatchMedia;
+  window.history.replaceState({}, "", "/?view=radar");
 });
 
 describe("RadarPage", () => {
+  it("opens the gated closed-stage preview directly in auction mode", async () => {
+    window.history.replaceState({}, "", "/?view=radar&auction_demo=closed");
+    window.localStorage.setItem("novae.radar.mode.v1", "trend");
+
+    render(<RadarPage />);
+
+    expect(await screen.findByRole("heading", { name: "收盘复盘" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "竞价打板" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("演示赢家")).toBeInTheDocument();
+  });
   it("switches between trend and auction modes and remembers the selection", async () => {
     const user = userEvent.setup();
     render(
@@ -212,7 +223,15 @@ describe("RadarPage", () => {
         loadQuotes={vi.fn().mockResolvedValue(emptyQuotes)}
         loadSparklines={vi.fn().mockResolvedValue(emptySparklines)}
         loadAuction={vi.fn().mockResolvedValue({
-          data: { strategy_version: "auction-board-v1.0.0", phase: "closed", rows: [], warnings: [] },
+          data: {
+            strategy_version: "auction-board-v1.0.0",
+            phase: "closed",
+            view_mode: "observation",
+            target_trade_date: null,
+            observation_rows: [],
+            rows: [],
+            warnings: [],
+          },
           updated_at: null,
           phase: "closed",
           recommended_poll_ms: 300000,
@@ -227,7 +246,7 @@ describe("RadarPage", () => {
     expect(within(tabs).getByRole("tab", { name: "趋势选股" })).toHaveAttribute("aria-selected", "true");
     await user.click(within(tabs).getByRole("tab", { name: "竞价打板" }));
 
-    expect(await screen.findByRole("heading", { name: "竞价打板" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "次日观察" })).toBeInTheDocument();
     expect(window.localStorage.getItem("novae.radar.mode.v1")).toBe("auction");
   });
 
@@ -375,7 +394,7 @@ describe("RadarPage", () => {
     expect(sort.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".mobile-ranking-controls")).not.toBeInTheDocument();
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
-      "短线机会分",
+      "短线分",
       "价格 / 涨跌",
       "操作建议",
     ]);
@@ -392,6 +411,17 @@ describe("RadarPage", () => {
     const watchButton = within(firstCard).getByRole("button", { name: "关注 甲公司" });
     await user.click(watchButton);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const viewport = container.querySelector<HTMLElement>(".mobile-ranking-viewport");
+    expect(viewport).not.toBeNull();
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 48 });
+    fireEvent.scroll(viewport!);
+    expect(container.querySelector(".ranking-page")).toHaveAttribute("data-list-scrolled", "true");
+
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 0 });
+    fireEvent.scroll(viewport!);
+    expect(container.querySelector(".ranking-page")).toHaveAttribute("data-list-scrolled", "false");
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
   });
 
   it("filters the radar by entry state", async () => {

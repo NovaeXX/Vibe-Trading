@@ -240,6 +240,42 @@ def test_dragon_tiger_snapshot_groups_dates_and_detects_repeated_net_selling() -
     assert len(client.calls) == 2
 
 
+def test_targeted_dragon_tiger_enriches_latest_institutional_seats() -> None:
+    client = StubDatacenterClient(
+        {
+            ("RPT_DAILYBILLBOARD_DETAILSNEW", 1): datacenter_page(
+                dragon_row(
+                    "600000",
+                    "2026-07-10",
+                    net_buy=30_000_000,
+                    turnover=12,
+                    reason="日涨幅偏离值达7%",
+                )
+            ),
+            ("RPT_BILLBOARD_DAILYDETAILSBUY", 1): datacenter_page(
+                {"OPERATEDEPT_CODE": "0", "BUY": 20_000_000, "SELL": 0}
+            ),
+            ("RPT_BILLBOARD_DAILYDETAILSSELL", 1): datacenter_page(
+                {"OPERATEDEPT_CODE": "0", "BUY": 0, "SELL": 5_000_000}
+            ),
+        }
+    )
+    provider = EastmoneyRiskSnapshotProvider(client=client)
+
+    result = provider.fetch_dragon_tiger_for(
+        date(2026, 6, 12),
+        date(2026, 7, 10),
+        [normalize_symbol("600000")],
+    )
+
+    assert result.data["600000.SH"].institutional_net == 15_000_000
+    assert [call["params"]["reportName"] for call in client.calls] == [
+        "RPT_DAILYBILLBOARD_DETAILSNEW",
+        "RPT_BILLBOARD_DAILYDETAILSBUY",
+        "RPT_BILLBOARD_DAILYDETAILSSELL",
+    ]
+
+
 def test_unlock_snapshot_uses_highest_upcoming_ratio_and_reuses_daily_cache() -> None:
     client = StubDatacenterClient(
         {

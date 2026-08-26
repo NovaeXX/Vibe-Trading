@@ -17,10 +17,24 @@ class AuctionFormalState(str, Enum):
 
 
 class AuctionExecutionState(str, Enum):
+    PENDING_ORDER = "pending_order"
     ALLOW = "allow"
     WAIT = "wait"
     CANCEL = "cancel"
     UNTRADEABLE = "untradeable"
+
+
+class AuctionTradeState(str, Enum):
+    OPEN = "open"
+    EXIT_PENDING = "exit_pending"
+    CLOSED = "closed"
+
+
+class AuctionTradeEventKind(str, Enum):
+    ENTRY = "entry"
+    HOLD = "hold"
+    EXIT_PENDING = "exit_pending"
+    EXIT = "exit"
 
 
 class LimitPoolKind(str, Enum):
@@ -87,6 +101,11 @@ class AuctionCandidate(ContractModel):
     industry: str | None = None
     reason: str | None = None
     hot_rank: int | None = Field(default=None, ge=1)
+    popularity_rank: int | None = Field(default=None, ge=1)
+    popularity_heat: float | None = Field(default=None, ge=0)
+    popularity_rank_change: int | None = None
+    popularity_tag: str | None = None
+    popularity_concepts: list[str] = Field(default_factory=list)
     previous_limit_days: int | None = Field(default=None, ge=0)
     first_seal: str | None = None
     seal_fund: float | None = Field(default=None, ge=0)
@@ -101,17 +120,75 @@ class AuctionCandidate(ContractModel):
         return f"{self.code}.{self.exchange}"
 
 
+class AuctionObservationTier(str, Enum):
+    CORE = "core"
+    RESERVE = "reserve"
+
+
+class AuctionDragonTigerState(str, Enum):
+    VERIFIED_NOT_LISTED = "verified_not_listed"
+    VERIFIED_LISTED = "verified_listed"
+    UNVERIFIED = "unverified"
+
+
+class AuctionObservationBreakdown(ContractModel):
+    board_acceptance: float | None = Field(default=None, ge=0, le=30)
+    sector_theme: float | None = Field(default=None, ge=0, le=25)
+    popularity_fund: float | None = Field(default=None, ge=0, le=20)
+    market_sentiment: float | None = Field(default=None, ge=0, le=15)
+    dragon_tiger_adjustment: float = Field(default=0, ge=-10, le=10)
+    total: float = Field(ge=0, le=100)
+    coverage_pct: float = Field(ge=0, le=100)
+    missing_reasons: dict[str, str] = Field(default_factory=dict)
+
+
+class AuctionObservation(ContractModel):
+    id: str
+    target_trade_date: date
+    source_trade_date: date
+    strategy_version: str
+    candidate: AuctionCandidate
+    score: float = Field(ge=0, le=100)
+    tier: AuctionObservationTier
+    breakdown: AuctionObservationBreakdown
+    risk_gate: RiskGate
+    risk_flags: list[str] = Field(default_factory=list)
+    dragon_tiger_state: AuctionDragonTigerState
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+    _validate_timestamps = field_validator("created_at", "updated_at")(require_timezone)
+
+    @model_validator(mode="after")
+    def validate_score_and_tier(self) -> "AuctionObservation":
+        if abs(self.score - self.breakdown.total) > 1e-6:
+            raise ValueError("observation score must equal breakdown total")
+        if self.tier is AuctionObservationTier.CORE and self.score < 72:
+            raise ValueError("core observation tier requires score of at least 72")
+        if self.tier is AuctionObservationTier.RESERVE and not 54 <= self.score < 72:
+            raise ValueError("reserve observation tier requires score from 54 to 71.99")
+        return self
+
+
 class FinalAuctionSnapshot(ContractModel):
     trade_date: date
     source_timestamp: datetime
     price: float = Field(gt=0)
     previous_close: float = Field(gt=0)
     limit_up: float = Field(gt=0)
-    volume: float = Field(ge=0)
-    amount: float = Field(ge=0)
+    volume: float | None = Field(default=None, gt=0)
+    amount: float | None = Field(default=None, gt=0)
     source: str = Field(min_length=1)
 
     _validate_source_timestamp = field_validator("source_timestamp")(require_timezone)
+
+    @field_validator("volume", "amount", mode="before")
+    @classmethod
+    def legacy_zero_flow_is_missing(cls, value: Any) -> Any:
+        """Read historical zero-flow snapshots as unavailable evidence."""
+
+        return None if value == 0 else value
 
 
 class AuctionScoreBreakdown(ContractModel):
@@ -123,6 +200,9 @@ class AuctionScoreBreakdown(ContractModel):
     total: float = Field(ge=0, le=100)
     inputs: dict[str, Any] = Field(default_factory=dict)
     missing_reasons: dict[str, str] = Field(default_factory=dict)
+    coverage_pct: float = Field(default=100, ge=0, le=100)
+    critical_missing_reasons: dict[str, str] = Field(default_factory=dict)
+    auxiliary_missing_reasons: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_total(self) -> "AuctionScoreBreakdown":
@@ -179,12 +259,84 @@ class AuctionExecutionEvent(ContractModel):
     _validate_times = field_validator("source_timestamp", "created_at")(require_timezone)
 
 
+class AuctionSimulatedTrade(ContractModel):
+    id: str = Field(min_length=1)
+    signal_id: str = Field(min_length=1)
+    strategy_version: str = Field(min_length=1)
+    code: str = Field(pattern=r"^\d{6}$")
+    exchange: str = Field(pattern=r"^(SH|SZ)$")
+    name: str = Field(min_length=1, max_length=80)
+    state: AuctionTradeState
+    entry_timestamp: datetime
+    entry_price: float = Field(gt=0)
+    highest_price: float = Field(gt=0)
+    mark_price: float | None = Field(default=None, gt=0)
+    mark_return_pct: float | None = None
+    mark_timestamp: datetime | None = None
+    weakness_confirmations: int = Field(default=0, ge=0, le=2)
+    pending_exit_reason: str | None = None
+    exit_timestamp: datetime | None = None
+    exit_price: float | None = Field(default=None, gt=0)
+    exit_reason: str | None = None
+    return_pct: float | None = None
+    holding_trade_days: int = Field(default=0, ge=0)
+    last_evaluated_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    _validate_times = field_validator(
+        "entry_timestamp",
+        "mark_timestamp",
+        "exit_timestamp",
+        "last_evaluated_at",
+        "created_at",
+        "updated_at",
+    )(lambda value: require_timezone(value) if value is not None else value)
+
+    @model_validator(mode="after")
+    def validate_trade_state(self) -> "AuctionSimulatedTrade":
+        exit_values = (self.exit_timestamp, self.exit_price, self.exit_reason)
+        if any(value is not None for value in exit_values) and not all(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("exit fields must be recorded together")
+        if self.state is AuctionTradeState.CLOSED and not all(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("closed trade requires complete exit fields")
+        if self.state is not AuctionTradeState.CLOSED and any(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("open trade cannot contain exit fields")
+        if self.state is AuctionTradeState.EXIT_PENDING and not self.pending_exit_reason:
+            raise ValueError("pending trade requires an exit reason")
+        if self.highest_price < self.entry_price:
+            raise ValueError("highest price cannot be below entry price")
+        return self
+
+
+class AuctionTradeEvent(ContractModel):
+    id: str = Field(min_length=1)
+    trade_id: str = Field(min_length=1)
+    kind: AuctionTradeEventKind
+    source_timestamp: datetime
+    reference_price: float | None = Field(default=None, gt=0)
+    reason: str = Field(min_length=1)
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+    _validate_times = field_validator("source_timestamp", "created_at")(require_timezone)
+
+
 class AuctionOutcome(ContractModel):
     signal_id: str = Field(min_length=1)
     executable: bool
     exclusion_reason: str | None = None
     entry_timestamp: datetime | None = None
     entry_price: float | None = Field(default=None, gt=0)
+    exit_timestamp: datetime | None = None
+    exit_price: float | None = Field(default=None, gt=0)
+    exit_reason: str | None = None
     baseline_open_price: float | None = Field(default=None, gt=0)
     return_1d: float | None = None
     return_3d: float | None = None
@@ -197,7 +349,11 @@ class AuctionOutcome(ContractModel):
     next_day_limit_up: bool | None = None
     completed_at: datetime
 
-    _validate_times = field_validator("entry_timestamp", "completed_at")(
+    _validate_times = field_validator(
+        "entry_timestamp",
+        "exit_timestamp",
+        "completed_at",
+    )(
         lambda value: require_timezone(value) if value is not None else value
     )
 
@@ -207,6 +363,11 @@ class AuctionOutcome(ContractModel):
             raise ValueError("executable outcome requires entry timestamp and price")
         if not self.executable and not self.exclusion_reason:
             raise ValueError("non-executable outcome requires exclusion reason")
+        exit_values = (self.exit_timestamp, self.exit_price, self.exit_reason)
+        if any(value is not None for value in exit_values) and not all(
+            value is not None for value in exit_values
+        ):
+            raise ValueError("exit timestamp, price and reason must be recorded together")
         return self
 
 
@@ -237,3 +398,19 @@ class AuctionPerformance(ContractModel):
     untradeable_count: int = Field(ge=0)
     missed_opportunity_rate: float | None = Field(default=None, ge=0, le=100)
     maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
+    completed_trade_count: int = Field(default=0, ge=0)
+    closed_trades: list[AuctionSimulatedTrade] = Field(default_factory=list)
+    open_trade_count: int = Field(default=0, ge=0)
+    open_trades: list[AuctionSimulatedTrade] = Field(default_factory=list)
+    trade_win_rate: float | None = Field(default=None, ge=0, le=100)
+    average_trade_return: float | None = None
+    average_open_return: float | None = None
+    trade_maximum_drawdown_pct: float | None = Field(default=None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def validate_trade_contract(self) -> "AuctionPerformance":
+        if self.completed_trade_count != len(self.closed_trades):
+            raise ValueError("completed trade count must match closed trade rows")
+        if self.open_trade_count != len(self.open_trades):
+            raise ValueError("open trade count must match open trade rows")
+        return self

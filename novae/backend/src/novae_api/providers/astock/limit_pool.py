@@ -44,7 +44,9 @@ def _board_stat(raw: dict) -> str | None:
         return None
     days = _integer(value.get("days"))
     count = _integer(value.get("ct"))
-    return f"{days}天{count}板" if days is not None and count is not None else None
+    if days is None or count is None or days < 1 or count < 1 or count > days:
+        return None
+    return f"{days}天{count}板"
 
 
 class EastmoneyLimitPoolProvider:
@@ -134,7 +136,9 @@ class EastmoneyLimitPoolProvider:
             first_seal=_format_time(raw.get(first_key)),
             last_seal=_format_time(raw.get("lbt")),
             seal_fund=_number(raw.get("fund")),
-            break_times=_integer(raw.get("zbc") or raw.get("oc")),
+            break_times=_integer(
+                raw.get("zbc") if "zbc" in raw else raw.get("oc")
+            ),
             amplitude=_number(raw.get("zf")),
             speed=_number(raw.get("zs")),
             industry=str(raw.get("hybk") or "").strip() or None,

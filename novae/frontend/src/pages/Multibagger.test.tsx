@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -242,7 +242,7 @@ describe("MultibaggerPage", () => {
     expect(lastCssRule(".potential-ranking-page")).toContain("height: 0");
     expect(lastCssRule(".potential-ranking-page .method-note")).toContain("display: none");
     expect(Array.from(firstCard.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
-      "长线潜力分",
+      "长线分",
       "价格 / 涨跌",
       "操作建议",
     ]);
@@ -255,6 +255,13 @@ describe("MultibaggerPage", () => {
     const firstIdentity = within(firstCard).getByText("成长公司").closest(".stock-name-line");
     expect(firstIdentity).toHaveTextContent("成长公司SH · 600001");
     expect(within(firstCard).getByRole("button", { name: "关注 成长公司" })).toBeInTheDocument();
+
+    const viewport = container.querySelector<HTMLElement>(".mobile-ranking-viewport");
+    expect(viewport).not.toBeNull();
+    Object.defineProperty(viewport!, "scrollTop", { configurable: true, value: 48 });
+    fireEvent.scroll(viewport!);
+    expect(container.querySelector(".ranking-page")).toHaveAttribute("data-list-scrolled", "true");
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
   });
 
   it("collapses a blocked risk into the mobile action recommendation", async () => {

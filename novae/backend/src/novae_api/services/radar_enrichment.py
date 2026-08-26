@@ -1,5 +1,4 @@
 import re
-import unicodedata
 from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -21,6 +20,7 @@ from novae_api.providers.astock.cninfo import Announcement
 from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
 from novae_api.providers.base import ProviderError, ProviderResult, SourceUnavailable
 from novae_api.services.announcement_content import AnnouncementContent
+from novae_api.services.sector_resolver import resolve_sector
 from novae_api.scoring.risk_gate import RiskInputs
 
 
@@ -243,12 +243,6 @@ def fund_flow_scores(
     }
 
 
-def _sector_key(name: str) -> str:
-    normalized = unicodedata.normalize("NFKC", name)
-    compact = re.sub(r"\s+", "", normalized)
-    return re.sub(r"(?:IV|III|II|I)$", "", compact, flags=re.IGNORECASE)
-
-
 def _catalysts(
     hot_reasons: Sequence[HotReason],
 ) -> dict[str, tuple[float, tuple[str, ...]]]:
@@ -276,25 +270,15 @@ def build_signal_enrichment(
     hot_reasons: Sequence[HotReason] = (),
 ) -> dict[str, RadarEnrichment]:
     sector_scores = sector_strength_scores(boards)
-    normalized_sector_scores = {
-        _sector_key(name): score for name, score in sector_scores.items()
-    }
     flow_scores = fund_flow_scores(signals)
     catalysts = _catalysts(hot_reasons)
     rows: dict[str, RadarEnrichment] = {}
     for key, signal in signals.items():
         catalyst, labels = catalysts.get(key, (None, ()))
+        sector = resolve_sector(signal.industry, boards)
         rows[key] = RadarEnrichment(
             sector=signal.industry,
-            sector_strength=(
-                (
-                    sector_scores.get(signal.industry)
-                    if signal.industry in sector_scores
-                    else normalized_sector_scores.get(_sector_key(signal.industry))
-                )
-                if signal.industry
-                else None
-            ),
+            sector_strength=sector_scores.get(sector.name) if sector else None,
             fund_flow=flow_scores[key],
             catalyst=catalyst,
             catalyst_labels=labels,
@@ -405,10 +389,22 @@ class AStockRadarRiskEnrichmentProvider:
         announcement_available = False
 
         try:
-            dragon_result = self._snapshots.fetch_dragon_tiger(
-                start_date,
-                trade_date,
+            targeted_dragon_fetch = getattr(
+                self._snapshots,
+                "fetch_dragon_tiger_for",
+                None,
             )
+            if callable(targeted_dragon_fetch):
+                dragon_result = targeted_dragon_fetch(
+                    start_date,
+                    trade_date,
+                    [normalize_symbol(security.qualified) for security in securities],
+                )
+            else:
+                dragon_result = self._snapshots.fetch_dragon_tiger(
+                    start_date,
+                    trade_date,
+                )
             dragon_rows = dragon_result.data
             dragon_available = True
             sources.append(dragon_result.source)

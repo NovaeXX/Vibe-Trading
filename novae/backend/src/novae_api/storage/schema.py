@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 23
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -214,6 +214,157 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
     ),
     9: (
         """
+        CREATE TABLE auction_observations (
+            id TEXT NOT NULL,
+            target_trade_date TEXT NOT NULL,
+            source_trade_date TEXT NOT NULL,
+            code TEXT NOT NULL,
+            exchange TEXT NOT NULL CHECK (exchange IN ('SH', 'SZ')),
+            strategy_version TEXT NOT NULL,
+            candidate_json TEXT NOT NULL,
+            score REAL NOT NULL CHECK (score >= 0 AND score <= 100),
+            tier TEXT NOT NULL CHECK (tier IN ('core', 'reserve')),
+            breakdown_json TEXT NOT NULL,
+            risk_gate TEXT NOT NULL CHECK (risk_gate IN ('passed', 'caution', 'blocked')),
+            risk_flags_json TEXT NOT NULL DEFAULT '[]',
+            dragon_tiger_state TEXT NOT NULL CHECK (
+                dragon_tiger_state IN ('verified_not_listed', 'verified_listed', 'unverified')
+            ),
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (target_trade_date, code, strategy_version)
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_observations_date_version_tier_score
+        ON auction_observations(target_trade_date, strategy_version, tier, score DESC, code ASC)
+        """,
+    ),
+    10: (
+        """
+        CREATE INDEX ix_auction_observations_code_strategy_latest
+        ON auction_observations(
+            code,
+            strategy_version,
+            target_trade_date DESC,
+            updated_at DESC
+        )
+        """,
+    ),
+    11: (
+        "ALTER TABLE auction_outcomes ADD COLUMN exit_timestamp TEXT",
+        "ALTER TABLE auction_outcomes ADD COLUMN exit_price REAL",
+        "ALTER TABLE auction_outcomes ADD COLUMN exit_reason TEXT",
+    ),
+    12: (
+        """
+        CREATE TABLE auction_simulated_trades (
+            id TEXT PRIMARY KEY,
+            signal_id TEXT NOT NULL UNIQUE REFERENCES auction_signals(id) ON DELETE CASCADE,
+            strategy_version TEXT NOT NULL,
+            code TEXT NOT NULL,
+            exchange TEXT NOT NULL CHECK (exchange IN ('SH', 'SZ')),
+            name TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('open', 'exit_pending', 'closed')),
+            entry_timestamp TEXT NOT NULL,
+            entry_price REAL NOT NULL CHECK (entry_price > 0),
+            highest_price REAL NOT NULL CHECK (highest_price > 0),
+            weakness_confirmations INTEGER NOT NULL DEFAULT 0 CHECK (
+                weakness_confirmations >= 0 AND weakness_confirmations <= 2
+            ),
+            pending_exit_reason TEXT,
+            exit_timestamp TEXT,
+            exit_price REAL CHECK (exit_price IS NULL OR exit_price > 0),
+            exit_reason TEXT,
+            return_pct REAL,
+            holding_trade_days INTEGER NOT NULL DEFAULT 0 CHECK (holding_trade_days >= 0),
+            last_evaluated_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_trades_version_state_entry
+        ON auction_simulated_trades(strategy_version, state, entry_timestamp DESC)
+        """,
+        """
+        CREATE TABLE auction_trade_events (
+            id TEXT PRIMARY KEY,
+            trade_id TEXT NOT NULL REFERENCES auction_simulated_trades(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('entry', 'hold', 'exit_pending', 'exit')),
+            source_timestamp TEXT NOT NULL,
+            reference_price REAL CHECK (reference_price IS NULL OR reference_price > 0),
+            reason TEXT NOT NULL,
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            UNIQUE(trade_id, kind, source_timestamp, reason)
+        )
+        """,
+        """
+        CREATE INDEX ix_auction_trade_events_trade_time
+        ON auction_trade_events(trade_id, source_timestamp ASC)
+        """,
+    ),
+    13: (
+        "ALTER TABLE auction_execution_events RENAME TO auction_execution_events_legacy",
+        """
+        CREATE TABLE auction_execution_events (
+            id TEXT PRIMARY KEY,
+            signal_id TEXT NOT NULL REFERENCES auction_signals(id) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (
+                state IN ('pending_order', 'allow', 'wait', 'cancel', 'untradeable')
+            ),
+            source_timestamp TEXT NOT NULL,
+            reference_price REAL CHECK (reference_price IS NULL OR reference_price > 0),
+            reason TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        INSERT INTO auction_execution_events (
+            id, signal_id, state, source_timestamp, reference_price,
+            reason, payload_json, created_at
+        )
+        SELECT
+            id, signal_id, state, source_timestamp, reference_price,
+            reason, payload_json, created_at
+        FROM auction_execution_events_legacy
+        """,
+        "DROP TABLE auction_execution_events_legacy",
+        """
+        CREATE INDEX ix_auction_execution_signal_time
+        ON auction_execution_events(signal_id, source_timestamp ASC)
+        """,
+    ),
+    14: (
+        """
+        CREATE TABLE auction_observation_builds (
+            target_trade_date TEXT NOT NULL,
+            source_trade_date TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            result_count INTEGER NOT NULL CHECK (result_count >= 0),
+            evidence_json TEXT NOT NULL DEFAULT '{}',
+            completed_at TEXT NOT NULL,
+            PRIMARY KEY (target_trade_date, strategy_version)
+        )
+        """,
+    ),
+    15: (
+        "ALTER TABLE auction_simulated_trades ADD COLUMN mark_price REAL CHECK (mark_price IS NULL OR mark_price > 0)",
+        "ALTER TABLE auction_simulated_trades ADD COLUMN mark_return_pct REAL",
+        "ALTER TABLE auction_simulated_trades ADD COLUMN mark_timestamp TEXT",
+        """
+        UPDATE auction_simulated_trades
+        SET mark_price = exit_price,
+            mark_return_pct = return_pct,
+            mark_timestamp = exit_timestamp
+        WHERE state = 'closed'
+        """,
+    ),
+    16: (
+        """
         CREATE TABLE collector_nonces (
             collector_id TEXT NOT NULL,
             nonce TEXT NOT NULL,
@@ -245,7 +396,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         ON collector_batches(dataset, captured_at DESC)
         """,
     ),
-    10: (
+    17: (
         """
         CREATE TABLE security_master_snapshots (
             snapshot_id TEXT PRIMARY KEY,
@@ -274,7 +425,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         ON security_master_snapshots(published_at DESC)
         """,
     ),
-    11: (
+    18: (
         """
         CREATE TABLE collector_batch_scopes (
             batch_id TEXT NOT NULL REFERENCES collector_batches(batch_id) ON DELETE CASCADE,
@@ -326,7 +477,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         ON collector_batch_scopes(dataset, scope_kind, scope_key, batch_id)
         """,
     ),
-    12: (
+    19: (
         """
         CREATE TABLE wencai_snapshots (
             id TEXT PRIMARY KEY,
@@ -377,7 +528,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         ON quant_candidates(run_id, score DESC, amount DESC, full_code ASC)
         """,
     ),
-    13: (
+    20: (
         """
         CREATE TABLE strategy_accounts (
             account TEXT NOT NULL,
@@ -501,7 +652,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         ON simulation_fills(account, strategy_version, trade_date, side)
         """,
     ),
-    14: (
+    21: (
         """
         UPDATE simulation_lots
         SET holding_sessions = 1,
@@ -509,7 +660,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         WHERE holding_sessions = 0
         """,
     ),
-    15: (
+    22: (
         """
         CREATE TABLE quant_runtime_operations (
             strategy_version TEXT NOT NULL,
@@ -540,7 +691,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         )
         """,
     ),
-    16: (
+    23: (
         """
         CREATE TABLE realtime_events (
             event_key TEXT PRIMARY KEY,

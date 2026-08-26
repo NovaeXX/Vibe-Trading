@@ -1,5 +1,5 @@
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date
 from statistics import median
@@ -14,6 +14,7 @@ from novae_api.scoring.auction_board import AuctionScoreInput
 from novae_api.scoring.risk_gate import RiskInputs, assess_risk
 from novae_api.services.auction_signal import AuctionSignalContext, AuctionSignalService
 from novae_api.services.radar_enrichment import RadarEnrichment
+from novae_api.services.sector_resolver import resolve_sector
 from novae_api.storage.auction_signals import AuctionSignalStore
 
 
@@ -77,6 +78,7 @@ class AuctionSignalPipeline:
         trade_date: date,
         previous_trade_date: date,
         prior_trade_date: date,
+        candidates: Sequence[AuctionCandidate] | None = None,
     ) -> list[AuctionSignal]:
         existing = self._store.list_signals(
             trade_date=trade_date,
@@ -85,8 +87,11 @@ class AuctionSignalPipeline:
         if existing:
             return existing
 
-        universe_result = self._universe.build(previous_trade_date)
-        candidates: list[AuctionCandidate] = universe_result.data
+        if candidates is None:
+            universe_result = self._universe.build(previous_trade_date)
+            candidates = list(universe_result.data)
+        else:
+            candidates = list(candidates)
         symbols = [
             normalize_symbol(f"{candidate.code}.{candidate.exchange}")
             for candidate in candidates
@@ -128,20 +133,31 @@ class AuctionSignalPipeline:
         risk_rows: dict[str, RadarEnrichment] = (
             risks_result.data if risks_result is not None else {}
         )
-        board_by_name = {board.name: board for board in boards}
         board_pcts = [board.pct for board in boards if board.pct is not None]
         market_median = median(board_pcts) if board_pcts else None
+        candidate_boards = {
+            candidate.qualified_symbol: (
+                resolve_sector(
+                    signal_rows.get(candidate.qualified_symbol).industry,
+                    boards,
+                )
+                if signal_rows.get(candidate.qualified_symbol) is not None
+                else None
+            )
+            or resolve_sector(candidate.industry, boards)
+            for candidate in candidates
+        }
         theme_counts = Counter(
-            candidate.industry for candidate in candidates if candidate.industry
+            board.code for board in candidate_boards.values() if board is not None
         )
-        sector_ranks = self._sector_ranks(candidates, finals)
+        sector_ranks = self._sector_ranks(candidates, finals, candidate_boards)
 
         contexts: list[AuctionSignalContext] = []
         advancement = _advancement_rate(previous, prior)
         for candidate in candidates:
             key = candidate.qualified_symbol
             final = finals.get(key)
-            board = board_by_name.get(candidate.industry or "")
+            board = candidate_boards[key]
             stock_signal = signal_rows.get(key)
             risk_row = risk_rows.get(key)
             risk_inputs = risk_row.risk if risk_row is not None else RiskInputs()
@@ -180,8 +196,8 @@ class AuctionSignalPipeline:
                             board.main_net_ratio if board else None
                         ),
                         theme_limit_count=(
-                            theme_counts[candidate.industry]
-                            if candidate.industry
+                            theme_counts[board.code]
+                            if board is not None
                             else None
                         ),
                         sector_leader_rank=sector_ranks.get(key),
@@ -200,6 +216,10 @@ class AuctionSignalPipeline:
                             stock_signal.main_net_ratio if stock_signal else None
                         ),
                         institutional_net=institutional_net,
+                        popularity_rank=candidate.popularity_rank,
+                        popularity_heat=candidate.popularity_heat,
+                        popularity_rank_change=candidate.popularity_rank_change,
+                        popularity_tag=candidate.popularity_tag,
                     ),
                     risk_gate=assessment.gate,
                     risk_flags=tuple(assessment.flags),
@@ -209,14 +229,15 @@ class AuctionSignalPipeline:
         return self._signal_service.freeze_trade_date(trade_date, contexts)
 
     @staticmethod
-    def _sector_ranks(candidates, finals) -> dict[str, int]:
+    def _sector_ranks(candidates, finals, candidate_boards) -> dict[str, int]:
         groups: dict[str, list[tuple[str, float]]] = {}
         for candidate in candidates:
             final = finals.get(candidate.qualified_symbol)
-            if candidate.industry is None or final is None:
+            board = candidate_boards.get(candidate.qualified_symbol)
+            if board is None or final is None:
                 continue
             change = (final.price / final.previous_close - 1) * 100
-            groups.setdefault(candidate.industry, []).append(
+            groups.setdefault(board.code, []).append(
                 (candidate.qualified_symbol, change)
             )
         ranks: dict[str, int] = {}

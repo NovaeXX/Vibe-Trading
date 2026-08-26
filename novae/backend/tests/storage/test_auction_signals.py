@@ -105,3 +105,31 @@ def test_execution_events_and_outcome_round_trip(tmp_path) -> None:
 
     assert signals.list_execution_events(frozen.id) == [stored_event]
     assert signals.get_outcome(frozen.id) == stored_outcome
+
+
+def test_execution_events_keep_persistence_order_when_quote_time_moves_back(tmp_path) -> None:
+    signals = store(tmp_path)
+    frozen = signals.insert_signal_once(signal())
+    first = AuctionExecutionEvent(
+        id="event-wait",
+        signal_id=frozen.id,
+        state=AuctionExecutionState.WAIT,
+        source_timestamp=datetime(2026, 8, 3, 1, 30, 4, tzinfo=timezone.utc),
+        reference_price=10.4,
+        reason="等待确认",
+        created_at=datetime(2026, 8, 3, 1, 30, 5, tzinfo=timezone.utc),
+    )
+    second = AuctionExecutionEvent(
+        id="event-allow",
+        signal_id=frozen.id,
+        state=AuctionExecutionState.ALLOW,
+        source_timestamp=datetime(2026, 8, 3, 1, 30, 3, tzinfo=timezone.utc),
+        reference_price=10.5,
+        reason="盘中确认",
+        created_at=datetime(2026, 8, 3, 1, 30, 6, tzinfo=timezone.utc),
+    )
+
+    signals.append_execution_event(first)
+    signals.append_execution_event(second)
+
+    assert signals.list_execution_events(frozen.id) == [first, second]

@@ -4,7 +4,10 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from novae_api.models.common import MarketPhase
-from novae_api.services.trading_calendar import ChinaTradingCalendar
+from novae_api.services.trading_calendar import (
+    ChinaTradingCalendar,
+    resolve_auction_session_dates,
+)
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -42,3 +45,24 @@ def test_exchange_holiday_is_not_treated_as_weekday_session() -> None:
     calendar = ChinaTradingCalendar()
 
     assert calendar.is_trading_day(date(2026, 2, 17)) is False
+
+
+@pytest.mark.parametrize(
+    ("moment", "target", "source"),
+    [
+        (datetime(2026, 8, 5, 8, 30, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 5, 9, 15, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 5, 9, 24, 59, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 5, 9, 25, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 5, 9, 30, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 5, 12, 0, tzinfo=SHANGHAI), date(2026, 8, 5), date(2026, 8, 4)),
+        (datetime(2026, 8, 5, 15, 0, tzinfo=SHANGHAI), date(2026, 8, 6), date(2026, 8, 5)),
+        (datetime(2026, 8, 5, 15, 1, tzinfo=SHANGHAI), date(2026, 8, 6), date(2026, 8, 5)),
+        (datetime(2026, 8, 8, 10, 0, tzinfo=SHANGHAI), date(2026, 8, 10), date(2026, 8, 7)),
+    ],
+)
+def test_auction_session_dates_share_one_target_and_source_resolver(moment, target, source) -> None:
+    session_dates = resolve_auction_session_dates(ChinaTradingCalendar(), moment)
+
+    assert session_dates.target_trade_date == target
+    assert session_dates.source_trade_date == source

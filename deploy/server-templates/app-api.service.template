@@ -1,0 +1,29 @@
+[Unit]
+Description=<slug> API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<slug>
+Group=<slug>
+UMask=0027
+WorkingDirectory=/opt/<slug>/backend
+EnvironmentFile=/etc/<slug>/<slug>.env
+ExecStart=/opt/<slug>/backend/.venv/bin/python -m uvicorn <python_module>:app --host 127.0.0.1 --port 8780
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/<slug> /var/log/<slug>
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

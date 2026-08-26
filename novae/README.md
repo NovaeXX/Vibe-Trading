@@ -35,7 +35,7 @@ $env:Path = "E:\AI\node.js;$env:Path"
 - FastAPI 仅监听服务器本机 `127.0.0.1:8770`，公网只通过 `/api/novae/` 访问。
 - SQLite 数据库存放在 `/var/lib/novae/novae.db`，代码升级不会覆盖自选股和报告历史。
 - 每日日报通过内网读取 NOVAE News 的 `http://127.0.0.1:8000/api/latest`，不直接读取新闻数据库。
-- `novae-daily-report.timer` 在 A 股交易日 08:30 触发一次日报；08:30-09:30 内支持重启补偿，当天已有日报或任务运行中会自动跳过。
+- 日报仅由用户在页面点击“生成最新日报”触发；读取页面不会生成报告，也不会自动消耗 AI 用量。
 - `novae-api.service` 使用独立的 `novae` 系统用户，并限制可写目录为 `/var/lib/novae`。
 - 公网 IP 使用 Let's Encrypt `shortlived` 证书，证书有效期约 6 天；独立的 `novae-ip-cert-renew.timer` 每 12 小时检查续期。
 
@@ -53,14 +53,12 @@ bash /opt/novae/deploy/check-novae-health.sh \
 
 ```bash
 install -m 0644 /opt/novae/deploy/novae-daily-report.service /etc/systemd/system/
-install -m 0644 /opt/novae/deploy/novae-daily-report.timer /etc/systemd/system/
+systemctl disable --now novae-daily-report.timer 2>/dev/null || true
 systemctl daemon-reload
-systemctl enable --now novae-daily-report.timer
-systemctl list-timers novae-daily-report.timer
 journalctl -u novae-daily-report.service -n 50 --no-pager
 ```
 
-页面进入只读取最新日报，不会自动消耗 Codex；除 08:30 定时任务外，仅用户点击“生成最新日报”时才会生成。
+页面进入只读取最新日报，不会自动消耗 Codex；仅用户点击“生成最新日报”时才会生成。
 
 ## A股增强量化：插件采集、影子运行与回滚
 
@@ -133,19 +131,28 @@ Windows 端同时运行 `.\deploy\windows\uninstall-collector.ps1`。不要删�
 
 短线页的“竞价打板”使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告等公开数据。系统不会把 Level-1 数据描述为逐笔成交、精确撤单或未匹配买卖量；这些能力只有后续接入合规的券商 Level-2 后才能启用。
 
+- 闭市后根据上一交易日证据生成下一交易日观察池；09:15-09:25 叠加实时行情形成竞价预览；09:25 冻结正式信号。09:30-10:30 可对风险、市场、板块、昨日板型及实时量价证据完整且尚可成交的候选进行盘中二次确认；只新增执行事件，不倒改 09:25 正式信号。
+- 同花顺人气榜仅用于扩大热门连板股召回和人气资金评分，最高贡献 10 分，不能单独触发正式信号或盘中晋级，也不能绕过风险和流动性闸门；涨停原因/强势股来源仍作为独立的题材证据，不与人气排名混用。
+- 第一次出现可执行信号时记录不可修改的策略模拟买入时间与价格。信号当日不卖出；之后综合 ATR、RSI、MA5、VWAP、量价弱化判断退出，极端风险优先，普通弱化需连续两轮确认；T+1 14:55 仍未触发退出时执行尾盘退出，封死涨停除外，最长持有到 T+3。
+- 所有买入、持仓和卖出均为策略模拟成交，不连接券商交易接口，也不代表真实账户持仓。不可成交或行情过期时不会伪造成交。
 - 09:15-09:25 每 2 秒刷新候选，09:25-09:35 每 1 秒刷新，09:35-10:30 每 4 秒刷新，其他盘中每 20 秒刷新，闭市后每 300 秒检查一次。
 - 连续失败时按 1/2/5/10 秒退避，恢复稳定后逐级回到当前交易阶段的刷新频率。
-- 09:25 形成并冻结正式信号；开盘后的成交状态、风险提示和结果继续更新，但不会倒改正式信号。
 - 浏览器轮询只读取 FastAPI 内存快照，不直接请求外部数据源；只有授权后的手动刷新会触发服务端立即更新。
-- 胜率只统计整个 `auction-board-v1.0.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且有 30 个执行样本后才展示正式胜率。
+- `GET /api/novae/v1/radar/auction` 返回当前阶段快照。上游异常时保留最后有效数据和原 `updated_at`；跨阶段旧快照通过 `data.stale_from_phase` 与 `data.warnings` 明示来源，且 `degraded=true`。
+- `GET /api/novae/v1/radar/auction/observations/{code}` 返回个股最近的竞价观察证据；`GET /api/novae/v1/radar/auction/performance` 返回策略级样本进度与胜率。
+- 收盘快照同时返回当日复盘、次日观察和模拟交易记录；龙虎榜证据保留在个股详情，不占用收盘卡片的主判断区。
+- 胜率只统计整个 `auction-board-v1.5.0` 策略，不展示个股打板胜率。至少覆盖 10 个交易日且完成 30 笔模拟交易后标记为正式统计；积累期仍显示样本进度和试算结果。
+- 旧版本信号保留为历史证据，但不会被追溯转换为模拟交易，避免制造不存在的买卖记录。
 
 生产环境必须显式配置：
 
 ```bash
 NOVAE_AUCTION_RUNTIME_ENABLED=true
-NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.0.0
+NOVAE_AUCTION_STRATEGY_VERSION=auction-board-v1.5.0
 NOVAE_AUCTION_CANDIDATE_LIMIT=80
 ```
+
+开发环境可用 `?view=radar&auction_demo=preview|formal|closed` 检查三个阶段的响应式界面；该参数仅在 Vite 开发模式生效，生产运行始终读取真实 API。
 
 首次启用或升级竞价表结构前，先备份 `/var/lib/novae/novae.db`。发布后检查：
 
@@ -154,5 +161,7 @@ curl -fsS http://127.0.0.1:8770/api/novae/v1/radar/auction
 curl -fsS http://127.0.0.1:8770/api/novae/v1/radar/auction/performance
 journalctl -u novae-api.service -n 100 --no-pager
 ```
+
+需要紧急停止盘中晋级时，原子切回不含该功能的上一 release 的 `backend`、`frontend` 和 `deploy` 软链接并重启 `novae-api.service`；仅修改策略版本号不会停用代码。需要停止整个竞价后台时设置 `NOVAE_AUCTION_RUNTIME_ENABLED=false`。旧版本信号和模拟交易保留在数据库中，不做追溯改写。
 
 IP 证书要求 Certbot 5.4 或更高版本。服务器使用 `/opt/novae/certbot-ip` 独立虚拟环境，避免影响系统 Certbot；首次签发使用 webroot `/var/www/html`，续期成功后由 Certbot deploy hook 重载 Nginx。

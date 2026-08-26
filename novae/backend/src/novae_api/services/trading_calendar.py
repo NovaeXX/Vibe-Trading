@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
@@ -23,12 +24,27 @@ class TradingMoment(ContractModel):
     _validate_as_of = field_validator("as_of")(require_timezone)
 
 
+@dataclass(frozen=True, slots=True)
+class AuctionSessionDates:
+    """One consistent target/source-date set for the auction strategy."""
+
+    target_trade_date: date
+    source_trade_date: date
+    prior_source_trade_date: date
+    is_trading_session: bool
+
+
 class ChinaTradingCalendar:
     def __init__(self, calendar=None) -> None:
         self._calendar = calendar or exchange_calendars.get_calendar("XSHG")
 
     def is_trading_day(self, day: date) -> bool:
         return bool(self._calendar.is_session(day.isoformat()))
+
+    def previous_trade_date(self, day: date) -> date:
+        """Return the trading session immediately before ``day``."""
+
+        return self._calendar.previous_session(day.isoformat()).date()
 
     def next_trading_day(self, day: date) -> date:
         """Return the first exchange session after a calendar date."""
@@ -82,3 +98,31 @@ class ChinaTradingCalendar:
         if LUNCH_END <= local_time < CLOSE_TIME:
             return MarketPhase.INTRADAY
         return MarketPhase.AFTER_CLOSE
+
+
+def resolve_auction_session_dates(
+    calendar: ChinaTradingCalendar,
+    as_of: datetime,
+) -> AuctionSessionDates:
+    """Resolve auction dates once so every stage reads the same persisted pool."""
+
+    moment = calendar.inspect(as_of)
+    if moment.phase is MarketPhase.HOLIDAY:
+        target_trade_date = moment.next_trade_date
+        source_trade_date = moment.trade_date
+        is_trading_session = False
+    elif moment.phase is MarketPhase.AFTER_CLOSE:
+        target_trade_date = moment.next_trade_date
+        source_trade_date = moment.trade_date
+        is_trading_session = True
+    else:
+        target_trade_date = moment.trade_date
+        source_trade_date = moment.previous_trade_date
+        is_trading_session = True
+
+    return AuctionSessionDates(
+        target_trade_date=target_trade_date,
+        source_trade_date=source_trade_date,
+        prior_source_trade_date=calendar.previous_trade_date(source_trade_date),
+        is_trading_session=is_trading_session,
+    )

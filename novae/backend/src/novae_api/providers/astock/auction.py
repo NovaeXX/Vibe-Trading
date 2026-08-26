@@ -7,7 +7,9 @@ from novae_api.providers.astock.symbols import AStockSymbol
 from novae_api.providers.base import ProviderError, ProviderResult, QuoteProvider
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
-FINAL_WINDOW_START = time(9, 25)
+# Batch quote sources can stamp the last pre-freeze snapshot a few seconds early.
+# Keep the source timestamp and accept only a narrow, explicit grace window.
+FINAL_WINDOW_START = time(9, 24, 30)
 FINAL_WINDOW_END = time(9, 29, 59, 999999)
 
 
@@ -26,6 +28,7 @@ class AuctionQuoteProvider:
     ) -> ProviderResult[dict[str, FinalAuctionSnapshot]]:
         unresolved = {symbol.qualified: symbol for symbol in symbols}
         snapshots: dict[str, FinalAuctionSnapshot] = {}
+        snapshot_quality: dict[str, int] = {}
         warnings: list[str] = []
         source_names: list[str] = []
         as_of_values: list[datetime] = []
@@ -55,8 +58,6 @@ class AuctionQuoteProvider:
                     "price": quote.price,
                     "previous_close": quote.previous_close,
                     "limit_up": quote.limit_up,
-                    "volume": quote.volume,
-                    "amount": quote.amount,
                 }
                 missing = [key for key, value in required.items() if value is None]
                 if missing:
@@ -64,21 +65,38 @@ class AuctionQuoteProvider:
                         f"{qualified} missing final auction fields: {', '.join(missing)}"
                     )
                     continue
-                snapshots[qualified] = FinalAuctionSnapshot(
+                volume = quote.volume if quote.volume is not None and quote.volume > 0 else None
+                amount = quote.amount if quote.amount is not None and quote.amount > 0 else None
+                quality = int(volume is not None) + int(amount is not None)
+                candidate = FinalAuctionSnapshot(
                     trade_date=trade_date,
                     source_timestamp=timestamp,
                     price=quote.price,
                     previous_close=quote.previous_close,
                     limit_up=quote.limit_up,
-                    volume=quote.volume,
-                    amount=quote.amount,
+                    volume=volume,
+                    amount=amount,
                     source=result.source,
                 )
-                unresolved.pop(qualified, None)
+                if quality > snapshot_quality.get(qualified, -1):
+                    snapshots[qualified] = candidate
+                    snapshot_quality[qualified] = quality
+                if quality == 2:
+                    unresolved.pop(qualified, None)
+                else:
+                    missing_flow = [
+                        field
+                        for field, value in (("volume", volume), ("amount", amount))
+                        if value is None
+                    ]
+                    warnings.append(
+                        f"{qualified} missing auction flow: {', '.join(missing_flow)}"
+                    )
 
-        if unresolved:
+        missing_symbols = sorted(key for key in unresolved if key not in snapshots)
+        if missing_symbols:
             warnings.append(
-                "unresolved final auction quotes: " + ", ".join(sorted(unresolved))
+                "unresolved final auction quotes: " + ", ".join(missing_symbols)
             )
         return ProviderResult(
             source="+".join(dict.fromkeys(source_names)) or self.name,

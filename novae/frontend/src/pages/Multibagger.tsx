@@ -7,6 +7,7 @@ import { FilterBar } from "../components/ranking/FilterBar";
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { StockDrawer } from "../components/stock/StockDrawer";
 import { WatchButton } from "../components/watchlist/WatchButton";
 import { useRankingFeed } from "../hooks/useRankingFeed";
@@ -29,6 +30,7 @@ import { bullConfirmationLabel, bullConfirmationSortValue, growthStageLabels, ma
 const multibaggerMobileLayout: MobileRankingLayout<PotentialRow> = {
   primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "growth",
+  mobileLabels: { score: "长线分" },
 };
 
 function potentialAction(row: PotentialRow) {
@@ -85,15 +87,7 @@ export function MultibaggerPage({
         label: "股票",
         width: 176,
         stickyLeft: 64,
-        render: (row) => (
-          <div className="stock-cell">
-            <div className="stock-name-line has-inline-code">
-              <strong>{row.name}</strong>
-              <span className="stock-code-inline">{row.exchange} · {row.code}</span>
-              <WatchButton stock={row} source="potential" />
-            </div>
-          </div>
-        ),
+        render: (row) => <StockIdentity name={row.name} code={`${row.exchange} · ${row.code}`} action={<WatchButton stock={row} source="potential" />} />,
       },
       { id: "price", label: "价格 / 涨跌", width: 116, stickyLeft: 240, sortValue: (row) => row.quote.pct, render: (row) => { const quote = live.quotes[row.code] ?? row.quote; return <div className="price-cell"><strong>{formatNumber(quote.price)}</strong><span className={movementClass(quote.pct)}>{formatPct(quote.pct)}</span></div>; } },
       { id: "score", label: "长线潜力分", width: 112, align: "right", sortValue: (row) => row.score, render: (row) => <strong className="score-value">{row.score.toFixed(2)}</strong> },
@@ -114,7 +108,7 @@ export function MultibaggerPage({
   return (
     <>
       <MarketStatusBar meta={feed.data?.meta ?? null} dataMode={modeForPhase(feed.data?.meta.market_phase)} refreshing={feed.refreshing || live.refreshing} onRefresh={() => void feed.refresh()} onOpenSettings={onOpenSettings} />
-      <main className="workspace-content ranking-page potential-ranking-page">
+      <main className="workspace-content ranking-page potential-ranking-page" data-list-scrolled={preferences.scrollOffset > 8}>
         <header className="ranking-heading">
           <div><p>中长期 · 未来 6-24 个月</p><h1>高倍潜力</h1></div>
           <dl className="ranking-stats"><div><dt>可选股票</dt><dd>{feed.data?.eligible_count ?? "--"}</dd></div><div><dt>深度财务</dt><dd>{feed.data?.deep_candidate_count ?? "--"}</dd></div><div><dt>当前展示</dt><dd>{rows.length}</dd></div></dl>

@@ -6,6 +6,7 @@ import { FilterBar, type RankingFilters } from "../components/ranking/FilterBar"
 import type { MobileRankingLayout } from "../components/ranking/MobileRankingList";
 import { RankingTable, type RankingColumn } from "../components/ranking/RankingTable";
 import { Sparkline } from "../components/ranking/Sparkline";
+import { StockIdentity } from "../components/ranking/StockIdentity";
 import { StockDrawer, type StockDetailRow } from "../components/stock/StockDrawer";
 import { StockDrawerBoundary } from "../components/stock/StockDrawerBoundary";
 import { DiagnosisPanel } from "../components/stock/DiagnosisPanel";
@@ -97,6 +98,7 @@ interface WatchlistRow {
 const watchlistMobileLayout: MobileRankingLayout<WatchlistRow> = {
   primaryColumnIds: ["score", "price", "action"],
   secondaryColumnId: "sector",
+  mobileLabels: { score: "机会分" },
 };
 
 const portfolioMobileLayout: MobileRankingLayout<WatchlistRow> = {
@@ -107,6 +109,7 @@ const portfolioMobileLayout: MobileRankingLayout<WatchlistRow> = {
     isVisible: (row) => Boolean(row.position),
   },
   variant: "portfolio",
+  mobileLabels: { score: "机会分" },
 };
 
 type WatchlistView = "all" | "positions" | "watched";
@@ -488,7 +491,7 @@ export function WatchlistPage({
   const columns = useMemo<RankingColumn<WatchlistRow>[]>(() => {
     const identityColumns: RankingColumn<WatchlistRow>[] = [
       { id: "rank", label: "序号", width: 58, stickyLeft: 0, sortValue: (row) => row.rank, render: (row) => <strong>{row.rank}</strong> },
-      { id: "stock", label: "股票", width: 220, stickyLeft: 58, render: (row) => <div className="stock-cell"><div className="stock-name-line has-inline-code"><strong>{row.name}</strong><span className="stock-code-inline">{row.market === "A" ? row.exchange : row.market} · {row.symbol}</span><button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.add({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source ?? "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button></div></div> },
+      { id: "stock", label: "股票", width: 220, stickyLeft: 58, render: (row) => <StockIdentity name={row.name} code={`${row.market === "A" ? row.exchange : row.market} · ${row.symbol}`} action={<button className="watch-button" data-active={row.watched} type="button" aria-label={`${row.watched ? "取消关注" : "关注"} ${row.name}`} title={`${row.watched ? "取消关注" : "关注"} ${row.name}`} onClick={(event) => { event.stopPropagation(); if (row.watched) { watchlist.remove({ market: row.market, symbol: row.symbol }); } else { watchlist.add({ code: row.symbol, symbol: row.symbol, market: row.market, exchange: row.exchange, name: row.name, score: row.score, confidence: row.confidence, risk_gate: row.risk_gate, sector: row.sector, dimension_scores: { fund_flow: row.fund_flow }, quote: row.quote }, row.source ?? "radar"); } }}><Star aria-hidden="true" fill={row.watched ? "currentColor" : "none"} size={16} /></button>} /> },
     ];
     const decisionColumns: RankingColumn<WatchlistRow>[] = [
       { id: "score", label: "当前机会分", width: 108, align: "right", sortValue: (row) => row.score, render: (row) => row.score?.toFixed(2) ?? "待更新" },
@@ -522,7 +525,7 @@ export function WatchlistPage({
   return (
     <>
       <MarketStatusBar meta={meta} dataMode={modeForPhase(meta?.market_phase)} refreshing={loading || live.refreshing} onRefresh={() => void Promise.all([refresh(), refreshPositions()])} onOpenSettings={onOpenSettings} />
-      <main className="workspace-content ranking-page watchlist-page">
+      <main className="workspace-content ranking-page watchlist-page" data-list-scrolled={preferences.scrollOffset > 8}>
         <header className="ranking-heading">
           <div><p>A股 · 本地优先</p><h1>自选股</h1></div>
           <div className="watchlist-heading-actions">

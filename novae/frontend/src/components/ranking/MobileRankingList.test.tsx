@@ -40,8 +40,10 @@ const columns: RankingColumn<Row>[] = [
     render: (row) => (
       <div className="stock-cell">
         <div className="stock-name-line has-inline-code">
-          <strong>{row.name}</strong>
-          <span className="stock-code-inline">SH · {row.code}</span>
+          <span className="stock-identity-copy">
+            <strong>{row.name}</strong>
+            <span className="stock-code-inline">SH · {row.code}</span>
+          </span>
           <button className="watch-button" type="button" aria-label={`关注 ${row.name}`} onClick={(event) => event.stopPropagation()}>关注</button>
         </div>
       </div>
@@ -110,17 +112,17 @@ describe("MobileRankingList", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("uses fixed 148px rows with a synchronized 140px inner card", () => {
+  it("uses fixed 156px rows with a synchronized 148px inner card", () => {
     const { container } = render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
 
     const [firstCard, secondCard] = screen.getAllByTestId("mobile-ranking-row");
     const list = container.querySelector<HTMLElement>(".mobile-ranking-list");
     expect(firstCard).toHaveAttribute("data-index", "0");
-    expect(firstCard.style.height).toBe("148px");
-    expect(secondCard.style.height).toBe("148px");
-    expect(secondCard.style.transform).toBe("translateY(148px)");
-    expect(list?.style.getPropertyValue("--mobile-ranking-row-height")).toBe("148px");
-    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("140px");
+    expect(firstCard.style.height).toBe("156px");
+    expect(secondCard.style.height).toBe("156px");
+    expect(secondCard.style.transform).toBe("translateY(156px)");
+    expect(list?.style.getPropertyValue("--mobile-ranking-row-height")).toBe("156px");
+    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("148px");
     expect(cssRule(".mobile-ranking-card")).toContain("height: var(--mobile-ranking-row-height)");
     expect(cssRule(".mobile-ranking-card-inner")).toContain("height: var(--mobile-ranking-card-height)");
   });
@@ -129,30 +131,36 @@ describe("MobileRankingList", () => {
     render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
 
     const cardRule = cssRule(".mobile-ranking-card-inner");
-    expect(cardRule).toContain("grid-template-rows: 44px 42px 20px");
+    expect(cardRule).toContain("grid-template-rows: var(--mobile-ranking-heading-height) var(--mobile-ranking-primary-height) var(--mobile-ranking-meta-height)");
     expect(cardRule).toContain("padding: 8px 12px");
     const primaryRule = cssRule(".mobile-ranking-primary");
     expect(primaryRule).toContain("column-gap: 24px");
     expect(primaryRule).toContain("margin: 0");
+
+    const narrowViewportStyles = styles.slice(styles.indexOf("@media (max-width: 359px)"));
+    expect(narrowViewportStyles).not.toContain(".mobile-ranking-primary {");
+    expect(narrowViewportStyles).not.toContain("column-gap: 12px");
   });
 
   it("aligns the stock, opportunity, and secondary rows to one content column", () => {
     render(<Harness onVisibleCodes={() => undefined} onSelect={() => undefined} />);
 
     const headingRule = cssRule(".mobile-ranking-card-heading");
-    expect(headingRule).toContain("grid-template-columns: 26px minmax(0, 1fr)");
-    expect(headingRule).toContain("gap: 8px");
-    expect(cssRule(".mobile-ranking-primary")).toContain("margin-left: 34px");
-    expect(cssRule(".mobile-ranking-meta")).toContain("margin-left: 34px");
+    expect(headingRule).toContain("grid-template-columns: 24px minmax(0, 1fr)");
+    expect(headingRule).toContain("align-items: start");
+    expect(headingRule).toContain("gap: 4px");
+    expect(cssRule(".mobile-ranking-primary")).toContain("margin-left: 28px");
+    expect(cssRule(".mobile-ranking-meta")).toContain("margin-left: 28px");
 
     const rankRule = cssRule(".mobile-rank .rank-cell");
     expect(rankRule).toContain("grid-template-rows: 20px 14px");
     expect(rankRule).toContain("justify-items: start");
 
     const identityRule = cssRule(".mobile-stock .stock-name-line.has-inline-code");
-    expect(identityRule).toContain("align-items: center");
+    expect(identityRule).toContain("align-items: flex-start");
+    expect(identityRule).not.toContain("align-items: center");
     expect(identityRule).toContain("position: relative");
-    expect(cssRule(".mobile-stock .stock-name-line > strong")).toContain("line-height: 20px");
+    expect(cssRule(".mobile-stock .stock-identity-copy > strong")).toContain("line-height: 20px");
   });
 
   it("uses a taller fixed geometry only for portfolio cards", () => {
@@ -173,6 +181,87 @@ describe("MobileRankingList", () => {
     expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("200px");
   });
 
+  it("keeps every variant's tracks, gaps, border, and padding inside its declared inner height", () => {
+    const variants: Array<{ variant?: "auction" | "portfolio"; cardHeight: number; heading: number; primary: number; meta: number }> = [
+      { cardHeight: 148, heading: 36, primary: 42, meta: 36 },
+      { variant: "auction", cardHeight: 164, heading: 36, primary: 42, meta: 52 },
+      { variant: "portfolio", cardHeight: 200, heading: 36, primary: 42, meta: 88 },
+    ];
+
+    const cardRule = cssRule(".mobile-ranking-card-inner");
+    expect(cardRule).toContain("box-sizing: border-box");
+    expect(cardRule).toContain("gap: 8px");
+    expect(cardRule).toContain("padding: 8px 12px");
+
+    for (const { variant, cardHeight, heading, primary, meta } of variants) {
+      const mobileLayout: MobileRankingLayout<Row> = {
+        primaryColumnIds: ["score", "price", "confidence"],
+        secondaryColumnId: "sector",
+        ...(variant ? { variant } : {}),
+      };
+      const { container, unmount } = render(
+        <Harness onVisibleCodes={() => undefined} onSelect={() => undefined} mobileLayout={mobileLayout} />,
+      );
+      const list = container.querySelector<HTMLElement>(".mobile-ranking-list");
+      expect(Number.parseInt(list?.style.getPropertyValue("--mobile-ranking-card-height") ?? "0", 10)).toBe(cardHeight);
+      expect(Number.parseInt(list?.style.getPropertyValue("--mobile-ranking-heading-height") ?? "0", 10)).toBe(heading);
+      expect(Number.parseInt(list?.style.getPropertyValue("--mobile-ranking-primary-height") ?? "0", 10)).toBe(primary);
+      expect(Number.parseInt(list?.style.getPropertyValue("--mobile-ranking-meta-height") ?? "0", 10)).toBe(meta);
+      expect(heading + primary + meta + (2 * 8) + (2 * 8) + (2 * 1)).toBe(cardHeight);
+      unmount();
+    }
+  });
+
+  it("uses dedicated geometry and compact labels for three-row auction cards", () => {
+    const mobileLayout: MobileRankingLayout<Row> = {
+      primaryColumnIds: ["score", "price", "confidence"],
+      secondaryColumnIds: ["sector", "risk", "confidence"],
+      variant: "auction",
+      mobileLabels: {
+        score: "打板分",
+        price: "价格/涨跌",
+        confidence: "执行状态",
+      },
+    };
+    const { container } = render(
+      <Harness onVisibleCodes={() => undefined} onSelect={() => undefined} mobileLayout={mobileLayout} />,
+    );
+
+    const [card] = screen.getAllByTestId("mobile-ranking-row");
+    const list = container.querySelector<HTMLElement>(".mobile-ranking-list");
+    expect(card.style.height).toBe("172px");
+    expect(list?.style.getPropertyValue("--mobile-ranking-card-height")).toBe("164px");
+    expect(list).toHaveAttribute("data-variant", "auction");
+    expect(Array.from(card.querySelectorAll(".mobile-ranking-primary dt"), (term) => term.textContent)).toEqual([
+      "打板分",
+      "价格/涨跌",
+      "执行状态",
+    ]);
+    expect(Array.from(card.querySelectorAll(".mobile-ranking-meta small"), (term) => term.textContent)).toEqual([
+      "板块",
+      "风险",
+      "执行状态",
+    ]);
+
+    const auctionPrimaryRule = cssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-primary');
+    const auctionMetaRule = cssRule('.mobile-ranking-list[data-variant="auction"] .mobile-ranking-meta');
+    const auctionLayoutRule = cssRule('.mobile-ranking-list[data-variant="auction"]');
+    expect(auctionLayoutRule).toContain(
+      "--auction-mobile-columns: minmax(42px, 0.65fr) minmax(70px, 1.05fr) minmax(84px, 1.3fr)",
+    );
+    expect(auctionPrimaryRule).toContain("grid-template-columns: var(--auction-mobile-columns)");
+    expect(auctionMetaRule).toContain("grid-template-columns: var(--auction-mobile-columns)");
+    expect(auctionPrimaryRule).toContain("column-gap: 24px");
+    expect(auctionMetaRule).toContain("gap: 24px");
+    expect(cssRule(".mobile-ranking-primary dt")).toContain("white-space: nowrap");
+
+    const fixedHorizontalSpace = (2 * 4) + (2 * 1) + (2 * 12) + 28;
+    const minimumPrimaryWidth = 42 + 70 + 84 + (2 * 24);
+    for (const viewportWidth of [320, 390, 430]) {
+      expect(minimumPrimaryWidth).toBeLessThanOrEqual(viewportWidth - fixedHorizontalSpace);
+    }
+  });
+
   it("keeps long names truncatable and the watch action at a 44px touch target", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -180,8 +269,9 @@ describe("MobileRankingList", () => {
 
     const name = screen.getByText(longCompanyName);
     expect(name.tagName).toBe("STRONG");
-    expect(name.parentElement).toHaveClass("stock-name-line", "has-inline-code");
-    const nameRule = cssRule(".mobile-stock .stock-name-line > strong");
+    expect(name.parentElement).toHaveClass("stock-identity-copy");
+    expect(name.parentElement?.parentElement).toHaveClass("stock-name-line", "has-inline-code");
+    const nameRule = cssRule(".mobile-stock .stock-identity-copy > strong");
     expect(nameRule).toContain("overflow: hidden");
     expect(nameRule).toContain("text-overflow: ellipsis");
     expect(nameRule).toContain("white-space: nowrap");
@@ -190,6 +280,8 @@ describe("MobileRankingList", () => {
     expect(watchRule).toContain("min-width: 44px");
     expect(watchRule).toContain("height: 44px");
     expect(watchRule).toContain("max-width: 44px");
+    expect(watchRule).toContain("border: 0");
+    expect(watchRule).toContain("background: transparent");
 
     const activeWatchRule = cssRule('.mobile-ranking-card .watch-button[data-active="true"]');
     expect(activeWatchRule).toContain("border-color: transparent");

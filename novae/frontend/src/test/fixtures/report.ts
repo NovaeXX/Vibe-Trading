@@ -9,6 +9,10 @@ export const structuredReport: DailyNewsReportContent = {
   source_news_count: 32,
   retained_event_count: 2,
   status: "completed",
+  important_event_summaries: [
+    "AI 数据中心需求增长，高速光模块出货预期上调。",
+    "欧佩克供应安排推动市场重新评估短期原油缺口。",
+  ],
   warnings: [],
   events: [
     {
@@ -48,6 +52,13 @@ export const structuredReport: DailyNewsReportContent = {
           id: "BRENT",
           name: "布伦特原油",
           market: null,
+          relation: "inferred",
+        },
+        {
+          kind: "stock",
+          id: "601857",
+          name: "中国石油",
+          market: "A",
           relation: "inferred",
         },
       ],

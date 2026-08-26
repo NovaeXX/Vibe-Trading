@@ -38,6 +38,45 @@ def test_ths_hot_reason_is_normalized() -> None:
     assert result.data[0].pct == 3.2
 
 
+def test_ths_popularity_parser_preserves_rank_heat_and_tags() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "dq.10jqka.com.cn"
+        assert request.url.params["stock_type"] == "a"
+        assert request.url.params["type"] == "day"
+        return httpx.Response(
+            200,
+            json={
+                "status_code": 0,
+                "data": {
+                    "stock_list": [
+                        {
+                            "market": 33,
+                            "code": "002428",
+                            "rate": "3431555",
+                            "rise_and_fall": 2.498,
+                            "name": "云南锗业",
+                            "hot_rank_chg": 3,
+                            "tag": {
+                                "concept_tag": ["光纤概念", "第三代半导体"],
+                                "popularity_tag": "5天4板",
+                            },
+                            "order": 6,
+                        }
+                    ]
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = ThsProvider(client=client).fetch_popularity("day")
+
+    assert result.data[0].rank == 6
+    assert result.data[0].heat == 3_431_555
+    assert result.data[0].rank_change == 3
+    assert result.data[0].popularity_tag == "5天4板"
+    assert result.data[0].concepts == ["光纤概念", "第三代半导体"]
+
+
 def test_cninfo_uses_dynamic_org_id_and_returns_timezone() -> None:
     requests = []
 

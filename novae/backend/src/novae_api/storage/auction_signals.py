@@ -76,6 +76,13 @@ def _row_to_outcome(row: sqlite3.Row) -> AuctionOutcome:
             else None
         ),
         entry_price=float(row["entry_price"]) if row["entry_price"] is not None else None,
+        exit_timestamp=(
+            datetime.fromisoformat(row["exit_timestamp"])
+            if row["exit_timestamp"]
+            else None
+        ),
+        exit_price=float(row["exit_price"]) if row["exit_price"] is not None else None,
+        exit_reason=row["exit_reason"],
         baseline_open_price=(
             float(row["baseline_open_price"])
             if row["baseline_open_price"] is not None
@@ -224,7 +231,7 @@ class AuctionSignalStore:
                 """
                 SELECT * FROM auction_execution_events
                 WHERE signal_id = ?
-                ORDER BY source_timestamp ASC, created_at ASC
+                ORDER BY created_at ASC, rowid ASC
                 """,
                 (signal_id,),
             ).fetchall()
@@ -236,17 +243,21 @@ class AuctionSignalStore:
                 """
                 INSERT INTO auction_outcomes (
                     signal_id, executable, exclusion_reason, entry_timestamp,
-                    entry_price, baseline_open_price,
+                    entry_price, exit_timestamp, exit_price, exit_reason,
+                    baseline_open_price,
                     return_1d, return_3d, return_5d,
                     baseline_return_1d, baseline_return_3d, baseline_return_5d,
                     max_favorable_1d, max_adverse_1d, next_day_limit_up,
                     completed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(signal_id) DO UPDATE SET
                     executable = excluded.executable,
                     exclusion_reason = excluded.exclusion_reason,
                     entry_timestamp = excluded.entry_timestamp,
                     entry_price = excluded.entry_price,
+                    exit_timestamp = excluded.exit_timestamp,
+                    exit_price = excluded.exit_price,
+                    exit_reason = excluded.exit_reason,
                     baseline_open_price = excluded.baseline_open_price,
                     return_1d = excluded.return_1d,
                     return_3d = excluded.return_3d,
@@ -267,6 +278,11 @@ class AuctionSignalStore:
                     if outcome.entry_timestamp is not None
                     else None,
                     outcome.entry_price,
+                    _storage_time(outcome.exit_timestamp)
+                    if outcome.exit_timestamp is not None
+                    else None,
+                    outcome.exit_price,
+                    outcome.exit_reason,
                     outcome.baseline_open_price,
                     outcome.return_1d,
                     outcome.return_3d,

@@ -99,6 +99,7 @@ class DailyNewsReportContent(ContractModel):
     source_news_count: int = Field(ge=0)
     retained_event_count: int = Field(ge=0)
     status: AnalysisStatus
+    important_event_summaries: list[str] = Field(default_factory=list)
     events: list[NewsEventAnalysis] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 

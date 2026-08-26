@@ -114,6 +114,32 @@ def test_signal_enrichment_scores_sector_and_fund_flow_without_fabrication() -> 
     assert rows["600519.SH"].fund_flow is None
 
 
+def test_signal_enrichment_resolves_unique_abbreviated_industry() -> None:
+    signals = {
+        "600000.SH": signal(
+            "600000",
+            "SH",
+            industry="互联网电",
+            main_net_inflow=100,
+            main_net_ratio=5,
+        )
+    }
+    boards = [
+        board(
+            1,
+            "互联网电商",
+            pct=1,
+            up_count=7,
+            down_count=3,
+            leader_pct=2,
+        )
+    ]
+
+    row = build_signal_enrichment(signals, boards)["600000.SH"]
+
+    assert row.sector_strength == 56.0
+
+
 def test_sector_strength_renormalizes_when_sina_has_no_breadth_counts() -> None:
     signals = {
         "600000.SH": signal(
