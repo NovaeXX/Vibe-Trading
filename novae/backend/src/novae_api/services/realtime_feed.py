@@ -209,7 +209,9 @@ class RealtimeFeed:
             )
 
     def _verified_backfill(self, codes: list[str], at: datetime) -> bool:
-        if self.batch_store is None or not codes:
+        if not codes:
+            return True
+        if self.batch_store is None:
             return False
         for code in codes:
             batches = self.batch_store.recent_for_symbol("quote", code, limit=1)

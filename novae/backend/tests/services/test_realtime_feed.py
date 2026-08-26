@@ -53,6 +53,12 @@ def test_backfill_only_clears_codes_that_were_repaired(tmp_path):
     assert service.health().state == "healthy"
 
 
+def test_empty_subscription_plan_needs_no_backfill_evidence(tmp_path):
+    service = feed(tmp_path)
+
+    assert service._verified_backfill([], NOW) is True
+
+
 def test_data_gate_is_scoped_to_the_unrepaired_security(tmp_path):
     database = Database(tmp_path / "scoped-gate.db")
     database.initialize()
