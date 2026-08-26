@@ -62,6 +62,73 @@ journalctl -u novae-daily-report.service -n 50 --no-pager
 
 页面进入只读取最新日报，不会自动消耗 Codex；除 08:30 定时任务外，仅用户点击“生成最新日报”时才会生成。
 
+## A股增强量化：插件采集、影子运行与回滚
+
+量化模块只运行模拟账本，不连接券商，也不会提交真实订单。同花顺插件负责本机可用时的股票目录、行情、竞价和 Level2 数据；问财只增强候选因子，不替代股票目录。电脑关机、睡眠或同花顺退出后，云端仍可使用已有公共备用源完成普通行情逻辑，但竞价、Level2 等插件独有因子会明确停用，绝不会合成数据冒充插件结果。
+
+Windows 采集器需要独立虚拟环境和只保存在本机的环境文件。环境文件至少包含以下两项，云端地址必须是 HTTPS：
+
+```dotenv
+NOVAE_COLLECTOR_CLOUD_BASE_URL=https://你的-NOVAE-地址
+NOVAE_COLLECTOR_CLOUD_SECRET=与云端-collector.secret-内容一致
+```
+
+安装和检查当前用户任务：
+
+```powershell
+.\deploy\windows\install-collector.ps1 `
+  -CollectorRoot 'E:\path\to\novae\collector' `
+  -CollectorVenvPath 'E:\path\to\novae\collector\.venv' `
+  -EnvFile 'E:\secure\novae-collector.env'
+Get-ScheduledTask -TaskName 'NOVAE-Tonghuasun-Collector'
+Get-ScheduledTaskInfo -TaskName 'NOVAE-Tonghuasun-Collector'
+```
+
+采集任务在用户登录时启动，异常后每分钟重启。日志位于 `%LOCALAPPDATA%\NOVAECollector\logs`。Windows 睡眠时进程和网络都会暂停，同花顺连接会中断；唤醒后任务可以重启采集器，但仍需同花顺客户端保持登录。卸载只注销这一项任务，不删除日志或待上传队列：
+
+```powershell
+.\deploy\windows\uninstall-collector.ps1
+```
+
+首次启用量化前先备份数据库，再安装云端定时器：
+
+```bash
+install -d -m 0750 -o novae -g novae /var/lib/novae/backups
+sqlite3 /var/lib/novae/novae.db ".backup '/var/lib/novae/backups/novae-before-quant.db'"
+install -m 0644 /opt/novae/deploy/novae-quant-open.service /etc/systemd/system/
+install -m 0644 /opt/novae/deploy/novae-quant-open.timer /etc/systemd/system/
+install -m 0644 /opt/novae/deploy/novae-quant-close.service /etc/systemd/system/
+install -m 0644 /opt/novae/deploy/novae-quant-close.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now novae-quant-open.timer novae-quant-close.timer
+```
+
+`09:29` 任务只启动开盘阶段；买入成交仍要求 `09:30-09:35` 内的新鲜证据。错过窗口的补跑只记录未成交，不使用午后价格倒填开盘成交。`15:10` 任务先完成 T+1、持有天数、退出和净值结算，再生成当日收盘候选。两个命令都会检查 `ChinaTradingCalendar`，周末和法定休市日会成功跳过。重复执行采用同一交易日幂等键，不会重复生成成交。
+
+运行状态与数据新鲜度检查：
+
+```bash
+curl -fsS http://127.0.0.1:8770/api/novae/v1/quant/health
+curl -fsS http://127.0.0.1:8770/api/novae/v1/quant
+systemctl list-timers novae-quant-open.timer novae-quant-close.timer
+journalctl -u novae-quant-open.service -u novae-quant-close.service -n 100 --no-pager
+```
+
+重点查看 `pluginLastBatchAt`（最近插件批次）、`wsLastEventAt`（最近 WS 事件）、`restBackfillRequired`（丢包后是否仍在补洞）和 `fallbackActive`（是否已经使用备用行情）。补洞完成前不会模拟成交；`fallbackActive=true` 时普通行情仍可运行，竞价和 Level2 因子不可用。
+
+回滚顺序如下。它会停止新量化任务，但保留模拟账本、采集队列和日志，方便审计或再次启用：
+
+```bash
+systemctl disable --now novae-quant-close.timer novae-quant-open.timer
+# 将 /etc/novae/novae.env 中 NOVAE_QUANT_RUNTIME_ENABLED 改为 false 后：
+systemctl restart novae-api.service
+# 按现有 release/symlink 流程切回上一个代码版本，再重启 novae-api.service。
+```
+
+Windows 端同时运行 `.\deploy\windows\uninstall-collector.ps1`。不要删除 `simulation_*`、`quant_*` 表或本机 spool；恢复代码通常不需要恢复数据库。只有确认新结构造成数据问题时，才在服务停止后使用上线前备份恢复。
+
+正式展示收益指标前，必须至少完成 10 个 A股交易日的影子运行，并核对 T+1、涨跌停/停牌不成交、跌停退出顺延、100 股整数倍、ATR 止损止盈、30 日最长持有、三账户与数据来源证据。影子期通过不等于授权真实交易，本系统仍只支持模拟模式。
+
 ## 竞价打板运行与边界
 
 短线页的“竞价打板”使用免费 Level-1 行情、涨停池、板块、龙虎榜和公告等公开数据。系统不会把 Level-1 数据描述为逐笔成交、精确撤单或未匹配买卖量；这些能力只有后续接入合规的券商 Level-2 后才能启用。

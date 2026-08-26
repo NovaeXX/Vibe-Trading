@@ -1,0 +1,11 @@
+[Unit]
+Description=Settle and freeze NOVAE quant state on A-share weekdays
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15:10:00 Asia/Shanghai
+AccuracySec=30s
+Persistent=true
+Unit=novae-quant-close.service
+
+[Install]
+WantedBy=timers.target

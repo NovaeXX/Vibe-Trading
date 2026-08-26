@@ -63,6 +63,7 @@ RETRYABLE_BUY_REASONS = {
 }
 OPERATION_LEASE = timedelta(minutes=2)
 LEASE_HEARTBEAT_SECONDS = 30
+BUY_EXECUTION_WINDOW = timedelta(minutes=5)
 
 
 class TradingCalendar(Protocol):
@@ -78,15 +79,24 @@ class PluginEvidenceTradingCalendar:
     holiday mismatch degrades safely instead of creating a false session.
     """
 
-    def __init__(self, data: Any, *, reference_symbol: str = "000001.SH") -> None:
+    def __init__(
+        self,
+        data: Any,
+        *,
+        reference_symbol: str = "000001.SH",
+        fallback_calendar: TradingCalendar | None = None,
+    ) -> None:
         self._data = data
         self._reference = normalize_symbol(reference_symbol)
+        self._fallback_calendar = fallback_calendar
 
     def is_trading_day(self, day: date) -> bool:
         """Confirm a session from plugin-origin quote identity."""
         batch_check = getattr(self._data, "plugin_trading_day", None)
-        if batch_check is not None:
-            return bool(batch_check(day))
+        if batch_check is not None and batch_check(day):
+            return True
+        if self._fallback_calendar is not None:
+            return self._fallback_calendar.is_trading_day(day)
         at = datetime.combine(day, time(15), SHANGHAI_TZ)
         evidence = self._data.execution_evidence(self._reference, at=at)
         quote = evidence.quote
@@ -98,7 +108,9 @@ class PluginEvidenceTradingCalendar:
         )
 
     def next_trading_day(self, day: date) -> date:
-        """Project the next weekday for comparison with the primary calendar."""
+        """Use the verified fallback calendar when plugin evidence is absent."""
+        if self._fallback_calendar is not None:
+            return self._fallback_calendar.next_trading_day(day)
         candidate = day + timedelta(days=1)
         while candidate.weekday() >= 5:
             candidate += timedelta(days=1)
@@ -491,6 +503,31 @@ class QuantRuntime:
             )
             if evidence is None:
                 continue
+            source_timestamp = (
+                evidence.quote.provenance.source_timestamp
+                if evidence.quote is not None
+                and evidence.quote.provenance is not None
+                else None
+            )
+            if (
+                source_timestamp is not None
+                and source_timestamp < intent.trigger_at
+            ):
+                # The 09:29 starter may see auction/pre-open data. Keep the
+                # intent pending until evidence at or after the 09:30 trigger.
+                continue
+            if (
+                source_timestamp is not None
+                and source_timestamp > intent.trigger_at + BUY_EXECUTION_WINDOW
+            ):
+                self.store.update_intent(
+                    intent.id,
+                    state=IntentState.BLOCKED,
+                    reason="EXECUTION_WINDOW_EXPIRED",
+                    updated_at=source_timestamp,
+                    operation_claim=claim,
+                )
+                continue
             decision = evaluate_buy(
                 candidate, account, evidence,
                 trade_date=trade_date, fee_schedule=fee_schedule,
@@ -808,6 +845,18 @@ def create_quant_runtime(
     from novae_api.storage.quant_candidates import QuantCandidateStore
     from novae_api.storage.security_master import SecurityMasterStore
     from novae_api.storage.simulation import SimulationStore
+    from novae_api.providers.astock.eastmoney import (
+        EastmoneyClient,
+        EastmoneyQuoteProvider,
+    )
+    from novae_api.providers.astock.history import (
+        AStockHistoryRouter,
+        BaiduKlineProvider,
+        MootdxKlineProvider,
+    )
+    from novae_api.providers.astock.mootdx import MootdxQuoteProvider
+    from novae_api.providers.astock.router import AStockRouter
+    from novae_api.providers.astock.tencent import TencentQuoteProvider
     from novae_api.services.quant_candidates import QuantCandidateService
     from novae_api.services.quant_data import QuantDataService
     from novae_api.services.security_master import SecurityMasterService
@@ -822,7 +871,19 @@ def create_quant_runtime(
         update={"strategy_version": strategy_version}
     )
     ledger.seed_accounts(config)
-    data = QuantDataService(batches)
+    eastmoney = EastmoneyClient()
+    fallback_quotes = AStockRouter(
+        primary_quote_providers=[TencentQuoteProvider(), MootdxQuoteProvider()],
+        eastmoney=EastmoneyQuoteProvider(client=eastmoney),
+    )
+    fallback_history = AStockHistoryRouter(
+        [MootdxKlineProvider(), BaiduKlineProvider()]
+    )
+    data = QuantDataService(
+        batches,
+        fallback_quotes=fallback_quotes,
+        fallback_history=fallback_history,
+    )
     master = SecurityMasterService(SecurityMasterStore(database), batches)
 
     class _QuoteProvider:
@@ -841,7 +902,10 @@ def create_quant_runtime(
         strategy_version=strategy_version,
     )
     primary = ChinaTradingCalendar()
-    fallback = PluginEvidenceTradingCalendar(data)
+    fallback = PluginEvidenceTradingCalendar(
+        data,
+        fallback_calendar=ChinaTradingCalendar(),
+    )
     return QuantRuntime(
         candidate_service=candidate_service, candidate_store=candidates,
         data=data, store=ledger, operations=RuntimeOperationStore(database),

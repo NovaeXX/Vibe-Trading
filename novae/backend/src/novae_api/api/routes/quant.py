@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -91,19 +91,25 @@ class QuantDashboardService:
         ]
         realtime = RealtimeFeed(self.database).health()
         master = self.master.current_or_none()
+        plugin_last_batch_at = max(
+            (batch.captured_at for batch in latest_batches), default=None
+        )
+        now = datetime.now(timezone.utc)
+        plugin_recent = any(
+            value is not None and abs(now - value) <= timedelta(minutes=5)
+            for value in (plugin_last_batch_at, realtime.last_event_at)
+        )
         fallback_active = bool(
             performance is not None and performance.fallback_coverage > 0
         )
         state = (
             "degraded"
             if realtime.rest_backfill_required or fallback_active
-            else "healthy" if latest_batches else "unavailable"
+            else "healthy" if plugin_recent else "unavailable"
         )
         return QuantSourceHealth(
             state=state,
-            plugin_last_batch_at=max(
-                (batch.captured_at for batch in latest_batches), default=None
-            ),
+            plugin_last_batch_at=plugin_last_batch_at,
             ws_last_event_at=realtime.last_event_at,
             dropped_count=realtime.dropped_count,
             timestamp_regressions=realtime.timestamp_regressions,

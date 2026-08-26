@@ -1,0 +1,21 @@
+[Unit]
+Description=Settle and freeze NOVAE A-share quant shadow state after close
+After=network-online.target novae-api.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=novae
+Group=novae
+WorkingDirectory=/opt/novae/backend
+Environment=HOME=/var/lib/novae
+Environment=PYTHONPATH=/opt/novae/backend/src
+EnvironmentFile=/etc/novae/novae.env
+ExecStart=/opt/novae/venv/bin/python -m novae_api.commands.quant_phase day-end
+ExecStart=/opt/novae/venv/bin/python -m novae_api.commands.quant_phase close
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/novae

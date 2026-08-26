@@ -1,0 +1,11 @@
+[Unit]
+Description=Start NOVAE quant open monitoring on A-share weekdays
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:29:00 Asia/Shanghai
+AccuracySec=10s
+Persistent=true
+Unit=novae-quant-open.service
+
+[Install]
+WantedBy=timers.target
