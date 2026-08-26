@@ -71,6 +71,92 @@ def test_short_page_requires_empty_verification_page() -> None:
     ]
 
 
+def test_short_tail_accepts_plugin_offset_wrap_to_first_page() -> None:
+    first_page = [item("600000.SH"), item("600001.SH")]
+    plugin = FakePlugin(
+        [
+            page(first_page),
+            page([item("600002.SH")]),
+            page(first_page),
+        ]
+    )
+
+    result = CatalogCollector(plugin, page_size=2).collect_partition("USHA")
+
+    assert result.complete is True
+    assert [record["security"]["fullCode"] for record in result.records] == [
+        "600000.SH",
+        "600001.SH",
+        "600002.SH",
+    ]
+    assert [request[1]["offset"] for request in plugin.requests] == [0, 2, 4]
+
+
+def test_catalog_enriches_missing_names_from_quote_snapshot() -> None:
+    unnamed = item("600000.SH", name="")
+    named = item("600000.SH", name="浦发银行")
+    plugin = FakePlugin(
+        [
+            page([unnamed]),
+            page([]),
+            page(
+                [
+                    {
+                        **named,
+                        "values": {
+                            "full_code": "600000.SH",
+                            "security_name": "浦发银行",
+                        },
+                    }
+                ]
+            ),
+        ]
+    )
+
+    result = CatalogCollector(plugin, page_size=2).collect_partition("USHA")
+
+    assert result.complete is True
+    assert result.records[0]["security"]["name"] == "浦发银行"
+    assert [request[0] for request in plugin.requests] == [
+        "/api/v2/markets/catalog",
+        "/api/v2/markets/catalog",
+        "/api/v2/quotes/snapshot",
+    ]
+
+
+def test_catalog_rejects_investable_partition_when_name_stays_missing() -> None:
+    plugin = FakePlugin(
+        [
+            page([item("600000.SH", name="")]),
+            page([]),
+            page([]),
+        ]
+    )
+
+    result = CatalogCollector(plugin, page_size=2).collect_partition("USHA")
+
+    assert result.complete is False
+    assert result.errors == ("missing_security_name",)
+
+
+def test_catalog_excludes_non_investable_usta_records() -> None:
+    plugin = FakePlugin(
+        [
+            page([item("430037.BJ", host_market="USTA", name="")]),
+            page([]),
+        ]
+    )
+
+    result = CatalogCollector(plugin, page_size=2).collect_partition("USTA")
+
+    assert result.complete is True
+    assert result.records == []
+    assert [request[0] for request in plugin.requests] == [
+        "/api/v2/markets/catalog",
+        "/api/v2/markets/catalog",
+    ]
+
+
 def test_verification_page_with_new_record_marks_partition_incomplete() -> None:
     plugin = FakePlugin(
         [

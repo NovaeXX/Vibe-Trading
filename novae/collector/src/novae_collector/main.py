@@ -10,7 +10,11 @@ from novae_collector.catalog import CatalogCollector, CatalogSyncResult
 from novae_collector.config import CollectorSettings
 from novae_collector.market_data import MarketDataCollector
 from novae_collector.models import CollectorBatch
-from novae_collector.realtime import RealtimeCollector, SubscriptionPlanner
+from novae_collector.realtime import (
+    CloudSubscriptionProvider,
+    RealtimeCollector,
+    SubscriptionPlanner,
+)
 from novae_collector.spool import Spool
 from novae_collector.ths_client import TonghuasunClient
 from novae_collector.uploader import BatchUploader
@@ -178,12 +182,17 @@ def main() -> int:
     if args.command == "run":
         collect_catalog_once(settings, plugin, uploader)
         planner = SubscriptionPlanner(max_codes=80)
+        cloud_subscriptions = CloudSubscriptionProvider(
+            client=uploader.client,
+            planner=planner,
+        )
 
         def subscriptions():
+            cloud_plan = cloud_subscriptions()
             return planner.plan(
-                exits=args.exit_codes,
-                positions=args.position_codes,
-                candidates=args.codes,
+                exits=[*args.exit_codes],
+                positions=[*args.position_codes],
+                candidates=[*args.codes, *cloud_plan.codes],
             )
 
         def backfill(codes) -> bool:

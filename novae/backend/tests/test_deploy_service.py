@@ -45,5 +45,8 @@ def test_windows_collector_scripts_are_scoped_and_preserve_local_data() -> None:
     assert "New-ScheduledTaskTrigger -AtLogOn" in install
     assert "RestartCount 999" in install
     assert "NOVAE_COLLECTOR_CLOUD_SECRET" in install
+    assert "Get-Command 'pwsh.exe'" in install
+    assert "-Execute $pwshPath" in install
+    assert "-Execute 'powershell.exe'" not in install
     assert "Unregister-ScheduledTask" in uninstall
     assert "Remove-Item" not in uninstall

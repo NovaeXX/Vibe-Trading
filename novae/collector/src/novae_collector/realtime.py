@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse, urlunparse
 from uuid import uuid4
 
+import httpx
 from pydantic import SecretStr
 from websockets.exceptions import ConnectionClosed
 
@@ -18,7 +19,7 @@ from novae_collector.models import CollectorBatch, SourceProvenance
 REALTIME_FIELDS = (
     "full_code", "security_name", "latest", "open", "high", "low",
     "transaction_volume", "transaction_amount", "date_time",
-    "limit_up", "limit_down", "suspended",
+    "limit_up", "limit_down",
 )
 RECONNECT_DELAYS = (1, 2, 5, 10, 30)
 FULL_CODE = re.compile(r"^\d{6}\.(SH|SZ|BJ)$")
@@ -64,7 +65,47 @@ class SubscriptionPlanner:
         return SubscriptionPlan(selected, dropped)
 
 
+class CloudSubscriptionProvider:
+    """Read NOVAE's public simulation state and retain the last safe plan."""
+
+    def __init__(self, *, client: httpx.Client, planner: SubscriptionPlanner) -> None:
+        self.client = client
+        self.planner = planner
+        self._last = planner.plan(exits=[], positions=[], candidates=[])
+
+    @staticmethod
+    def _codes(rows: Any) -> list[str]:
+        if not isinstance(rows, list):
+            return []
+        return [
+            str(row.get("fullCode") or "")
+            for row in rows
+            if isinstance(row, dict) and row.get("fullCode")
+        ]
+
+    def __call__(self) -> SubscriptionPlan:
+        try:
+            response = self.client.get("/api/novae/v1/quant")
+            response.raise_for_status()
+            dashboard = response.json()
+            self._last = self.planner.plan(
+                exits=self._codes(dashboard.get("pendingExits")),
+                positions=self._codes(dashboard.get("positions")),
+                candidates=[
+                    *self._codes(dashboard.get("buyIntents")),
+                    *self._codes(dashboard.get("candidates")),
+                ],
+            )
+        except (httpx.HTTPError, ValueError, TypeError):
+            pass
+        return self._last
+
+
 class RealtimeProtocolError(RuntimeError):
+    pass
+
+
+class SubscriptionPlanChanged(RuntimeError):
     pass
 
 
@@ -163,7 +204,7 @@ class RealtimeCollector:
         if message_type != "data":
             return []
         raw_data = envelope.get("data")
-        data = {} if raw_data is None else raw_data
+        data = envelope if raw_data is None and "items" in envelope else ({} if raw_data is None else raw_data)
         if not isinstance(data, dict):
             raise RealtimeProtocolError("plugin_ws_data_invalid")
         trace_id = str(envelope.get("traceId") or uuid4().hex)
@@ -293,6 +334,7 @@ class RealtimeCollector:
                             await self._perform_backfill(plan)
                         first_connection = False
                         attempt = 0
+                        last_plan_check = self.monotonic()
                         while True:
                             if upload_task.done() and upload_task.exception() is not None:
                                 raise upload_task.exception()
@@ -320,7 +362,16 @@ class RealtimeCollector:
                                 ):
                                     self.rest_backfill_requested = True
                                     raise RealtimeProtocolError("plugin_ws_heartbeat_gap")
+                            if self.monotonic() - last_plan_check >= 30:
+                                updated_plan = self.subscription_provider()
+                                last_plan_check = self.monotonic()
+                                if updated_plan.codes != plan.codes:
+                                    raise SubscriptionPlanChanged()
                             self.flush_if_due()
+                except SubscriptionPlanChanged:
+                    self.flush_if_due(force=True)
+                    attempt = 0
+                    continue
                 except (OSError, ConnectionClosed, RealtimeProtocolError) as error:
                     self.rest_backfill_requested = True
                     self.flush_if_due(force=True)

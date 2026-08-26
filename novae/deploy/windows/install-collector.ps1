@@ -79,6 +79,7 @@ if ($RunCollector) {
 }
 
 & $pythonPath -c 'import novae_collector' | Out-Null
+$pwshPath = (Get-Command 'pwsh.exe' -ErrorAction Stop).Source
 $arguments = @(
     '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
     '-ExecutionPolicy', 'Bypass', '-File', (Quote-TaskArgument $PSCommandPath),
@@ -87,7 +88,7 @@ $arguments = @(
     '-EnvFile', (Quote-TaskArgument $envFilePath), '-RunCollector'
 ) -join ' '
 $action = New-ScheduledTaskAction `
-    -Execute 'powershell.exe' `
+    -Execute $pwshPath `
     -Argument $arguments `
     -WorkingDirectory $collectorRootPath
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

@@ -9,6 +9,8 @@ from novae_collector.models import CollectorBatch, SourceProvenance
 
 
 CATALOG_PARTITIONS = ("USHA", "USZA", "USTA", "USTM")
+INVESTABLE_PARTITIONS = {"USHA", "USZA", "USTM"}
+NAME_FIELDS = ("full_code", "security_name")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,9 +124,67 @@ class CatalogCollector:
             records.setdefault(key, item)
         return None
 
+    def _complete_partition(
+        self,
+        partition: str,
+        records: dict[str, dict[str, Any]],
+        trace_ids: list[str],
+    ) -> CatalogPartitionResult:
+        if partition not in INVESTABLE_PARTITIONS:
+            return CatalogPartitionResult(partition, True, [], (), tuple(trace_ids))
+
+        missing_codes = [
+            code
+            for code, item in records.items()
+            if not str(_security(item).get("name") or "").strip()
+        ]
+        names: dict[str, str] = {}
+        for start in range(0, len(missing_codes), 200):
+            response = self._client.request(
+                "/api/v2/quotes/snapshot",
+                {
+                    "market": 1,
+                    "codes": missing_codes[start : start + 200],
+                    "fields": list(NAME_FIELDS),
+                },
+            )
+            trace_ids.append(response.trace_id)
+            for item in response.data.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                values = item.get("values")
+                values = values if isinstance(values, dict) else {}
+                code = str(_security(item).get("fullCode") or values.get("full_code") or "")
+                name = str(values.get("security_name") or _security(item).get("name") or "").strip()
+                if code and name:
+                    names[code] = name
+
+        if any(code not in names for code in missing_codes):
+            return CatalogPartitionResult(
+                partition,
+                False,
+                list(records.values()),
+                ("missing_security_name",),
+                tuple(trace_ids),
+            )
+        enriched: list[dict[str, Any]] = []
+        for code, item in records.items():
+            if code not in names:
+                enriched.append(item)
+                continue
+            normalized = dict(item)
+            security = dict(_security(item))
+            security["name"] = names[code]
+            normalized["security"] = security
+            if not str(normalized.get("title") or "").strip():
+                normalized["title"] = names[code]
+            enriched.append(normalized)
+        return CatalogPartitionResult(partition, True, enriched, (), tuple(trace_ids))
+
     def collect_partition(self, partition: str) -> CatalogPartitionResult:
         records: dict[str, dict[str, Any]] = {}
         fingerprints: set[str] = set()
+        first_page_fingerprint: str | None = None
         trace_ids: list[str] = []
         offset = 0
 
@@ -136,6 +196,8 @@ class CatalogCollector:
                 return CatalogPartitionResult(
                     partition, False, list(records.values()), ("repeated_page",), tuple(trace_ids)
                 )
+            if first_page_fingerprint is None:
+                first_page_fingerprint = fingerprint
             fingerprints.add(fingerprint)
             if not page.items:
                 return CatalogPartitionResult(
@@ -159,13 +221,17 @@ class CatalogCollector:
             trace_ids.append(verification.trace_id)
             verification_fingerprint = _fingerprint(verification.items)
             if verification_fingerprint in fingerprints:
+                if (
+                    verification_fingerprint == first_page_fingerprint
+                    and len(fingerprints) > 1
+                    and len(verification.items) == self._page_size
+                ):
+                    return self._complete_partition(partition, records, trace_ids)
                 return CatalogPartitionResult(
                     partition, False, list(records.values()), ("repeated_page",), tuple(trace_ids)
                 )
             if not verification.items:
-                return CatalogPartitionResult(
-                    partition, True, list(records.values()), (), tuple(trace_ids)
-                )
+                return self._complete_partition(partition, records, trace_ids)
             verification_conflict = self._merge(records, verification.items)
             error = verification_conflict or "verification_returned_new_records"
             return CatalogPartitionResult(

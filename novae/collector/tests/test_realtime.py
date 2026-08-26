@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 
 from novae_collector.realtime import (
+    CloudSubscriptionProvider,
     RealtimeCollector,
     RealtimeProtocolError,
     SubscriptionPlanner,
@@ -47,6 +49,32 @@ def test_subscription_priority_is_exit_then_position_then_candidate():
     assert plan.codes[:2] == ("600000.SH", "000001.SZ")
     assert len(plan.codes) == 80
     assert plan.dropped_candidates
+
+
+def test_cloud_subscription_provider_prioritizes_dashboard_execution_risk():
+    response = {
+        "pendingExits": [{"fullCode": "600000.SH"}],
+        "positions": [{"fullCode": "000001.SZ"}],
+        "buyIntents": [{"fullCode": "920001.BJ"}],
+        "candidates": [{"fullCode": "600519.SH"}],
+    }
+    client = httpx.Client(
+        base_url="https://novae.example",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=response)
+        ),
+    )
+
+    plan = CloudSubscriptionProvider(
+        client=client, planner=SubscriptionPlanner(max_codes=80)
+    )()
+
+    assert plan.codes == (
+        "600000.SH",
+        "000001.SZ",
+        "920001.BJ",
+        "600519.SH",
+    )
 
 
 def test_dropped_count_requires_rest_backfill():
@@ -106,6 +134,17 @@ def test_dropped_count_is_attached_once_per_envelope():
     assert [item["droppedCount"] for item in accepted] == [3, 0]
 
 
+def test_live_plugin_top_level_items_are_consumed() -> None:
+    instance = collector()
+
+    accepted = instance.handle_message(
+        {"type": "data", "droppedCount": 0, "items": [event("live-1")]}
+    )
+
+    assert len(accepted) == 1
+    assert accepted[0]["security"]["fullCode"] == "600000.SH"
+
+
 def test_timestamp_watermark_is_per_security():
     instance = collector()
     later = event("1", timestamp=NOW)
@@ -145,6 +184,7 @@ def test_subscription_request_matches_plugin_protocol():
     assert request["kind"] == "realtime"
     assert request["market"] == "cn-a"
     assert request["capture"] is False
+    assert "suspended" not in request["fields"]
     assert request["maxItems"] == 100
     assert request["waitTimeoutMs"] == 15_000
     assert request["heartbeatMs"] == 15_000
