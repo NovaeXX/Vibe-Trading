@@ -197,7 +197,7 @@ def main() -> int:
 
         def backfill(codes) -> bool:
             if not codes:
-                return False
+                return True
             result = collect_market_once(
                 settings, plugin, uploader, codes=list(codes),
                 wencai_queries=[], clock=lambda: datetime.now(timezone.utc),
