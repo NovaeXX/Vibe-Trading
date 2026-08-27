@@ -3694,6 +3694,7 @@ button {
 
 .quant-heading {
   display: flex;
+  flex: 0 0 auto;
   align-items: end;
   justify-content: space-between;
   gap: 18px;
@@ -3708,6 +3709,7 @@ button {
 
 .quant-source-health {
   display: grid;
+  flex: 0 0 auto;
   grid-template-columns: auto minmax(180px, 1fr) auto;
   align-items: center;
   gap: 12px;
@@ -3729,7 +3731,7 @@ button {
 .quant-source-health[data-state="stale"],
 .quant-source-health[data-state="unavailable"] { color: var(--warning-red); border-color: rgba(255, 96, 125, 0.34); }
 
-.quant-account-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.quant-account-grid { display: grid; flex: 0 0 auto; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .quant-account-card { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
 .quant-account-card header,
 .quant-account-card footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -3740,7 +3742,7 @@ button {
 .quant-account-card > p { margin: 4px 0 16px; color: var(--market-up); font-size: 12px; font-weight: 750; }
 .quant-account-card > p[data-movement="down"] { color: var(--market-down); }
 
-.quant-strategy-table { min-width: 0; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); }
+.quant-strategy-table { flex: 0 0 auto; min-width: 0; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); }
 .quant-tabs { display: flex; gap: 2px; padding: 7px; overflow-x: auto; border-bottom: 1px solid var(--border); background: rgba(4, 23, 25, 0.42); }
 .quant-tabs button { min-height: 34px; padding: 0 13px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: pointer; white-space: nowrap; }
 .quant-tabs button[data-active="true"] { color: var(--accent); background: var(--accent-soft); }
@@ -3756,7 +3758,7 @@ button {
 .quant-row[data-state="deferred_exit"] { box-shadow: inset 3px 0 0 var(--warning-amber); }
 .quant-table-empty { display: grid; min-height: 120px; place-items: center; color: var(--subtle); font-size: 12px; }
 
-.quant-performance { padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.quant-performance { flex: 0 0 auto; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
 .quant-performance header { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
 .quant-performance header > div { display: grid; gap: 3px; }
 .quant-performance header small,
@@ -5256,6 +5258,34 @@ button {
   white-space: nowrap;
 }
 
+.observation-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.daily-report-entry {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid rgba(167, 255, 63, 0.28);
+  border-radius: 7px;
+  color: var(--accent);
+  background: rgba(167, 255, 63, 0.08);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.daily-report-entry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .observation-tabs {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(132px, 1fr));
@@ -6130,6 +6160,10 @@ button {
 
   .observation-updated-at {
     display: none;
+  }
+
+  .daily-report-entry {
+    display: inline-flex;
   }
 
   .observation-tabs {
@@ -7175,6 +7209,7 @@ button {
   .workspace-navigation {
     width: 100%;
     height: 64px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0;
     padding: 4px;
     overflow: visible;

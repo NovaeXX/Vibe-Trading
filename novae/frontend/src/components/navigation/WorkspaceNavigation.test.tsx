@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceId } from "../../hooks/useWorkspaceHistory";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
@@ -56,7 +56,7 @@ describe("WorkspaceNavigation", () => {
 
   afterEach(() => media?.restore());
 
-  it("switches from the desktop rail to six accessible mobile targets", async () => {
+  it("switches from the desktop rail to five accessible mobile targets", async () => {
     media = installMatchMedia(false);
     const user = userEvent.setup();
     render(<NavigationHarness />);
@@ -67,19 +67,31 @@ describe("WorkspaceNavigation", () => {
     act(() => media?.setMatches(true));
     const mobileNavigation = screen.getByRole("navigation", { name: "移动端主导航" });
     const targets = [...mobileNavigation.querySelectorAll("button")];
-    expect(targets).toHaveLength(6);
+    expect(targets).toHaveLength(5);
     expect(targets.map((target) => target.getAttribute("aria-label"))).toEqual([
       "短线",
       "长线",
-      "策略",
       "行情",
+      "量化",
       "自选",
-      "资讯",
     ]);
     expect(screen.getByRole("button", { name: "行情" })).toHaveAttribute("data-prominent", "true");
 
     await user.click(screen.getByRole("button", { name: "短线" }));
     expect(screen.getByRole("button", { name: "短线" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("maps the daily report to the mobile market entry and returns to overview", async () => {
+    media = installMatchMedia(true);
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+
+    render(<WorkspaceNavigation activeWorkspace="daily" onNavigate={onNavigate} />);
+
+    const marketEntry = screen.getByRole("button", { name: "行情" });
+    expect(marketEntry).toHaveAttribute("aria-current", "page");
+    await user.click(marketEntry);
+    expect(onNavigate).toHaveBeenCalledWith("overview");
   });
 
   it("keeps the mobile dock inset, transparent outside, and evenly spaced inside", () => {
@@ -92,6 +104,7 @@ describe("WorkspaceNavigation", () => {
     expect(shellRule).toContain("background: transparent");
 
     const dockRule = lastCssRule(".workspace-navigation");
+    expect(dockRule).toContain("grid-template-columns: repeat(5, minmax(0, 1fr))");
     expect(dockRule).toContain("border-radius: 18px");
     expect(dockRule).toContain("background: rgba(4, 23, 25, 0.64)");
     expect(dockRule).toContain("backdrop-filter: blur(20px)");

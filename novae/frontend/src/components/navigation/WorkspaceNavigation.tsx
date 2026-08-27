@@ -29,10 +29,9 @@ const desktopNavigation: NavigationItem[] = [
 const mobileNavigation: NavigationItem[] = [
   { id: "radar", label: "短线", icon: Radar },
   { id: "potential", label: "长线", icon: Telescope },
-  { id: "quant", label: "策略", icon: ChartNoAxesCombined },
   { id: "overview", label: "行情", icon: LayoutDashboard },
+  { id: "quant", label: "量化", icon: ChartNoAxesCombined },
   { id: "watchlist", label: "自选", icon: Star },
-  { id: "daily", label: "资讯", icon: Newspaper },
 ];
 
 function useMobileNavigation() {
@@ -72,7 +71,8 @@ export function WorkspaceNavigation({
     >
       {(isMobile ? mobileNavigation : desktopNavigation).map((item) => {
         const Icon = item.icon;
-        const active = item.id === activeWorkspace;
+        const active = item.id === activeWorkspace
+          || (isMobile && item.id === "overview" && activeWorkspace === "daily");
         return (
           <button
             className="navigation-item"

@@ -1,8 +1,19 @@
+import { readFileSync } from "node:fs";
+
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { QuantDashboard } from "../lib/api";
 import { QuantStrategyPage } from "./QuantStrategy";
+
+const styles = readFileSync("src/styles.css", "utf8");
+
+function cssRules(selector: string) {
+  const escapedSelector = selector.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+  return [...styles.matchAll(new RegExp(escapedSelector + "\\s*\\{([^}]*)\\}", "gs"))]
+    .map((match) => match[1])
+    .join("\n");
+}
 
 
 const fixture: QuantDashboard = {
@@ -46,5 +57,17 @@ describe("QuantStrategyPage", () => {
     })} />);
     expect(await screen.findByText("当前使用备用行情")).toBeInTheDocument();
     expect(screen.getByText("竞价 / Level2 暂不可用")).toBeInTheDocument();
+  });
+
+  it("keeps every primary quant section from collapsing inside the mobile scroller", () => {
+    for (const selector of [
+      ".quant-heading",
+      ".quant-source-health",
+      ".quant-account-grid",
+      ".quant-strategy-table",
+      ".quant-performance",
+    ]) {
+      expect(cssRules(selector)).toContain("flex: 0 0 auto");
+    }
   });
 });

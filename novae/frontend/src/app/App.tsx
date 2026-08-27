@@ -61,7 +61,7 @@ export function App({ marketOverviewLoader, radarLoader, potentialLoader, quantL
           <div className="sidebar-foot"><span className="environment-dot" aria-hidden="true" /><span>独立运行环境</span></div>
         </aside>
         <div className="workspace">
-          {activeWorkspace === "overview" ? <MarketOverview loadObservation={marketOverviewLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
+          {activeWorkspace === "overview" ? <MarketOverview loadObservation={marketOverviewLoader} onOpenDailyReport={() => navigate("daily")} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "radar" ? <RadarPage boardFilter={radarFilter} onClearBoardFilter={clearRadarFilter} loadRanking={radarLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}
           {activeWorkspace === "quant" ? <QuantStrategyPage loadDashboard={quantLoader} /> : null}
           {activeWorkspace === "potential" ? <MultibaggerPage loadRanking={potentialLoader} onOpenSettings={() => setSettingsOpen(true)} /> : null}

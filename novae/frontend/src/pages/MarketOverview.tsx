@@ -1,4 +1,5 @@
 import {
+  Newspaper,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -40,6 +41,7 @@ type ObservationTab = "global" | "ai";
 interface MarketOverviewProps {
   loadObservation?: GlobalObservationLoader;
   loadIndustry?: GlobalIndustryLoader;
+  onOpenDailyReport?: () => void;
   onOpenSettings?: () => void;
   refreshIntervalMs?: number;
 }
@@ -132,6 +134,7 @@ function SectionHeading({
 export function MarketOverview({
   loadObservation = getGlobalObservation,
   loadIndustry = getGlobalIndustry,
+  onOpenDailyReport,
   onOpenSettings,
   refreshIntervalMs = 30_000,
 }: MarketOverviewProps) {
@@ -371,9 +374,22 @@ export function MarketOverview({
             <p>跨市场产业信号</p>
             <h1>市场总览</h1>
           </div>
-          <span className="observation-updated-at">
-            最近更新 {generatedTime(snapshot?.generated_at)}
-          </span>
+          <div className="observation-heading-actions">
+            <span className="observation-updated-at">
+              最近更新 {generatedTime(snapshot?.generated_at)}
+            </span>
+            {onOpenDailyReport ? (
+              <button
+                className="daily-report-entry"
+                type="button"
+                aria-label="打开每日日报"
+                onClick={onOpenDailyReport}
+              >
+                <Newspaper aria-hidden="true" size={16} strokeWidth={1.8} />
+                <span>每日日报</span>
+              </button>
+            ) : null}
+          </div>
         </header>
 
         <div className="observation-tabs" role="tablist" aria-label="市场总览视图">

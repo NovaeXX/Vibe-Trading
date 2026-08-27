@@ -216,6 +216,22 @@ describe("MarketOverview", () => {
     expect(screen.getByText("NOVAE 正在巡视数据")).toBeInTheDocument();
   });
 
+  it("opens the existing daily report from the market heading", async () => {
+    const user = userEvent.setup();
+    const onOpenDailyReport = vi.fn();
+
+    render(
+      <MarketOverview
+        loadObservation={vi.fn().mockResolvedValue(snapshot)}
+        onOpenDailyReport={onOpenDailyReport}
+        refreshIntervalMs={60_000}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "打开每日日报" }));
+    expect(onOpenDailyReport).toHaveBeenCalledOnce();
+  });
+
   it("defaults to global macro factors followed by global industries", async () => {
     render(
       <MarketOverview
