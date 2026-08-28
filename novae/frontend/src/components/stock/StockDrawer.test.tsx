@@ -205,7 +205,7 @@ describe("StockDrawer", () => {
     expect(screen.queryByText(/分批止盈区/)).not.toBeInTheDocument();
   });
 
-  it("labels the primary chart as a daily K-line view", () => {
+  it("uses the Tonghuashun-style chart with daily K selected by default", () => {
     const loadKline = vi.fn(() => new Promise<never>(() => undefined));
     render(
       <StockDrawer
@@ -215,12 +215,15 @@ describe("StockDrawer", () => {
       />,
     );
 
-    expect(screen.getByRole("tab", { name: "日K线" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("region", { name: "日K线" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "K线图" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "同花顺K线图" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "日K" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("1分钟K线")).not.toBeInTheDocument();
     expect(loadKline).toHaveBeenCalledWith(
       "600001",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({
+        signal: expect.any(AbortSignal), interval: "1d", limit: 260,
+      }),
     );
   });
 

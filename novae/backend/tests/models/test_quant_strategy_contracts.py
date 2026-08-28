@@ -27,7 +27,7 @@ def candidate(**updates) -> QuantCandidate:
 def test_candidate_contract_keeps_a_share_identity_and_account() -> None:
     row = candidate()
 
-    assert row.strategy_version == "a-stock-enhanced-v1.0.0"
+    assert row.strategy_version == "a-stock-enhanced-v2.0.0"
     assert row.account is StrategyAccountKind.RSI
     assert row.full_code == "600000.SH"
 

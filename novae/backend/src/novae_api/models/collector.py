@@ -14,6 +14,65 @@ class CollectorDataset(str, Enum):
     WENCAI = "wencai"
     AUCTION = "auction"
     REALTIME = "realtime"
+    LEVEL2 = "level2"
+    CLASSIFICATION = "classification"
+    RANKING = "ranking"
+    NEWS = "news"
+
+
+class CollectorCodeGroup(ContractModel):
+    name: Literal[
+        "pending_exits",
+        "positions",
+        "buy_intents",
+        "candidates",
+        "watchlist",
+        "auction_focus",
+        "shortline_focus",
+    ]
+    priority: int = Field(ge=1, le=7)
+    codes: list[str] = Field(max_length=100)
+
+
+class CollectorSubscriptionPlan(ContractModel):
+    max_codes: int = Field(default=100, alias="maxCodes", ge=1, le=100)
+    codes: list[str] = Field(max_length=100)
+    groups: list[CollectorCodeGroup] = Field(max_length=7)
+    dropped_codes: list[str] = Field(default_factory=list, alias="droppedCodes")
+
+
+class CollectorLevel2Plan(CollectorSubscriptionPlan):
+    capabilities: tuple[Literal["orders", "cancels", "trades"], ...] = (
+        "orders",
+        "cancels",
+        "trades",
+    )
+    fallback_allowed: Literal[False] = Field(default=False, alias="fallbackAllowed")
+
+
+class CollectorPlan(ContractModel):
+    schema_version: Literal[1] = Field(default=1, alias="schemaVersion")
+    strategy_version: str = Field(alias="strategyVersion", min_length=1, max_length=64)
+    generated_at: datetime = Field(alias="generatedAt")
+    catalog_due: bool = Field(alias="catalogDue")
+    close_snapshot_codes: list[str] = Field(alias="closeSnapshotCodes")
+    candle_codes: list[str] = Field(alias="candleCodes")
+    candle_mode: Literal["backfill70", "incremental2"] = Field(alias="candleMode")
+    minute_candle_codes: list[str] = Field(
+        default_factory=list, alias="minuteCandleCodes", max_length=100
+    )
+    classification_codes: list[str] = Field(
+        default_factory=list, alias="classificationCodes"
+    )
+    rankings_due: bool = Field(default=True, alias="rankingsDue")
+    news_keywords: list[str] = Field(
+        default_factory=list, alias="newsKeywords", max_length=20
+    )
+    auction_codes: list[str] = Field(alias="auctionCodes", max_length=100)
+    realtime: CollectorSubscriptionPlan
+    level2: CollectorLevel2Plan
+
+    _validate_generated_at = field_validator("generated_at")(require_timezone)
 
 
 class SourceProvenance(ContractModel):

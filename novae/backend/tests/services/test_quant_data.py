@@ -80,6 +80,19 @@ class StaticHistory:
         return ProviderResult(source=self.name, as_of=self.bars[-1].timestamp, data=self.bars)
 
 
+class RecordingKlineRequests:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def request(self, full_code, *, period, requested_at) -> None:
+        self.calls.append((full_code, period, requested_at))
+
+
+class UnexpectedMinutes:
+    def fetch_many(self, symbols, *, limit):
+        raise AssertionError("current plugin minute bars must not call fallback")
+
+
 def plugin_batch(
     dataset: str,
     items: list[dict],
@@ -500,12 +513,17 @@ def test_daily_bars_fill_missing_history_without_overwriting_plugin_bar() -> Non
         ),
     ])
 
+    requests = RecordingKlineRequests()
     result = QuantDataService(
-        BatchSource(plugin), fallback_history=fallback
+        BatchSource(plugin),
+        fallback_history=fallback,
+        kline_requests=requests,
+        clock=lambda: NOW,
     ).daily_bars(symbol("600000.SH"), end_date=date(2026, 8, 25), limit=2)
 
     assert [bar.close for bar in result.data] == [10.0, 10.5]
     assert result.data[-1].provenance.source == "tonghuasun_plugin"
+    assert requests.calls == [("600000.SH", 7, NOW)]
 
 
 def test_daily_bars_are_unavailable_when_fallback_misses_expected_session() -> None:
@@ -522,6 +540,50 @@ def test_daily_bars_are_unavailable_when_fallback_misses_expected_session() -> N
 
     assert result.data == []
     assert any("does not cover expected session" in item for item in result.warnings)
+
+
+def test_minute_bars_queue_demand_and_prefer_plugin_period_2() -> None:
+    at = datetime(2026, 8, 25, 2, 0, tzinfo=timezone.utc)
+    plugin = plugin_batch("candle", [{
+        "security": {"fullCode": "600000.SH"},
+        "period": 2,
+        "timestampUtc": at.isoformat(),
+        "values": {
+            "open": 10.0, "high": 10.2, "low": 9.9, "close": 10.1,
+            "volume": 1000, "amount": 10100,
+        },
+        "provenance": {
+            "sourceTimestamp": at.isoformat(),
+            "receivedAt": at.isoformat(),
+            "freshness": "fresh", "traceId": "trace-minute",
+            "pluginVersion": "0.2.5",
+        },
+    }], captured_at=at)
+    requests = RecordingKlineRequests()
+
+    result = QuantDataService(
+        BatchSource(plugin),
+        fallback_minutes=UnexpectedMinutes(),
+        kline_requests=requests,
+    ).minute_bars([symbol("600000.SH")], at=at, limit=260)
+
+    assert result.source == "tonghuasun_plugin"
+    assert result.data["600000.SH"][0].close == 10.1
+    assert requests.calls == [("600000.SH", 2, at)]
+
+
+def test_industry_names_read_plugin_classification_without_guessing() -> None:
+    plugin = plugin_batch("classification", [{
+        "security": {"fullCode": "600000.SH"},
+        "classificationKind": "industry",
+        "values": {"industryName": "银行"},
+    }])
+
+    result = QuantDataService(BatchSource(plugin)).industry_names([
+        symbol("600000.SH")
+    ])
+
+    assert result == {"600000.SH": "银行"}
 
 
 def test_empty_historical_results_use_deterministic_metadata() -> None:

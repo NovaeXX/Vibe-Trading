@@ -31,16 +31,21 @@ export function SourceHealth({ health }: { health: QuantSourceHealth }) {
         ? `WS 更新 ${formatTime(health.wsLastEventAt)}`
         : "等待本机同花顺恢复连接";
   const Icon = state === "plugin" ? CircleCheck : state === "fallback" ? DatabaseZap : CircleAlert;
+  const level2Text = health.level2State === "available"
+    ? `可用 · ${formatTime(health.level2LastBatchAt)}`
+    : health.level2State === "stale" ? "已过期" : "不可用";
 
   return (
-    <section className="quant-source-health" data-state={state} role="status" aria-live="polite">
-      <Icon aria-hidden="true" size={21} />
-      <div><strong>{title}</strong><span>{detail}</span></div>
+    <details className="quant-source-health" data-state={state}>
+      <summary role="status" aria-live="polite" aria-label={`${title}，展开查看数据健康`}>
+        <Icon aria-hidden="true" size={18} />
+        <span><strong>{title}</strong><small>{detail}</small></span>
+      </summary>
       <dl>
         <div><dt>插件批次</dt><dd>{formatTime(health.pluginLastBatchAt)}</dd></div>
-        <div><dt>问财增强</dt><dd>{health.wencaiAvailable ? "可用" : "未启用"}</dd></div>
+        <div><dt>Level2</dt><dd>{level2Text}</dd></div>
         <div><dt>丢包</dt><dd>{health.droppedCount}</dd></div>
       </dl>
-    </section>
+    </details>
   );
 }

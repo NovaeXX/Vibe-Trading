@@ -78,6 +78,29 @@ class BatchUploader:
             f"cloud rejected collector batch with HTTP {response.status_code}"
         )
 
+    def fetch_plan(self) -> dict | None:
+        """Read the cloud-owned collection plan with the same HMAC identity."""
+        now = self.clock()
+        try:
+            response = self.client.get(
+                "/api/novae/v1/collector/plan",
+                headers=self._headers(b"", now=now),
+            )
+        except httpx.RequestError:
+            return None
+        if response.status_code == 200:
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise CollectorUploadRejected("cloud returned an invalid collector plan")
+            return payload
+        if response.status_code == 401:
+            raise CollectorConfigurationError("cloud rejected collector credentials")
+        if response.status_code == 409 or response.status_code >= 500:
+            return None
+        raise CollectorUploadRejected(
+            f"cloud rejected collector plan with HTTP {response.status_code}"
+        )
+
     def send(self, batch: CollectorBatch) -> bool:
         stored = self.enqueue(batch)
         self.flush()

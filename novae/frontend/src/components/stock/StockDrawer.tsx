@@ -13,6 +13,7 @@ import {
   type DiagnosisLoader,
   type EntryPlan,
   type KlineLoader,
+  type KlineInterval,
   type KlineSeries,
   type HistoricalPerformance,
   type MarketQuote,
@@ -37,6 +38,24 @@ import { sanitizeKlineBars } from "./klineValidation";
 const KlineChart = lazy(() =>
   import("./KlineChart").then((module) => ({ default: module.KlineChart })),
 );
+
+const KLINE_INTERVALS: Array<{ value: KlineInterval; label: string; limit: number }> = [
+  { value: "1m", label: "1分", limit: 240 },
+  { value: "5m", label: "5分", limit: 240 },
+  { value: "15m", label: "15分", limit: 240 },
+  { value: "30m", label: "30分", limit: 240 },
+  { value: "60m", label: "60分", limit: 240 },
+  { value: "1d", label: "日K", limit: 260 },
+  { value: "1w", label: "周K", limit: 120 },
+  { value: "1M", label: "月K", limit: 60 },
+];
+
+function compactAmount(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+  if (value >= 100_000_000) return `${(value / 100_000_000).toFixed(2)}亿`;
+  if (value >= 10_000) return `${(value / 10_000).toFixed(2)}万`;
+  return value.toFixed(0);
+}
 
 export type StockDetailRow = RadarRow | PotentialRow | DecisionSnapshot;
 
@@ -320,6 +339,9 @@ export function StockDrawer({
   const hasStrategyContext = Boolean(strategyContext);
   const [activeTab, setActiveTab] = useState<"strategy" | "chart" | "score" | "diagnosis" | "risk" | "announcements">(hasStrategyContext ? "strategy" : "chart");
   const [kline, setKline] = useState<KlineSeries | null>(null);
+  const [klineInterval, setKlineInterval] = useState<KlineInterval>("1d");
+  const [klineRefresh, setKlineRefresh] = useState(0);
+  const [showMovingAverages, setShowMovingAverages] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcementReads, setAnnouncementReads] = useState<Record<string, AnnouncementReadState>>({});
@@ -336,6 +358,9 @@ export function StockDrawer({
   useEffect(() => {
     if (!row) return;
     setActiveTab(hasStrategyContext ? "strategy" : "chart");
+    setKlineInterval("1d");
+    setKlineRefresh(0);
+    setShowMovingAverages(true);
     setKline(null);
     setError(null);
     setAnnouncementReads({});
@@ -343,9 +368,22 @@ export function StockDrawer({
     setCompanyAnnouncementWarnings([]);
     setCompanyAnnouncementsError(null);
     setCompanyAnnouncementsCode(null);
+  }, [hasStrategyContext, row?.code]);
+
+  useEffect(() => {
+    if (!row) return;
     const controller = new AbortController();
+    const selected = KLINE_INTERVALS.find(
+      (item) => item.value === klineInterval
+    ) ?? KLINE_INTERVALS[5];
+    setKline(null);
+    setError(null);
     setLoading(true);
-    void loadKline(row.code, { signal: controller.signal })
+    void loadKline(row.code, {
+      signal: controller.signal,
+      interval: klineInterval,
+      limit: selected.limit,
+    })
       .then((result) => {
         const bars = sanitizeKlineBars(result.bars);
         if (bars.length === 0) {
@@ -364,7 +402,7 @@ export function StockDrawer({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [hasStrategyContext, loadKline, row?.code]);
+  }, [klineInterval, klineRefresh, loadKline, row?.code]);
 
   useEffect(() => {
     if (
@@ -566,7 +604,7 @@ export function StockDrawer({
 
         <div className="drawer-tabs" role="tablist" aria-label="股票详情视图">
           {strategyContext ? <button type="button" role="tab" aria-selected={activeTab === "strategy"} onClick={() => setActiveTab("strategy")}>{strategyContext.tabLabel}</button> : null}
-          <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>日K线</button>
+          <button type="button" role="tab" aria-selected={activeTab === "chart"} onClick={() => setActiveTab("chart")}>K线图</button>
           {!strategyContext?.hideScoreTab ? <button type="button" role="tab" aria-selected={activeTab === "score"} onClick={() => setActiveTab("score")}>评分拆解</button> : null}
           <button type="button" role="tab" aria-selected={activeTab === "diagnosis"} onClick={() => setActiveTab("diagnosis")}>五维诊股</button>
           <button type="button" role="tab" aria-selected={activeTab === "risk"} onClick={() => setActiveTab("risk")}>风险与缺失</button>
@@ -576,7 +614,47 @@ export function StockDrawer({
         <div className="stock-drawer-body">
           {activeTab === "strategy" ? strategyContext?.panel : null}
           {activeTab === "chart" ? (
-            <section className="drawer-chart-panel" aria-label="日K线">
+            <section className="drawer-chart-panel" aria-label="同花顺K线图">
+              <div className="ths-kline-shell">
+                <header className="ths-kline-toolbar">
+                  <div>
+                    <strong>{row.name}</strong>
+                    <span>{row.code}.{row.exchange}</span>
+                  </div>
+                  <div className="ths-kline-periods" role="tablist" aria-label="K线周期">
+                    {KLINE_INTERVALS.map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={klineInterval === item.value}
+                        onClick={() => setKlineInterval(item.value)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      data-active={showMovingAverages}
+                      aria-pressed={showMovingAverages}
+                      onClick={() => setShowMovingAverages((value) => !value)}
+                    >MA</button>
+                    <button
+                      type="button"
+                      aria-label="刷新K线"
+                      onClick={() => setKlineRefresh((value) => value + 1)}
+                    ><RefreshCw aria-hidden="true" size={13} />刷新</button>
+                  </div>
+                </header>
+                {kline?.bars.at(-1) ? (
+                  <dl className="ths-kline-summary">
+                    <div><dt>开</dt><dd>{formatNumber(kline.bars.at(-1)?.open)}</dd></div>
+                    <div><dt>高</dt><dd>{formatNumber(kline.bars.at(-1)?.high)}</dd></div>
+                    <div><dt>低</dt><dd>{formatNumber(kline.bars.at(-1)?.low)}</dd></div>
+                    <div><dt>成交量</dt><dd>{compactAmount(kline.bars.at(-1)?.volume)}</dd></div>
+                    <div><dt>成交额</dt><dd>{compactAmount(kline.bars.at(-1)?.amount)}</dd></div>
+                  </dl>
+                ) : null}
               {loading ? <div className="drawer-loading" role="status">正在读取真实 K 线...</div> : null}
               {error ? (
                 <div className="drawer-error" role="alert">
@@ -589,13 +667,22 @@ export function StockDrawer({
                   <Suspense fallback={<div className="drawer-loading" role="status">正在准备图表...</div>}>
                     <KlineChart
                       bars={kline.bars}
+                      interval={kline.interval}
                       currentPrice={currentPrice}
                       signals={kline.signals ?? []}
                       technical={row.technical}
+                      showMovingAverages={showMovingAverages}
                     />
                   </Suspense>
                 </KlineChartBoundary>
               ) : null}
+                {kline ? (
+                  <footer className="ths-kline-source">
+                    <span>{KLINE_INTERVALS.find((item) => item.value === kline.interval)?.label ?? kline.interval} · {kline.bars.length} 根</span>
+                    <span>{kline.meta.source.includes("tonghuasun_plugin") ? "同花顺主数据" : `灾备数据 · ${kline.meta.source}`}</span>
+                  </footer>
+                ) : null}
+              </div>
               {strategyContext ? null : isPotential ? (
                 <>
                   <TechnicalStrategy

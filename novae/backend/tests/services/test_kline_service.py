@@ -42,15 +42,16 @@ ALL_BARS = [
 class RecordingMinuteProvider:
     name = "mootdx"
 
-    def __init__(self) -> None:
+    def __init__(self, rows: list[KlineBar] | None = None) -> None:
         self.calls = []
+        self.rows = list(rows) if rows is not None else list(ALL_BARS)
 
     def fetch_many(self, symbols, *, limit: int):
         self.calls.append(([symbol.qualified for symbol in symbols], limit))
         return ProviderResult(
             source=self.name,
-            as_of=ALL_BARS[-1].timestamp,
-            data={symbol.qualified: list(ALL_BARS) for symbol in symbols},
+            as_of=self.rows[-1].timestamp,
+            data={symbol.qualified: list(self.rows) for symbol in symbols},
         )
 
 
@@ -232,3 +233,34 @@ def test_intraday_daily_chart_only_builds_signals_from_completed_sessions() -> N
 
     assert result.bars[-1].timestamp.date() == date(2026, 7, 13)
     assert detected[0][-1].timestamp.date() == date(2026, 7, 10)
+
+
+def test_weekly_and_multiminute_periods_aggregate_without_losing_ohlcv() -> None:
+    current_session_minutes = [
+        bar(31, 9, 30, 10.0),
+        bar(31, 9, 45, 10.1),
+        bar(31, 10, 0, 10.2),
+    ]
+    service = KlineService(
+        minute_provider=RecordingMinuteProvider(current_session_minutes),
+        daily_provider=StaticDailyProvider(),
+        now=lambda: datetime(2026, 7, 31, 16, 0, tzinfo=SHANGHAI),
+    )
+
+    weekly = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.WEEK_1,
+        limit=20,
+    )
+    minute_30 = service.get_kline(
+        normalize_symbol("600519"),
+        interval=KlineInterval.MINUTE_30,
+        limit=20,
+    )
+
+    assert weekly.bars
+    assert sum(bar.volume for bar in weekly.bars) == 2_000
+    assert weekly.signals == []
+    assert minute_30.bars
+    assert sum(row.volume for row in minute_30.bars) == 300
+    assert minute_30.interval is KlineInterval.MINUTE_30

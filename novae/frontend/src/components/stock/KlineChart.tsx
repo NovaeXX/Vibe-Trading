@@ -14,7 +14,12 @@ import { init, use, type EChartsType } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
 
-import type { KlineBar, KlineSignal, TechnicalSnapshot } from "../../lib/api";
+import type {
+  KlineBar,
+  KlineInterval,
+  KlineSignal,
+  TechnicalSnapshot,
+} from "../../lib/api";
 import {
   buildCandleGeometry,
   buildFibonacciGuidance,
@@ -39,9 +44,11 @@ use([
 
 interface KlineChartProps {
   bars: KlineBar[];
+  interval?: KlineInterval;
   currentPrice?: number | null;
   signals?: KlineSignal[];
   technical?: TechnicalSnapshot | null;
+  showMovingAverages?: boolean;
 }
 
 interface PinchEventLike {
@@ -136,9 +143,11 @@ function renderCenteredCandle(
 
 export function KlineChart({
   bars,
+  interval = "1d",
   currentPrice,
   signals = [],
   technical,
+  showMovingAverages = true,
 }: KlineChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -223,7 +232,7 @@ export function KlineChart({
     } | undefined;
     const hasExistingZoom = Boolean(currentOption?.dataZoom?.length);
     const existingZoom = readInsideZoomRange(chart);
-    const movingAverageSeries = MOVING_AVERAGE_PERIODS.map((period, index) => ({
+    const movingAverageSeries = showMovingAverages ? MOVING_AVERAGE_PERIODS.map((period, index) => ({
       name: `MA${period}`,
       type: "line" as const,
       data: calculateMovingAverage(bars, period),
@@ -236,7 +245,7 @@ export function KlineChart({
         color: MOVING_AVERAGE_COLORS[index],
       },
       z: 4,
-    }));
+    })) : [];
     const compactSignals = chart.getWidth() <= 640;
     const signalAnnotations = buildKlineSignalAnnotations(bars, signals, {
       maxCount: compactSignals ? 4 : 8,
@@ -295,7 +304,9 @@ export function KlineChart({
           top: 4,
           left: 48,
           right: 12,
-          data: MOVING_AVERAGE_PERIODS.map((period) => `MA${period}`),
+          data: showMovingAverages
+            ? MOVING_AVERAGE_PERIODS.map((period) => `MA${period}`)
+            : [],
           itemWidth: 17,
           itemHeight: 3,
           itemGap: 10,
@@ -398,7 +409,7 @@ export function KlineChart({
               }]
             : []),
           {
-            name: "日K线",
+            name: "K线",
             type: "custom",
             silent: true,
             renderItem: renderCenteredCandle,
@@ -466,14 +477,14 @@ export function KlineChart({
       },
       true,
     );
-  }, [bars, currentPrice, signals, technical]);
+  }, [bars, currentPrice, showMovingAverages, signals, technical]);
 
   return (
     <div
       className="kline-chart"
       ref={containerRef}
       role="img"
-      aria-label={`日K线，共 ${bars.length} 个交易日数据`}
+      aria-label={`${interval} K线，共 ${bars.length} 根数据`}
     />
   );
 }

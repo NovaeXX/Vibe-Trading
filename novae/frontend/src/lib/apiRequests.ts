@@ -12,6 +12,7 @@ import type {
   IndustryIndexDetail,
   InstrumentId,
   JobState,
+  KlineInterval,
   KlineSeries,
   LiveQuoteBatch,
   MarketCode,
@@ -99,12 +100,13 @@ export function getSparklines(
 
 export function getStockKline(
   code: string,
-  request: ApiRequest = {},
+  request: ApiRequest & { interval?: KlineInterval; limit?: number } = {},
 ): Promise<KlineSeries> {
+  const { interval = "1d", limit = 260, ...apiRequest } = request;
   return readJson(
-    `/api/novae/v1/stocks/${encodeURIComponent(code)}/kline?interval=1d&limit=260`,
+    `/api/novae/v1/stocks/${encodeURIComponent(code)}/kline?interval=${encodeURIComponent(interval)}&limit=${limit}`,
     "K 线请求失败",
-    request,
+    apiRequest,
   );
 }
 

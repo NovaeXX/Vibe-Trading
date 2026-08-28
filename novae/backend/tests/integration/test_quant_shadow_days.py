@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from novae_api.commands.quant_phase import execute_phase
+from novae_api.models.quant_strategy import STRATEGY_VERSION
 from novae_api.models.simulation import IntentState
 from novae_api.providers.astock.symbols import normalize_symbol
 from tests.services.test_quant_runtime import OPEN_DAY, SIGNAL_DAY, make_runtime
@@ -21,7 +22,7 @@ def quant_settings(tmp_path, **updates):
     values = {
         "database_path": tmp_path / "scheduled.db",
         "quant_runtime_enabled": True,
-        "quant_strategy_version": "a-stock-enhanced-v1.0.0",
+        "quant_strategy_version": STRATEGY_VERSION,
         "quant_shadow_mode": True,
     }
     values.update(updates)

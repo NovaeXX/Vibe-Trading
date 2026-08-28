@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 
 from novae_api.config import Settings, get_settings
-from novae_api.models.collector import CollectorBatch, CollectorDataset
+from novae_api.models.collector import CollectorBatch, CollectorDataset, CollectorPlan
+from novae_api.models.quant_strategy import STRATEGY_VERSION
+from novae_api.services.collector_plan import CollectorPlanService
 from novae_api.services.security_master import SecurityMasterService
 from novae_api.services.quant_data import QuantDataService
 from novae_api.services.realtime_feed import RealtimeFeed
@@ -92,6 +94,22 @@ def get_realtime_feed(
     return feed
 
 
+def get_collector_plan_service(
+    request: Request, store: CollectorBatchStore
+) -> CollectorPlanService:
+    service = getattr(request.app.state, "collector_plan_service", None)
+    if service is None:
+        settings = get_collector_settings(request)
+        service = CollectorPlanService(
+            store.database,
+            strategy_version=getattr(
+                settings, "quant_strategy_version", STRATEGY_VERSION
+            ),
+        )
+        request.app.state.collector_plan_service = service
+    return service
+
+
 def collector_secret(settings: Settings) -> str:
     if settings.collector_hmac_secret is not None:
         secret = settings.collector_hmac_secret.get_secret_value().strip()
@@ -102,6 +120,60 @@ def collector_secret(settings: Settings) -> str:
         if secret:
             return secret
     raise RuntimeError("collector secret is not configured")
+
+
+def _verify_signed_request(
+    request: Request,
+    store: CollectorBatchStore,
+    settings: Settings,
+    body: bytes,
+    *,
+    batch_id: str = "",
+) -> str:
+    try:
+        header_collector_id = verify_collector_request(
+            request.headers,
+            body,
+            secret=collector_secret(settings),
+            nonce_store=store,
+            now=utc_now(request),
+            clock_skew_seconds=settings.collector_clock_skew_seconds,
+        )
+    except CollectorReplayError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=_collector_error(
+                request, "collector_request_replayed", batch_id=batch_id
+            ),
+        ) from error
+    except (CollectorAuthenticationError, OSError, RuntimeError) as error:
+        raise HTTPException(
+            status_code=401,
+            detail=_collector_error(request, "collector_authentication_failed"),
+        ) from error
+    if header_collector_id != settings.collector_id:
+        raise HTTPException(
+            status_code=401,
+            detail=_collector_error(
+                request, "collector_identity_mismatch", batch_id=batch_id
+            ),
+        )
+    return header_collector_id
+
+
+@router.get("/collector/plan", response_model=CollectorPlan)
+def read_collector_plan(
+    request: Request,
+    store: CollectorBatchStore = Depends(get_collector_store),
+) -> CollectorPlan:
+    settings = get_collector_settings(request)
+    if not settings.collector_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail=_collector_error(request, "collector_receiver_disabled"),
+        )
+    _verify_signed_request(request, store, settings, b"")
+    return get_collector_plan_service(request, store).build()
 
 
 @router.post("/collector/batches", status_code=status.HTTP_202_ACCEPTED)
@@ -117,30 +189,10 @@ async def ingest_collector_batch(
         )
 
     body = await request.body()
-    try:
-        secret = collector_secret(settings)
-        header_collector_id = verify_collector_request(
-            request.headers,
-            body,
-            secret=secret,
-            nonce_store=store,
-            now=utc_now(request),
-            clock_skew_seconds=settings.collector_clock_skew_seconds,
-        )
-    except CollectorReplayError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=_collector_error(
-                request,
-                "collector_request_replayed",
-                batch_id=_batch_id_from_body(body),
-            ),
-        ) from error
-    except (CollectorAuthenticationError, OSError, RuntimeError) as error:
-        raise HTTPException(
-            status_code=401,
-            detail=_collector_error(request, "collector_authentication_failed"),
-        ) from error
+    batch_id = _batch_id_from_body(body)
+    header_collector_id = _verify_signed_request(
+        request, store, settings, body, batch_id=batch_id
+    )
 
     try:
         batch = CollectorBatch.model_validate_json(body)
@@ -150,7 +202,7 @@ async def ingest_collector_batch(
             detail=_collector_error(
                 request,
                 "invalid_collector_batch",
-                batch_id=_batch_id_from_body(body),
+                batch_id=batch_id,
             ),
         ) from error
 

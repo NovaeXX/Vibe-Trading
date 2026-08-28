@@ -9,6 +9,11 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from novae_api.api.routes.collector import router
+from novae_api.models.collector import (
+    CollectorLevel2Plan,
+    CollectorPlan,
+    CollectorSubscriptionPlan,
+)
 from novae_api.storage.collector_batches import CollectorBatchStore
 from novae_api.storage.database import Database
 
@@ -76,6 +81,53 @@ def test_signed_batch_is_accepted_and_stored(tmp_path) -> None:
 
     assert response.status_code == 202
     assert response.json() == {"accepted": True, "batchId": BATCH_ID}
+
+
+def test_signed_plan_exposes_priority_and_real_level2_without_wencai(tmp_path) -> None:
+    client = build_client(tmp_path)
+    subscriptions = CollectorSubscriptionPlan(
+        maxCodes=100,
+        codes=["600000.SH"],
+        groups=[],
+        droppedCodes=[],
+    )
+
+    class FakePlanService:
+        def build(self) -> CollectorPlan:
+            return CollectorPlan(
+                strategyVersion="a-stock-enhanced-v2.0.0",
+                generatedAt=NOW,
+                catalogDue=False,
+                closeSnapshotCodes=["600000.SH"],
+                candleCodes=["600000.SH"],
+                candleMode="incremental2",
+                minuteCandleCodes=["600000.SH"],
+                auctionCodes=["600000.SH"],
+                realtime=subscriptions,
+                level2=CollectorLevel2Plan(
+                    **subscriptions.model_dump(by_alias=True)
+                ),
+            )
+
+    client.app.state.collector_plan_service = FakePlanService()
+    response = client.get(
+        "/api/novae/v1/collector/plan",
+        headers=headers(b"", nonce="abcdef0123456789abcdef0123456789"),
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["strategyVersion"] == "a-stock-enhanced-v2.0.0"
+    assert payload["minuteCandleCodes"] == ["600000.SH"]
+    assert payload["level2"] == {
+        "maxCodes": 100,
+        "codes": ["600000.SH"],
+        "groups": [],
+        "droppedCodes": [],
+        "capabilities": ["orders", "cancels", "trades"],
+        "fallbackAllowed": False,
+    }
+    assert "wencaiQueries" not in payload
 
 
 def test_receiver_is_disabled_by_default(tmp_path) -> None:

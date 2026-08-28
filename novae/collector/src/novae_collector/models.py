@@ -36,7 +36,8 @@ class CollectorBatch(CollectorModel):
     batch_id: str = Field(alias="batchId", pattern=r"^[a-f0-9-]{16,64}$")
     collector_id: str = Field(alias="collectorId", min_length=3, max_length=64)
     dataset: Literal[
-        "security_master", "quote", "candle", "wencai", "auction", "realtime"
+        "security_master", "quote", "candle", "wencai", "auction", "realtime",
+        "level2", "classification", "ranking", "news",
     ]
     captured_at: datetime = Field(alias="capturedAt")
     plugin_version: str = Field(alias="pluginVersion", min_length=1, max_length=32)

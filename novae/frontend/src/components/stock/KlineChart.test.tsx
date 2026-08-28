@@ -128,7 +128,7 @@ describe("KlineChart", () => {
     expect(option.series).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "价格参考" }),
-        expect.objectContaining({ name: "日K线" }),
+        expect.objectContaining({ name: "K线" }),
         expect.objectContaining({
           name: "信号参考",
           markLine: expect.any(Object),

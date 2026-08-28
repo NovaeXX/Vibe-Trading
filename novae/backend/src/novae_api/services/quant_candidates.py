@@ -7,7 +7,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 from typing import Protocol
 
-from novae_api.models.market import KlineBar, WencaiSnapshot
+from novae_api.models.market import KlineBar
 from novae_api.models.quant_strategy import (
     STRATEGY_VERSION,
     QuantCandidate,
@@ -35,9 +35,6 @@ from novae_api.scoring.quant_strategy import (
 
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
-DEFAULT_WENCAI_QUERY = "非ST，上市天数大于60天，近20日日均成交额大于2亿元"
-
-
 class CandidateInputsIncomplete(RuntimeError):
     pass
 
@@ -59,11 +56,6 @@ class CandidateDataProvider(Protocol):
         self, symbol: AStockSymbol, *, end_date: date, limit: int
     ) -> ProviderResult[list[KlineBar]]: ...
 
-    def wencai_snapshot(
-        self, query_text: str, *, signal_date: date
-    ) -> WencaiSnapshot: ...
-
-
 class CandidateStore(Protocol):
     def candidates_for(
         self, signal_date: date, *, strategy_version: str
@@ -74,7 +66,7 @@ class CandidateStore(Protocol):
         run: QuantCandidateRun,
         candidates: list[QuantCandidate],
         *,
-        wencai: WencaiSnapshot | None,
+        wencai=None,
         operation_claim=None,
     ) -> list[QuantCandidate]: ...
 
@@ -112,7 +104,6 @@ class QuantCandidateService:
         universe: UniverseProvider,
         data: CandidateDataProvider,
         store: CandidateStore,
-        wencai_query: str = DEFAULT_WENCAI_QUERY,
         market_regime: float = 0.7,
         sector_strength: Callable[[UniverseMember], float] | None = None,
         auction_strength: Callable[[UniverseMember, date], float] | None = None,
@@ -124,7 +115,6 @@ class QuantCandidateService:
         self._universe = universe
         self._data = data
         self._store = store
-        self._wencai_query = wencai_query
         self._market_regime = _unit(market_regime)
         self._sector_strength = sector_strength or (lambda member: 0.5)
         self._auction_strength = auction_strength or (
@@ -171,11 +161,6 @@ class QuantCandidateService:
         if universe.as_of.astimezone(SHANGHAI_TZ).date() != signal_date:
             raise ValueError("universe snapshot must belong to signal date")
 
-        wencai = self._data.wencai_snapshot(
-            self._wencai_query, signal_date=signal_date
-        )
-        wencai_available = wencai.freshness == "fresh"
-        wencai_codes = self._wencai_codes(wencai) if wencai_available else set()
         incomplete_symbols: list[str] = []
         master_codes = {record.qualified for record in master.records}
         eligible_members = sorted(
@@ -195,6 +180,15 @@ class QuantCandidateService:
         candidates: list[QuantCandidate] = []
         sector_inputs: dict[str, float] = {}
         auction_inputs: dict[str, float] = {}
+        industry_loader = getattr(self._data, "industry_names", None)
+        industry_by_symbol = (
+            industry_loader([
+                normalize_symbol(member.security.qualified)
+                for member in eligible_members
+            ])
+            if callable(industry_loader)
+            else {}
+        )
 
         for member in eligible_members:
             full_code = member.security.qualified
@@ -229,10 +223,10 @@ class QuantCandidateService:
                 bars,
                 signal_date=signal_date,
                 run_id=run_id,
-                enhanced=full_code in wencai_codes,
                 sector=sector,
                 auction=auction,
                 created_at=created_at,
+                industry=industry_by_symbol.get(full_code),
             ))
 
         if incomplete_symbols:
@@ -243,24 +237,17 @@ class QuantCandidateService:
             )
 
         bar_hash = bar_hasher.hexdigest()
-        wencai_snapshot_id = (
-            f"wencai-{_canonical_hash(wencai.model_dump(mode='json'))[:32]}"
-            if wencai_available else None
-        )
         run = QuantCandidateRun(
             id=run_id,
             strategy_version=self._strategy_version,
             signal_date=signal_date,
             security_master_snapshot_id=master.snapshot_id,
             bar_content_sha256=bar_hash,
-            wencai_snapshot_id=wencai_snapshot_id,
-            wencai_state="available" if wencai_available else "unavailable",
+            wencai_snapshot_id=None,
+            wencai_state="disabled",
             inputs={
                 "marketRegime": self._market_regime,
-                "wencaiQuery": self._wencai_query,
-                "wencaiState": (
-                    "available" if wencai_available else "unavailable"
-                ),
+                "wencaiState": "disabled",
                 "universeSource": universe.source,
                 "universeAsOf": universe.as_of.isoformat(),
                 "universeContentSha256": _canonical_hash([
@@ -280,33 +267,19 @@ class QuantCandidateService:
                 "sectorStrengthBySymbol": sector_inputs,
                 "auctionStrengthBySymbol": auction_inputs,
                 "pluginEnhancementWeights": {
-                    "auction": 10 / 3,
-                    "sector": 10 / 3,
-                    "wencai": 10 / 3,
+                    "auction": 5,
+                    "sector": 5,
                     "maximum": 10,
                 },
             },
             created_at=created_at,
         )
-        freeze_options = {
-            "wencai": wencai if wencai_available else None,
-        }
+        freeze_options = {"wencai": None}
         if operation_claim is not None:
             freeze_options["operation_claim"] = operation_claim
         return self._store.freeze(
             run, rank_candidates(candidates), **freeze_options
         )
-
-    @staticmethod
-    def _wencai_codes(snapshot: WencaiSnapshot) -> set[str]:
-        codes: set[str] = set()
-        for row in snapshot.rows:
-            security = row.get("security")
-            if isinstance(security, dict):
-                full_code = str(security.get("fullCode") or "")
-                if full_code:
-                    codes.add(full_code)
-        return codes
 
     def _score_member(
         self,
@@ -315,10 +288,10 @@ class QuantCandidateService:
         *,
         signal_date: date,
         run_id: str,
-        enhanced: bool,
         sector: float,
         auction: float,
         created_at: datetime,
+        industry: str | None,
     ) -> list[QuantCandidate]:
         candidates: list[QuantCandidate] = []
         factors = derive_signal_factors(bars)
@@ -330,14 +303,13 @@ class QuantCandidateService:
             else member.liquidity.amount or 0
         )
         liquidity = _unit(amount / 200_000_000)
-        enhancement = 1.0 if enhanced else 0.0
         scores = {
                 StrategyAccountKind.RSI: score_rsi(RsiSignalInputs(
                     rsi_recovery=factors.rsi_recovery,
                     trend=factors.trend,
                     liquidity=liquidity,
                     sector=sector,
-                    wencai_bonus=enhancement * 10,
+                    wencai_bonus=0,
                 )),
                 StrategyAccountKind.MARKET_STABILIZATION:
                     score_market_stabilization(MarketStabilizationInputs(
@@ -345,7 +317,7 @@ class QuantCandidateService:
                         individual_trend=factors.trend,
                         liquidity=liquidity,
                         sector=sector,
-                        wencai_bonus=enhancement * 10,
+                        wencai_bonus=0,
                     )),
                 StrategyAccountKind.COMPOSITE_69:
                     score_composite_69(Composite69Inputs(
@@ -354,9 +326,9 @@ class QuantCandidateService:
                         trend=factors.trend,
                         fibonacci_proximity=factors.fibonacci_proximity,
                         liquidity=liquidity,
-                        auction_bonus=auction * 10 / 3,
-                        sector_bonus=sector * 10 / 3,
-                        wencai_bonus=enhancement * 10 / 3,
+                        auction_bonus=auction * 5,
+                        sector_bonus=sector * 5,
+                        wencai_bonus=0,
                     )),
         }
         for account, score in scores.items():
@@ -367,10 +339,10 @@ class QuantCandidateService:
                     score=score,
                     amount=amount,
                     atr=factors.atr,
-                    enhanced=enhanced,
                     signal_date=signal_date,
                     run_id=run_id,
                     created_at=created_at,
+                    industry=industry,
                 ))
         return candidates
 
@@ -382,10 +354,10 @@ class QuantCandidateService:
         score: QuantScore,
         amount: float,
         atr: float,
-        enhanced: bool,
         signal_date: date,
         run_id: str,
         created_at: datetime,
+        industry: str | None,
     ) -> QuantCandidate:
         identity = _canonical_hash({
             "version": self._strategy_version,
@@ -400,11 +372,12 @@ class QuantCandidateService:
             signal_date=signal_date,
             full_code=member.security.qualified,
             name=member.security.name,
+            industry=industry,
             score=score.total,
             amount=amount,
             signal_atr=round(atr, 6),
             reasons=list(score.reasons),
-            wencai_enhanced=enhanced,
+            wencai_enhanced=False,
             input_snapshot_id=run_id,
             created_at=created_at,
         )

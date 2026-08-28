@@ -77,12 +77,17 @@ class Data:
     def __init__(self, bars: list[KlineBar] | None = None) -> None:
         self.requested_end_date = None
         self.bars = bars or []
+        self.wencai_requested = False
 
     def daily_bars(self, symbol, *, end_date, limit):
         self.requested_end_date = end_date
         return ProviderResult(source="tonghuasun_plugin", as_of=NOW, data=self.bars)
 
+    def industry_names(self, symbols):
+        return {symbol.qualified: "银行" for symbol in symbols}
+
     def wencai_snapshot(self, query_text, *, signal_date):
+        self.wencai_requested = True
         from novae_api.models.market import WencaiSnapshot
 
         return WencaiSnapshot(
@@ -146,13 +151,14 @@ def test_incomplete_bars_are_not_frozen_as_an_empty_run() -> None:
     assert store.frozen is None
 
 
-def test_wencai_cannot_bypass_risk_exclusion() -> None:
+def test_disabled_wencai_cannot_bypass_risk_exclusion() -> None:
     data = Data()
 
     result = service(eligible=False, data=data).generate(SIGNAL_DATE)
 
     assert result == []
     assert data.requested_end_date is None
+    assert data.wencai_requested is False
 
 
 def test_same_day_generation_is_rejected_before_market_close() -> None:
@@ -186,8 +192,11 @@ def test_eligible_symbol_can_create_explainable_account_candidate() -> None:
             amount=300_000_000,
         ))
 
-    result = service(eligible=True, data=Data(bars)).generate(SIGNAL_DATE)
+    data = Data(bars)
+    result = service(eligible=True, data=data).generate(SIGNAL_DATE)
 
     assert result
     assert all(candidate.reasons for candidate in result)
-    assert any(candidate.wencai_enhanced for candidate in result)
+    assert all(not candidate.wencai_enhanced for candidate in result)
+    assert all(candidate.industry == "银行" for candidate in result)
+    assert data.wencai_requested is False

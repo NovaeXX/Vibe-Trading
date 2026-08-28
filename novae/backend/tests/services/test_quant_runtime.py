@@ -5,7 +5,12 @@ import pytest
 
 from novae_api.models.common import DataProvenance
 from novae_api.models.market import Quote
-from novae_api.models.quant_strategy import QuantCandidate, QuantCandidateRun, StrategyAccountKind
+from novae_api.models.quant_strategy import (
+    STRATEGY_VERSION,
+    QuantCandidate,
+    QuantCandidateRun,
+    StrategyAccountKind,
+)
 from novae_api.models.simulation import FillSide, IntentState, default_simulation_config
 from novae_api.providers.astock.symbols import normalize_symbol
 from novae_api.services.quant_data import ExecutionEvidence
@@ -30,7 +35,7 @@ class Calendar:
 
 
 class Candidates:
-    def __init__(self, store, version="a-stock-enhanced-v1.0.0"):
+    def __init__(self, store, version=STRATEGY_VERSION):
         self.store = store
         self.version = version
     def generate(self, day, *, operation_claim=None):
@@ -77,7 +82,7 @@ class Data:
         )
 
 
-def make_runtime(tmp_path, *, fallback_trading=True, version="a-stock-enhanced-v1.0.0"):
+def make_runtime(tmp_path, *, fallback_trading=True, version=STRATEGY_VERSION):
     database = Database(tmp_path / "runtime.db")
     database.initialize()
     candidates = QuantCandidateStore(database)
@@ -262,6 +267,22 @@ def test_day_end_settles_t1_and_records_equity(tmp_path):
     runtime.run_day_end(next_day)
     assert runtime.store.list_lots()[0].sellable_quantity > 0
     assert len(runtime.store.daily_equity()) == 6
+
+
+def test_day_end_reuses_its_lease_when_realtime_is_owned_elsewhere(tmp_path):
+    runtime = make_runtime(tmp_path)
+    runtime.run_close(SIGNAL_DAY)
+    runtime.run_open(OPEN_DAY)
+    other_owner = RuntimeOperationStore(runtime.store.database)
+    other_owner.begin(runtime.strategy_version, "realtime", OPEN_DAY)
+
+    result = runtime.run_day_end(OPEN_DAY)
+
+    assert result.phase == "day_end"
+    assert result.degraded is False
+    assert runtime.operations.claim_for(
+        runtime.strategy_version, "day_end", OPEN_DAY
+    ) is not None
 
 
 def test_day_end_session_30_creates_and_executes_max_hold_exit(tmp_path):

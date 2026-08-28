@@ -113,6 +113,33 @@ def test_signature_covers_exact_uploaded_bytes(tmp_path) -> None:
     assert b"cloud-secret" not in request.content
 
 
+def test_fetch_plan_uses_signed_empty_body_and_never_leaks_secrets(tmp_path) -> None:
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"realtime": {"codes": []}})
+
+    uploader = BatchUploader(
+        settings(tmp_path),
+        client=httpx.Client(
+            base_url="https://novae.example.com",
+            transport=httpx.MockTransport(handler),
+        ),
+        spool=Spool(tmp_path / "spool.db"),
+        clock=lambda: NOW,
+        nonce_factory=lambda: "0123456789abcdef0123456789abcdef",
+    )
+
+    assert uploader.fetch_plan() == {"realtime": {"codes": []}}
+    request = requests[0]
+    assert request.method == "GET"
+    assert request.url.path == "/api/novae/v1/collector/plan"
+    assert request.content == b""
+    assert len(request.headers["X-NOVAE-Signature"]) == 64
+    assert "cloud-secret" not in str(request.headers)
+
+
 def test_unauthorized_upload_is_terminal_configuration_error(tmp_path) -> None:
     uploader = BatchUploader(
         settings(tmp_path),

@@ -6,6 +6,7 @@ import pytest
 
 from novae_collector.realtime import (
     CloudSubscriptionProvider,
+    CollectionWorkPlan,
     RealtimeCollector,
     RealtimeProtocolError,
     SubscriptionPlanner,
@@ -76,6 +77,84 @@ def test_cloud_subscription_provider_prioritizes_dashboard_execution_risk():
         "920001.BJ",
         "600519.SH",
     )
+
+
+def test_cloud_subscription_provider_prefers_signed_unified_plan() -> None:
+    provider = CloudSubscriptionProvider(
+        planner=SubscriptionPlanner(max_codes=100),
+        plan_fetcher=lambda: {
+            "generatedAt": "2026-08-25T01:30:00Z",
+            "catalogDue": True,
+            "closeSnapshotCodes": ["600000.SH", "000001.SZ"],
+            "candleCodes": ["600000.SH"],
+            "candleMode": "backfill70",
+            "minuteCandleCodes": ["000001.SZ", "600000.SH"],
+            "classificationCodes": ["600000.SH", "000001.SZ"],
+            "rankingsDue": True,
+            "newsKeywords": ["浦发银行"],
+            "auctionCodes": ["000001.SZ"],
+            "realtime": {
+                "codes": ["600000.SH", "000001.SZ"],
+                "droppedCodes": ["920001.BJ"],
+            },
+            "level2": {
+                "codes": ["600000.SH", "000001.SZ", "920001.BJ"],
+                "fallbackAllowed": False,
+            },
+        },
+    )
+
+    plan = provider()
+
+    assert plan.codes == ("600000.SH", "000001.SZ")
+    assert plan.dropped_candidates == ("920001.BJ",)
+    assert provider.level2_codes == (
+        "600000.SH", "000001.SZ", "920001.BJ"
+    )
+    assert provider.collection_plan == CollectionWorkPlan(
+        generated_at="2026-08-25T01:30:00Z",
+        catalog_due=True,
+        close_snapshot_codes=("600000.SH", "000001.SZ"),
+        candle_codes=("600000.SH",),
+        candle_limit=70,
+        minute_candle_codes=("000001.SZ", "600000.SH"),
+        classification_codes=("600000.SH", "000001.SZ"),
+        rankings_due=True,
+        news_keywords=("浦发银行",),
+        auction_codes=("000001.SZ",),
+    )
+
+
+def test_cloud_plan_fetch_is_throttled_and_keeps_last_complete_plan() -> None:
+    calls = []
+    current = [0.0]
+
+    def fetcher():
+        calls.append(current[0])
+        return {
+            "catalogDue": False,
+            "closeSnapshotCodes": ["600000.SH"],
+            "candleCodes": ["600000.SH"],
+            "candleMode": "incremental2",
+            "auctionCodes": [],
+            "realtime": {"codes": ["600000.SH"], "droppedCodes": []},
+            "level2": {"codes": ["600000.SH"]},
+        }
+
+    provider = CloudSubscriptionProvider(
+        planner=SubscriptionPlanner(max_codes=100),
+        plan_fetcher=fetcher,
+        monotonic=lambda: current[0],
+        refresh_interval_seconds=30,
+    )
+
+    assert provider().codes == ("600000.SH",)
+    current[0] = 10
+    assert provider().codes == ("600000.SH",)
+    current[0] = 30
+    assert provider().codes == ("600000.SH",)
+
+    assert calls == [0.0, 30]
 
 
 def test_dropped_count_requires_rest_backfill():
@@ -186,6 +265,8 @@ def test_subscription_request_matches_plugin_protocol():
     assert request["market"] == "cn-a"
     assert request["capture"] is False
     assert "suspended" not in request["fields"]
+    assert "limit_up" not in request["fields"]
+    assert "limit_down" not in request["fields"]
     assert request["maxItems"] == 100
     assert request["waitTimeoutMs"] == 15_000
     assert request["heartbeatMs"] == 15_000

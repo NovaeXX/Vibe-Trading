@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     auction_strategy_version: str = "auction-board-v1.6.0"
     auction_candidate_limit: int = Field(default=80, ge=1, le=100)
     quant_runtime_enabled: bool = False
-    quant_strategy_version: str = "a-stock-enhanced-v1.0.0"
+    quant_strategy_version: str = "a-stock-enhanced-v2.0.0"
     quant_shadow_mode: bool = True
     collector_enabled: bool = False
     collector_id: str = Field(default="novae-windows-1", min_length=3, max_length=64)

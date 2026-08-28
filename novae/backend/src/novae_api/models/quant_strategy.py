@@ -7,7 +7,7 @@ from pydantic import Field, field_validator, model_validator
 from novae_api.models.common import ContractModel, require_timezone
 
 
-STRATEGY_VERSION = "a-stock-enhanced-v1.0.0"
+STRATEGY_VERSION = "a-stock-enhanced-v2.0.0"
 
 
 class StrategyAccountKind(str, Enum):

@@ -87,6 +87,7 @@ class QuantDashboardService:
         latest_batches = [
             batch
             for dataset in CollectorDataset
+            if dataset is not CollectorDataset.WENCAI
             if (batch := self.batches.latest(dataset)) is not None
         ]
         realtime = RealtimeFeed(self.database).health()
@@ -102,6 +103,11 @@ class QuantDashboardService:
         fallback_active = bool(
             performance is not None and performance.fallback_coverage > 0
         )
+        level2 = self.batches.latest(CollectorDataset.LEVEL2)
+        level2_recent = bool(
+            level2 is not None
+            and abs(now - level2.captured_at) <= timedelta(minutes=5)
+        )
         state = (
             "degraded"
             if realtime.rest_backfill_required or fallback_active
@@ -116,7 +122,12 @@ class QuantDashboardService:
             rest_backfill_required=realtime.rest_backfill_required,
             fallback_active=fallback_active,
             security_master_snapshot_id=master.snapshot_id if master else None,
-            wencai_available=self.batches.latest(CollectorDataset.WENCAI) is not None,
+            level2_state=(
+                "available" if level2_recent
+                else "stale" if level2 is not None
+                else "unavailable"
+            ),
+            level2_last_batch_at=level2.captured_at if level2 else None,
         )
 
     def read(self) -> QuantDashboardResponse:
