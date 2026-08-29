@@ -581,7 +581,14 @@ class RealtimeCollector:
 
     async def _perform_backfill(self, plan: SubscriptionPlan) -> bool:
         self._last_backfill_attempt = self.monotonic()
-        completed = await asyncio.to_thread(self.rest_backfill, plan.codes)
+        try:
+            completed = await asyncio.to_thread(self.rest_backfill, plan.codes)
+        except (httpx.HTTPError, OSError, RuntimeError) as error:
+            self.rest_backfill_requested = True
+            self._announce_degraded(
+                f"rest_backfill_{type(error).__name__}"
+            )
+            return False
         if not completed:
             return False
         self.rest_backfill_requested = False

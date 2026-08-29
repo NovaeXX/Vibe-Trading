@@ -291,3 +291,32 @@ def test_empty_subscription_plan_emits_periodic_health_heartbeat():
         "restBackfillCompleted": True,
         "codes": [],
     }
+
+
+def test_rest_backfill_timeout_keeps_stream_degraded_for_retry() -> None:
+    def timed_out(_codes):
+        raise httpx.ReadTimeout("plugin snapshot timed out")
+
+    instance = RealtimeCollector(
+        base_url="http://127.0.0.1:17180",
+        token="secret",
+        collector_id="novae-windows-1",
+        plugin_version="0.2.5",
+        uploader=Uploader(),
+        subscription_provider=lambda: SubscriptionPlanner().plan(
+            exits=[], positions=[], candidates=["600000.SH"]
+        ),
+        rest_backfill=timed_out,
+        clock=lambda: NOW,
+        monotonic=lambda: 1.0,
+    )
+    plan = SubscriptionPlanner().plan(
+        exits=[], positions=[], candidates=["600000.SH"]
+    )
+    instance.rest_backfill_requested = True
+
+    assert asyncio.run(instance._perform_backfill(plan)) is False
+    assert instance.rest_backfill_requested is True
+    assert instance.uploader.batches[-1].items[0]["control"]["reason"] == (
+        "rest_backfill_ReadTimeout"
+    )
