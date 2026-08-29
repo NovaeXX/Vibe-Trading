@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from novae_collector.market_data import MarketDataCollector
+from novae_collector.market_data import LEVEL2_FIELDS, MarketDataCollector
 from novae_collector.main import collect_market_once
 from novae_collector.ths_client import PluginResponse
 
@@ -116,18 +116,60 @@ def test_daily_candles_are_flattened_without_losing_security_identity() -> None:
     assert batch.items[0]["values"]["close"] == 10.4
 
 
+def test_minute_candles_use_the_plugin_period_2_contract() -> None:
+    plugin = FakePlugin({"items": []})
+
+    collector(plugin).collect_candles("000001.SZ", period=2, limit=260)
+
+    path, payload = plugin.requests[0]
+    assert path == "/api/v2/quotes/candle"
+    assert payload["period"] == 2
+    assert payload["limit"] == 260
+
+
+def test_classification_rankings_and_news_use_dedicated_plugin_endpoints() -> None:
+    plugin = FakePlugin({
+        "items": [{
+            "security": {"fullCode": "600000.SH"},
+            "values": {"name": "银行"},
+        }]
+    })
+    instance = collector(plugin)
+
+    classifications = instance.collect_classifications(["600000.SH"])
+    ranking = instance.collect_rankings(limit=50)
+    news = instance.collect_news("浦发银行", limit=20)
+
+    assert [request[0] for request in plugin.requests] == [
+        "/api/v2/blocks/security-names",
+        "/api/v2/industries/names",
+        "/api/v2/rankings/query",
+        "/api/v2/news/query",
+    ]
+    assert [batch.items[0]["classificationKind"] for batch in classifications] == [
+        "block", "industry"
+    ]
+    assert ranking.dataset == "ranking"
+    assert plugin.requests[2][1]["limit"] == 50
+    assert news.dataset == "news"
+    assert news.items[0]["queryKeyword"] == "浦发银行"
+
+
 def test_wencai_and_auction_use_dedicated_plugin_endpoints() -> None:
     wencai = FakePlugin({"items": [], "returnedCount": 0, "totalCount": 0})
     auction = FakePlugin({"items": []})
 
     collector(wencai).collect_wencai("昨日涨停且非ST")
-    collector(auction).collect_auction(["600000.SH"])
+    collector(auction).collect_auction(
+        ["600000.SH"], trade_date="2026-08-25"
+    )
 
     assert wencai.requests == [
         ("/api/v2/wencai/query", {"queryText": "昨日涨停且非ST"})
     ]
     path, payload = auction.requests[0]
     assert path == "/api/v2/auction/call"
+    assert payload["tradeDate"] == "2026-08-25"
     assert {"indicative_price", "matched_volume", "unmatched_bid_volume"} <= set(
         payload["fields"]
     )
@@ -176,13 +218,11 @@ def test_auction_rows_are_flattened_newest_first() -> None:
 
     batch = collector(plugin).collect_auction(["600000.SH"])
 
-    assert [item["values"]["indicative_price"] for item in batch.items] == [
-        10.2, 10.1
-    ]
+    assert [item["values"]["indicative_price"] for item in batch.items] == [10.2]
     assert all(item["values"]["phase"] == "open" for item in batch.items)
 
 
-def test_market_once_collects_and_uploads_explicit_rest_work() -> None:
+def test_market_once_collects_and_uploads_explicit_rest_work_without_wencai() -> None:
     class RoutedPlugin(FakePlugin):
         def request(self, path: str, payload: dict) -> PluginResponse:
             self.requests.append((path, payload))
@@ -190,8 +230,6 @@ def test_market_once_collects_and_uploads_explicit_rest_work() -> None:
                 data = {"items": []}
             else:
                 data = {"items": []}
-            if path == "/api/v2/wencai/query":
-                data.update({"returnedCount": 0, "totalCount": 0})
             return PluginResponse(trace_id="trace-market", data=data)
 
     class Uploader:
@@ -214,17 +252,16 @@ def test_market_once_collects_and_uploads_explicit_rest_work() -> None:
         plugin,
         uploader,
         codes=["600000.SH"],
-        wencai_queries=["昨日涨停"],
         include_candles=True,
         include_auction=True,
         clock=lambda: NOW,
     )
 
     assert [batch.dataset for batch in result.batches] == [
-        "quote", "candle", "wencai", "auction"
+        "quote", "candle", "auction"
     ]
     assert tuple(uploader.batches) == result.batches
-    assert len(result.accepted_batch_ids) == 4
+    assert len(result.accepted_batch_ids) == 3
     assert result.queued_batch_ids == ()
 
 
@@ -240,7 +277,7 @@ def test_market_once_validates_work_and_reports_queued_batches() -> None:
     plugin = FakePlugin({"items": []})
     result = collect_market_once(
         Settings(), plugin, Uploader(), codes=["600000.sh", "600000.SH"],
-        wencai_queries=[], clock=lambda: NOW,
+        clock=lambda: NOW,
     )
 
     assert len(result.batches) == 1
@@ -250,5 +287,101 @@ def test_market_once_validates_work_and_reports_queued_batches() -> None:
     with pytest.raises(ValueError, match="full-code"):
         collect_market_once(
             Settings(), plugin, Uploader(), codes=["600000"],
-            wencai_queries=[], clock=lambda: NOW,
+            clock=lambda: NOW,
         )
+
+
+def test_level2_collects_orders_cancels_and_trades_without_fallback() -> None:
+    plugin = FakePlugin({
+        "items": [{
+            "values": {
+                "price": 10.2,
+                "volume": 300,
+                "date_time": "2026-08-25T01:25:00Z",
+            }
+        }]
+    })
+
+    batches = collector(plugin).collect_level2(
+        "600000.SH", trade_date="2026-08-25", limit=500
+    )
+
+    assert [request[0] for request in plugin.requests] == [
+        "/api/v2/level2/query",
+        "/api/v2/level2/cancel-query",
+        "/api/v2/level2/trade-query",
+    ]
+    assert [batch.dataset for batch in batches] == [
+        "level2", "level2", "level2"
+    ]
+    assert [batch.items[0]["level2Kind"] for batch in batches] == [
+        "orders", "cancels", "trades"
+    ]
+    assert all(
+        batch.items[0]["security"]["fullCode"] == "600000.SH"
+        for batch in batches
+    )
+    assert all(batch.provenance.fallback_used is False for batch in batches)
+
+
+def test_level2_modes_can_skip_orders_when_subscription_owns_that_feed() -> None:
+    plugin = FakePlugin({"items": []})
+
+    batches = collector(plugin).collect_level2(
+        "600000.SH",
+        trade_date="2026-08-25",
+        modes=("cancels", "trades"),
+    )
+
+    assert [request[0] for request in plugin.requests] == [
+        "/api/v2/level2/cancel-query",
+        "/api/v2/level2/trade-query",
+    ]
+    assert len(batches) == 2
+
+
+def test_level2_subscription_create_poll_and_cancel_use_kind_five() -> None:
+    class SubscriptionPlugin(FakePlugin):
+        def request(self, path: str, payload: dict) -> PluginResponse:
+            self.requests.append((path, payload))
+            if path.endswith("/create"):
+                data = {"subscriptionId": "sub-l2", "accepted": True}
+            elif path.endswith("/poll"):
+                data = {
+                    "items": [{
+                        "security": {"fullCode": "600000.SH"},
+                        "timestampUtc": "2026-08-25T01:25:00Z",
+                        "values": {"orderNo": "1", "price": 10.2},
+                    }]
+                }
+            else:
+                data = {"cancelled": True}
+            return PluginResponse(trace_id="trace-sub", data=data)
+
+    plugin = SubscriptionPlugin({})
+    instance = collector(plugin)
+
+    subscription_id = instance.create_level2_subscription(
+        ["600000.SH", "000001.SZ"], ttl_seconds=1_800
+    )
+    batch = instance.poll_level2_subscription(subscription_id)
+    instance.cancel_level2_subscription(subscription_id)
+
+    assert subscription_id == "sub-l2"
+    assert plugin.requests[0] == (
+        "/api/v2/subscriptions/create",
+        {
+            "kind": 5,
+            "market": 1,
+            "codes": ["600000.SH", "000001.SZ"],
+            "fields": list(LEVEL2_FIELDS["orders"]),
+            "capture": False,
+            "ttlSeconds": 1_800,
+        },
+    )
+    assert batch is not None
+    assert batch.dataset == "level2"
+    assert batch.items[0]["level2Kind"] == "orders"
+    assert plugin.requests[-1] == (
+        "/api/v2/subscriptions/cancel", {"subscriptionId": "sub-l2"}
+    )

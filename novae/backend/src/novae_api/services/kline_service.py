@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from novae_api.models.common import CacheState, DataMeta, MarketPhase
 from novae_api.models.market import (
+    KlineBar,
     KlineInterval,
     KlineSeries,
     SparklineBatch,
@@ -77,11 +78,26 @@ class KlineService:
     ) -> KlineSeries:
         now = self._now()
         moment = self._calendar.inspect(now)
-        if interval is KlineInterval.DAY_1:
-            result = self._daily_provider.fetch_daily(symbol, limit=limit + 1)
+        if interval in {
+            KlineInterval.DAY_1,
+            KlineInterval.WEEK_1,
+            KlineInterval.MONTH_1,
+        }:
+            multiplier = {
+                KlineInterval.DAY_1: 1,
+                KlineInterval.WEEK_1: 6,
+                KlineInterval.MONTH_1: 24,
+            }[interval]
+            result = self._daily_provider.fetch_daily(
+                symbol, limit=min(800, limit * multiplier + 1)
+            )
             end_date = self._target_session(moment.phase, moment.trade_date, moment.previous_trade_date)
             eligible_bars = [bar for bar in result.data if bar.timestamp.date() <= end_date]
-            bars = eligible_bars[-limit:]
+            bars = (
+                eligible_bars[-limit:]
+                if interval is KlineInterval.DAY_1
+                else self._aggregate_daily(eligible_bars, interval)[-limit:]
+            )
             signal_end_date = (
                 moment.previous_trade_date
                 if moment.phase in {MarketPhase.INTRADAY, MarketPhase.LUNCH_BREAK}
@@ -93,11 +109,14 @@ class KlineService:
             if not bars:
                 raise SourceUnavailable(f"{symbol.qualified} 暂无可展示的日 K 数据")
             visible_timestamps = {bar.timestamp for bar in bars}
-            signals = [
-                signal
-                for signal in self._signal_detector(signal_bars)
-                if signal.timestamp in visible_timestamps
-            ]
+            signals = (
+                [
+                    signal
+                    for signal in self._signal_detector(signal_bars)
+                    if signal.timestamp in visible_timestamps
+                ]
+                if interval is KlineInterval.DAY_1 else []
+            )
             return KlineSeries(
                 meta=DataMeta(
                     source=result.source,
@@ -118,7 +137,19 @@ class KlineService:
         entry = fetched.get(symbol.qualified)
         if entry is None:
             raise SourceUnavailable(f"{symbol.qualified} 暂无可展示的 1 分钟 K 线")
-        bars = self._filter_minute(entry.bars, now)[-limit:]
+        minute_bars = self._filter_minute(entry.bars, now)
+        minute_size = {
+            KlineInterval.MINUTE_1: 1,
+            KlineInterval.MINUTE_5: 5,
+            KlineInterval.MINUTE_15: 15,
+            KlineInterval.MINUTE_30: 30,
+            KlineInterval.MINUTE_60: 60,
+        }[interval]
+        bars = (
+            minute_bars[-limit:]
+            if minute_size == 1
+            else self._aggregate_minutes(minute_bars, minute_size)[-limit:]
+        )
         if not bars:
             raise SourceUnavailable(f"{symbol.qualified} 当前交易阶段暂无 1 分钟 K 线")
         return KlineSeries(
@@ -135,6 +166,49 @@ class KlineService:
             interval=interval,
             bars=bars,
         )
+
+    @staticmethod
+    def _combine(rows: list[KlineBar]) -> KlineBar:
+        last = rows[-1]
+        amounts = [row.amount for row in rows if row.amount is not None]
+        return KlineBar(
+            timestamp=last.timestamp,
+            open=rows[0].open,
+            high=max(row.high for row in rows),
+            low=min(row.low for row in rows),
+            close=last.close,
+            volume=sum(row.volume for row in rows),
+            amount=sum(amounts) if amounts else None,
+            provenance=last.provenance,
+        )
+
+    @classmethod
+    def _aggregate_daily(
+        cls, rows: list[KlineBar], interval: KlineInterval
+    ) -> list[KlineBar]:
+        grouped: dict[tuple[int, int], list[KlineBar]] = {}
+        for row in rows:
+            local = row.timestamp.astimezone(SHANGHAI_TZ)
+            key = (
+                (local.isocalendar().year, local.isocalendar().week)
+                if interval is KlineInterval.WEEK_1
+                else (local.year, local.month)
+            )
+            grouped.setdefault(key, []).append(row)
+        return [cls._combine(grouped[key]) for key in sorted(grouped)]
+
+    @classmethod
+    def _aggregate_minutes(
+        cls, rows: list[KlineBar], minutes: int
+    ) -> list[KlineBar]:
+        grouped: dict[tuple[date, int], list[KlineBar]] = {}
+        for row in rows:
+            local = row.timestamp.astimezone(SHANGHAI_TZ)
+            session_minute = local.hour * 60 + local.minute
+            grouped.setdefault(
+                (local.date(), session_minute // minutes), []
+            ).append(row)
+        return [cls._combine(grouped[key]) for key in sorted(grouped)]
 
     def get_sparklines(
         self,

@@ -32,6 +32,16 @@ def _scope_entries(batch: CollectorBatch) -> set[tuple[str, str]]:
             full_code = str(security.get("fullCode") or "").strip()
             if full_code:
                 entries.add(("symbol", full_code))
+                if batch.dataset is CollectorDataset.CANDLE:
+                    period = item.get("period")
+                    period = 7 if period in (None, "") else period
+                    entries.add(("symbol_period", f"{full_code}|{period}"))
+                if batch.dataset is CollectorDataset.CLASSIFICATION:
+                    kind = str(item.get("classificationKind") or "").strip()
+                    if kind in {"block", "industry"}:
+                        entries.add((
+                            "symbol_classification", f"{full_code}|{kind}"
+                        ))
         if batch.dataset is CollectorDataset.WENCAI:
             query_text = str(item.get("queryText") or "").strip()
             if query_text:

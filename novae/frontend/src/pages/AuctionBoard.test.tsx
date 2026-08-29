@@ -1213,7 +1213,7 @@ describe("AuctionBoardPage", () => {
     await act(async () => { await Promise.resolve(); });
     fireEvent.click(screen.getByText("竞价先锋"));
     expect(screen.getByRole("tab", { name: "竞价" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "日K线" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "K线图" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "公司公告" })).toBeInTheDocument();
     expect(screen.getAllByText("执行条件已确认").length).toBeGreaterThan(0);
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });

@@ -484,10 +484,11 @@ class QuantRuntime:
         at: datetime,
         runtime_phase: str,
         evidence_by_symbol: dict[str, ExecutionEvidence] | None = None,
+        operation_claim: OperationClaim | None = None,
     ) -> int:
         fills = 0
         fee_schedule = select_fee_schedule(self.fee_schedules, trade_date)
-        claim = self._claim(runtime_phase, trade_date)
+        claim = operation_claim or self._claim(runtime_phase, trade_date)
         for intent in intents:
             candidate: QuantCandidate = self.candidate_store.candidate(intent.candidate_id)
             account = self.store.account(
@@ -574,34 +575,30 @@ class QuantRuntime:
             and fill.provenance.get("runtimePhase") == runtime_phase
         )
 
-    def _realtime_result(self, trade_date: date) -> RuntimeResult:
+    def _execution_result(self, phase: str, trade_date: date) -> RuntimeResult:
         deferred = self.store.list_intents(
             strategy_version=self.strategy_version,
             side=FillSide.SELL,
             states={IntentState.DEFERRED_EXIT},
         )
         return self._result(
-            "realtime",
+            phase,
             trade_date,
             created_fills=self._fill_count(
-                trade_date, runtime_phase="realtime"
+                trade_date, runtime_phase=phase
             ),
             deferred_exits=len(deferred),
         )
 
-    @_guard_operation("realtime")
-    def consume_realtime(
-        self, trade_date: date, evidence_by_symbol: dict[str, ExecutionEvidence]
+    def _apply_execution_evidence(
+        self,
+        trade_date: date,
+        evidence_by_symbol: dict[str, ExecutionEvidence],
+        *,
+        runtime_phase: str,
+        operation_claim: OperationClaim,
     ) -> RuntimeResult:
-        """Re-evaluate retryable buys and risk exits in source-time order."""
-        previous = self._begin("realtime", trade_date)
-        if previous is not None:
-            return previous
-        if not self._calendar_ok(trade_date):
-            return self._complete(self._result(
-                "realtime", trade_date, degraded=True,
-                error_code="CALENDAR_CONFLICT",
-            ))
+        """Apply shared buy/exit rules while reusing the caller's phase lease."""
         buy_intents = self.store.list_intents(
             strategy_version=self.strategy_version,
             execute_date=trade_date,
@@ -622,12 +619,14 @@ class QuantRuntime:
             trade_date, time(9, 30), SHANGHAI_TZ
         ))
         self._evaluate_buy_intents(
-            retryable, trade_date=trade_date, at=at,
-            runtime_phase="realtime",
+            retryable,
+            trade_date=trade_date,
+            at=at,
+            runtime_phase=runtime_phase,
             evidence_by_symbol=evidence_by_symbol,
+            operation_claim=operation_claim,
         )
         schedule = select_fee_schedule(self.fee_schedules, trade_date)
-        claim = self._claim("realtime", trade_date)
         for lot in self.store.list_lots(strategy_version=self.strategy_version):
             evidence = evidence_by_symbol.get(lot.full_code)
             if evidence is None:
@@ -667,7 +666,7 @@ class QuantRuntime:
                     requested_quantity=lot.sellable_quantity or lot.quantity,
                     trigger_at=trigger_at, reason=reason,
                     created_at=trigger_at, updated_at=trigger_at,
-                ), operation_claim=claim)
+                ), operation_claim=operation_claim)
             else:
                 existing = self.store.update_intent(
                     existing.id,
@@ -679,7 +678,7 @@ class QuantRuntime:
                     reason=reason,
                     requested_quantity=decision.quantity or existing.requested_quantity,
                     updated_at=decision.source_timestamp or trigger_at,
-                    operation_claim=claim,
+                    operation_claim=operation_claim,
                 )
             if decision.state is IntentState.DEFERRED_EXIT:
                 continue
@@ -687,7 +686,7 @@ class QuantRuntime:
             provenance = evidence.quote.provenance.model_dump(
                 mode="json", by_alias=True
             ) if evidence.quote and evidence.quote.provenance else {"source": "unknown"}
-            provenance["runtimePhase"] = "realtime"
+            provenance["runtimePhase"] = runtime_phase
             fee = schedule.estimate_sell(decision.price * decision.quantity)
             self.store.record_exit_fill(SimulationFill(
                 id=_stable_id("sell-fill", existing.id), intent_id=existing.id,
@@ -696,8 +695,29 @@ class QuantRuntime:
                 side=FillSide.SELL, quantity=decision.quantity,
                 price=decision.price, fee=fee, trade_date=trade_date,
                 source_timestamp=decision.source_timestamp, provenance=provenance,
-            ), operation_claim=claim)
-        return self._realtime_result(trade_date)
+            ), operation_claim=operation_claim)
+        return self._execution_result(runtime_phase, trade_date)
+
+    @_guard_operation("realtime")
+    def consume_realtime(
+        self, trade_date: date, evidence_by_symbol: dict[str, ExecutionEvidence]
+    ) -> RuntimeResult:
+        """Re-evaluate retryable buys and risk exits in source-time order."""
+        previous = self._begin("realtime", trade_date)
+        if previous is not None:
+            return previous
+        if not self._calendar_ok(trade_date):
+            return self._complete(self._result(
+                "realtime", trade_date, degraded=True,
+                error_code="CALENDAR_CONFLICT",
+            ))
+        claim = self._claim("realtime", trade_date)
+        return self._apply_execution_evidence(
+            trade_date,
+            evidence_by_symbol,
+            runtime_phase="realtime",
+            operation_claim=claim,
+        )
 
     @_guard_operation("day_end")
     def run_day_end(self, trade_date: date) -> RuntimeResult:
@@ -752,8 +772,23 @@ class QuantRuntime:
             trade_date, strategy_version=self.strategy_version,
             operation_claim=claim,
         )
-        realtime = self.consume_realtime(trade_date, evidence_by_symbol)
-        realtime = self.operations.complete(realtime)
+        execution = self._apply_execution_evidence(
+            trade_date,
+            evidence_by_symbol,
+            runtime_phase="day_end",
+            operation_claim=claim,
+        )
+        # Preserve replay finalization without acquiring or competing for a
+        # realtime lease owned by another process.
+        if self.operations.claim_for(
+            self.strategy_version, "realtime", trade_date
+        ) is not None:
+            try:
+                self.operations.complete(
+                    self._execution_result("realtime", trade_date)
+                )
+            except RuntimeOperationBusy:
+                pass
         lots = self.store.list_lots(strategy_version=self.strategy_version)
         values = {
             lot.id: Decimal(str(evidence_by_symbol[lot.full_code].quote.price))
@@ -772,8 +807,8 @@ class QuantRuntime:
             )
         return self._complete(self._result(
             "day_end", trade_date,
-            created_fills=realtime.created_fills,
-            deferred_exits=realtime.deferred_exits,
+            created_fills=execution.created_fills,
+            deferred_exits=execution.deferred_exits,
         ))
 
     def replay(self, start: date, end: date) -> ReplayResult:

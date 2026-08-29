@@ -18,7 +18,7 @@ function cssRules(selector: string) {
 
 const fixture: QuantDashboard = {
   simulation: true,
-  strategyVersion: "a-stock-enhanced-v1.0.0",
+  strategyVersion: "a-stock-enhanced-v2.0.0",
   accounts: [
     { account: "rsi", cash: "98000.00", initialCash: "100000.00", equity: "101000.00", positionCount: 1, maxPositions: 10, dailyEntryCount: 1, maxDailyEntries: 2, industryPositionCounts: { 银行: 1 } },
     { account: "market_stabilization", cash: "100000.00", initialCash: "100000.00", equity: "100000.00", positionCount: 0, maxPositions: 10, dailyEntryCount: 0, maxDailyEntries: 2, industryPositionCounts: {} },
@@ -35,7 +35,7 @@ const fixture: QuantDashboard = {
   }],
   trades: [],
   performance: { netValue: "1.010000", maxDrawdown: "0.020000", realizedWinRate: "0.500000", realizedTrades: 2, pendingExitCount: 1, pluginCoverage: "1.000000", fallbackCoverage: "0.000000", asOf: "2026-08-25" },
-  sourceHealth: { state: "healthy", pluginLastBatchAt: "2026-08-25T15:00:00+08:00", wsLastEventAt: "2026-08-25T14:59:59+08:00", droppedCount: 0, timestampRegressions: 0, restBackfillRequired: false, fallbackActive: false, securityMasterSnapshotId: "snapshot-1", wencaiAvailable: true },
+  sourceHealth: { state: "healthy", pluginLastBatchAt: "2026-08-25T15:00:00+08:00", wsLastEventAt: "2026-08-25T14:59:59+08:00", droppedCount: 0, timestampRegressions: 0, restBackfillRequired: false, fallbackActive: false, securityMasterSnapshotId: "snapshot-1", level2State: "available", level2LastBatchAt: "2026-08-25T14:59:58+08:00" },
   updatedAt: "2026-08-25T15:00:00+08:00",
 };
 

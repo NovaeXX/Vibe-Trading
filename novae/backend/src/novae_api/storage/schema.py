@@ -1,4 +1,4 @@
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 26
 
 SCHEMA_META_STATEMENT = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -724,6 +724,172 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         """
         CREATE INDEX ix_realtime_events_symbol_time
         ON realtime_events(full_code, source_timestamp)
+        """,
+    ),
+    24: (
+        """
+        CREATE TABLE collector_batches_v24 (
+            batch_id TEXT PRIMARY KEY,
+            collector_id TEXT NOT NULL,
+            dataset TEXT NOT NULL CHECK (
+                dataset IN (
+                    'security_master','quote','candle','wencai','auction',
+                    'realtime','level2'
+                )
+            ),
+            captured_at TEXT NOT NULL,
+            plugin_version TEXT NOT NULL,
+            group_id TEXT,
+            partition_name TEXT,
+            part_index INTEGER NOT NULL,
+            part_count INTEGER NOT NULL,
+            trace_id TEXT NOT NULL,
+            payload_sha256 TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            received_at TEXT NOT NULL
+        )
+        """,
+        """
+        INSERT INTO collector_batches_v24
+        SELECT * FROM collector_batches
+        """,
+        """
+        CREATE TABLE collector_batch_scopes_v24 (
+            batch_id TEXT NOT NULL REFERENCES collector_batches_v24(batch_id)
+                ON DELETE CASCADE,
+            dataset TEXT NOT NULL,
+            scope_kind TEXT NOT NULL CHECK (
+                scope_kind IN ('symbol', 'query', 'query_date')
+            ),
+            scope_key TEXT NOT NULL,
+            PRIMARY KEY (batch_id, scope_kind, scope_key)
+        )
+        """,
+        """
+        INSERT INTO collector_batch_scopes_v24
+        SELECT * FROM collector_batch_scopes
+        """,
+        "DROP TABLE collector_batch_scopes",
+        "DROP TABLE collector_batches",
+        "ALTER TABLE collector_batches_v24 RENAME TO collector_batches",
+        "ALTER TABLE collector_batch_scopes_v24 RENAME TO collector_batch_scopes",
+        """
+        CREATE INDEX ix_collector_batches_dataset_captured
+        ON collector_batches(dataset, captured_at DESC)
+        """,
+        """
+        CREATE INDEX ix_collector_batch_scopes_lookup
+        ON collector_batch_scopes(dataset, scope_kind, scope_key, batch_id)
+        """,
+    ),
+    25: (
+        """
+        CREATE TABLE collector_batch_scopes_v25 (
+            batch_id TEXT NOT NULL REFERENCES collector_batches(batch_id)
+                ON DELETE CASCADE,
+            dataset TEXT NOT NULL,
+            scope_kind TEXT NOT NULL CHECK (
+                scope_kind IN (
+                    'symbol', 'symbol_period', 'symbol_classification',
+                    'query', 'query_date'
+                )
+            ),
+            scope_key TEXT NOT NULL,
+            PRIMARY KEY (batch_id, scope_kind, scope_key)
+        )
+        """,
+        """
+        INSERT INTO collector_batch_scopes_v25
+        SELECT * FROM collector_batch_scopes
+        """,
+        """
+        INSERT OR IGNORE INTO collector_batch_scopes_v25 (
+            batch_id, dataset, scope_kind, scope_key
+        )
+        SELECT batch.batch_id, 'candle', 'symbol_period',
+               json_extract(item.value, '$.security.fullCode') || '|' ||
+               COALESCE(json_extract(item.value, '$.period'), 7)
+        FROM collector_batches AS batch,
+             json_each(batch.payload_json, '$.items') AS item
+        WHERE batch.dataset = 'candle'
+          AND json_extract(item.value, '$.security.fullCode') IS NOT NULL
+        """,
+        "DROP TABLE collector_batch_scopes",
+        "ALTER TABLE collector_batch_scopes_v25 RENAME TO collector_batch_scopes",
+        """
+        CREATE INDEX ix_collector_batch_scopes_lookup
+        ON collector_batch_scopes(dataset, scope_kind, scope_key, batch_id)
+        """,
+        """
+        CREATE TABLE kline_collection_requests (
+            full_code TEXT NOT NULL,
+            period INTEGER NOT NULL CHECK (period BETWEEN 2 AND 9),
+            requested_at TEXT NOT NULL,
+            PRIMARY KEY (full_code, period)
+        )
+        """,
+        """
+        CREATE INDEX ix_kline_collection_requests_recent
+        ON kline_collection_requests(period, requested_at DESC)
+        """,
+    ),
+    26: (
+        """
+        CREATE TABLE collector_batches_v26 (
+            batch_id TEXT PRIMARY KEY,
+            collector_id TEXT NOT NULL,
+            dataset TEXT NOT NULL CHECK (
+                dataset IN (
+                    'security_master','quote','candle','wencai','auction',
+                    'realtime','level2','classification','ranking','news'
+                )
+            ),
+            captured_at TEXT NOT NULL,
+            plugin_version TEXT NOT NULL,
+            group_id TEXT,
+            partition_name TEXT,
+            part_index INTEGER NOT NULL,
+            part_count INTEGER NOT NULL,
+            trace_id TEXT NOT NULL,
+            payload_sha256 TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            received_at TEXT NOT NULL
+        )
+        """,
+        """
+        INSERT INTO collector_batches_v26
+        SELECT * FROM collector_batches
+        """,
+        """
+        CREATE TABLE collector_batch_scopes_v26 (
+            batch_id TEXT NOT NULL REFERENCES collector_batches_v26(batch_id)
+                ON DELETE CASCADE,
+            dataset TEXT NOT NULL,
+            scope_kind TEXT NOT NULL CHECK (
+                scope_kind IN (
+                    'symbol', 'symbol_period', 'symbol_classification',
+                    'query', 'query_date'
+                )
+            ),
+            scope_key TEXT NOT NULL,
+            PRIMARY KEY (batch_id, scope_kind, scope_key)
+        )
+        """,
+        """
+        INSERT INTO collector_batch_scopes_v26
+        SELECT * FROM collector_batch_scopes
+        """,
+        "DROP TABLE collector_batch_scopes",
+        "DROP TABLE collector_batches",
+        "ALTER TABLE collector_batches_v26 RENAME TO collector_batches",
+        "ALTER TABLE collector_batch_scopes_v26 RENAME TO collector_batch_scopes",
+        """
+        CREATE INDEX ix_collector_batches_dataset_captured
+        ON collector_batches(dataset, captured_at DESC)
+        """,
+        """
+        CREATE INDEX ix_collector_batch_scopes_lookup
+        ON collector_batch_scopes(dataset, scope_kind, scope_key, batch_id)
         """,
     ),
 }

@@ -107,7 +107,8 @@ class QuantSourceHealth(QuantApiModel):
     rest_backfill_required: bool = False
     fallback_active: bool = False
     security_master_snapshot_id: str | None = None
-    wencai_available: bool = False
+    level2_state: Literal["available", "stale", "unavailable"] = "unavailable"
+    level2_last_batch_at: datetime | None = None
 
 
 class QuantDashboardResponse(QuantApiModel):

@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import re
+from threading import RLock
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 from uuid import uuid4
@@ -19,7 +20,6 @@ from novae_collector.models import CollectorBatch, SourceProvenance
 REALTIME_FIELDS = (
     "full_code", "security_name", "latest", "open", "high", "low",
     "transaction_volume", "transaction_amount", "date_time",
-    "limit_up", "limit_down",
 )
 RECONNECT_DELAYS = (1, 2, 5, 10, 30)
 IDLE_HEARTBEAT_SECONDS = 60
@@ -30,6 +30,22 @@ FULL_CODE = re.compile(r"^\d{6}\.(SH|SZ|BJ)$")
 class SubscriptionPlan:
     codes: tuple[str, ...]
     dropped_candidates: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CollectionWorkPlan:
+    """Non-streaming work from the same signed cloud plan."""
+
+    generated_at: str = ""
+    catalog_due: bool = False
+    close_snapshot_codes: tuple[str, ...] = ()
+    candle_codes: tuple[str, ...] = ()
+    candle_limit: int = 2
+    minute_candle_codes: tuple[str, ...] = ()
+    classification_codes: tuple[str, ...] = ()
+    rankings_due: bool = False
+    news_keywords: tuple[str, ...] = ()
+    auction_codes: tuple[str, ...] = ()
 
 
 class SubscriptionPlanner:
@@ -45,17 +61,38 @@ class SubscriptionPlanner:
         *,
         exits: Sequence[str],
         positions: Sequence[str],
-        candidates: Sequence[str],
+        buy_intents: Sequence[str] = (),
+        candidates: Sequence[str] = (),
+        watchlist: Sequence[str] = (),
+        auction_focus: Sequence[str] = (),
+        shortline_focus: Sequence[str] = (),
     ) -> SubscriptionPlan:
         groups = [
             tuple(str(code).strip().upper() for code in group if str(code).strip())
-            for group in (exits, positions, candidates)
+            for group in (
+                exits, positions, buy_intents, candidates, watchlist,
+                auction_focus, shortline_focus,
+            )
         ]
         if any(FULL_CODE.fullmatch(code) is None for group in groups for code in group):
             raise ValueError("subscription codes must use 600000.SH format")
-        normalized_exits, normalized_positions, normalized_candidates = groups
+        (
+            normalized_exits,
+            normalized_positions,
+            normalized_buy_intents,
+            normalized_candidates,
+            normalized_watchlist,
+            normalized_auction_focus,
+            normalized_shortline_focus,
+        ) = groups
         ordered = list(dict.fromkeys([
-            *normalized_exits, *normalized_positions, *normalized_candidates,
+            *normalized_exits,
+            *normalized_positions,
+            *normalized_buy_intents,
+            *normalized_candidates,
+            *normalized_watchlist,
+            *normalized_auction_focus,
+            *normalized_shortline_focus,
         ]))
         selected = tuple(ordered[: self.max_codes])
         selected_set = set(selected)
@@ -67,12 +104,31 @@ class SubscriptionPlanner:
 
 
 class CloudSubscriptionProvider:
-    """Read NOVAE's public simulation state and retain the last safe plan."""
+    """Read NOVAE's signed collector plan and retain the last safe plan."""
 
-    def __init__(self, *, client: httpx.Client, planner: SubscriptionPlanner) -> None:
+    def __init__(
+        self,
+        *,
+        planner: SubscriptionPlanner,
+        plan_fetcher: Callable[[], dict[str, Any] | None] | None = None,
+        client: httpx.Client | None = None,
+        monotonic: Callable[[], float] | None = None,
+        refresh_interval_seconds: float = 30.0,
+    ) -> None:
+        if plan_fetcher is None and client is None:
+            raise ValueError("cloud subscription provider requires a plan source")
+        if refresh_interval_seconds <= 0:
+            raise ValueError("plan refresh interval must be positive")
         self.client = client
+        self.plan_fetcher = plan_fetcher
         self.planner = planner
+        self.monotonic = monotonic or __import__("time").monotonic
+        self.refresh_interval_seconds = refresh_interval_seconds
         self._last = planner.plan(exits=[], positions=[], candidates=[])
+        self._level2_codes: tuple[str, ...] = ()
+        self._collection_plan = CollectionWorkPlan()
+        self._last_refresh_at: float | None = None
+        self._lock = RLock()
 
     @staticmethod
     def _codes(rows: Any) -> list[str]:
@@ -85,21 +141,122 @@ class CloudSubscriptionProvider:
         ]
 
     def __call__(self) -> SubscriptionPlan:
+        with self._lock:
+            return self._refresh()
+
+    def _refresh(self) -> SubscriptionPlan:
         try:
-            response = self.client.get("/api/novae/v1/quant")
-            response.raise_for_status()
-            dashboard = response.json()
-            self._last = self.planner.plan(
-                exits=self._codes(dashboard.get("pendingExits")),
-                positions=self._codes(dashboard.get("positions")),
-                candidates=[
-                    *self._codes(dashboard.get("buyIntents")),
-                    *self._codes(dashboard.get("candidates")),
-                ],
-            )
+            if self.plan_fetcher is not None:
+                now = self.monotonic()
+                if (
+                    self._last_refresh_at is not None
+                    and now - self._last_refresh_at < self.refresh_interval_seconds
+                ):
+                    return self._last
+                self._last_refresh_at = now
+                payload = self.plan_fetcher()
+                if payload is None:
+                    return self._last
+                realtime = payload.get("realtime")
+                level2 = payload.get("level2")
+                if not isinstance(realtime, dict) or not isinstance(level2, dict):
+                    raise ValueError("collector plan has no subscription sections")
+                codes = tuple(str(code).strip().upper() for code in realtime.get("codes", []))
+                level2_codes = tuple(
+                    str(code).strip().upper() for code in level2.get("codes", [])
+                )
+                dropped_codes = tuple(
+                    str(code).strip().upper()
+                    for code in realtime.get("droppedCodes", [])
+                )
+                close_snapshot_codes = tuple(
+                    str(code).strip().upper()
+                    for code in payload.get("closeSnapshotCodes", [])
+                )
+                candle_codes = tuple(
+                    str(code).strip().upper()
+                    for code in payload.get("candleCodes", [])
+                )
+                minute_candle_codes = tuple(
+                    str(code).strip().upper()
+                    for code in payload.get("minuteCandleCodes", [])
+                )
+                classification_codes = tuple(
+                    str(code).strip().upper()
+                    for code in payload.get("classificationCodes", [])
+                )
+                news_keywords = tuple(dict.fromkeys(
+                    str(keyword).strip()
+                    for keyword in payload.get("newsKeywords", [])
+                    if str(keyword).strip()
+                ))
+                auction_codes = tuple(
+                    str(code).strip().upper()
+                    for code in payload.get("auctionCodes", [])
+                )
+                all_codes = (
+                    *codes,
+                    *level2_codes,
+                    *dropped_codes,
+                    *close_snapshot_codes,
+                    *candle_codes,
+                    *minute_candle_codes,
+                    *classification_codes,
+                    *auction_codes,
+                )
+                if any(FULL_CODE.fullmatch(code) is None for code in all_codes):
+                    raise ValueError("collector plan contains an invalid full code")
+                candle_mode = str(payload.get("candleMode") or "incremental2")
+                if candle_mode not in {"backfill70", "incremental2"}:
+                    raise ValueError("collector plan contains an invalid candle mode")
+                catalog_due = payload.get("catalogDue", False)
+                if not isinstance(catalog_due, bool):
+                    raise ValueError("collector plan contains an invalid catalog flag")
+                rankings_due = payload.get("rankingsDue", False)
+                if not isinstance(rankings_due, bool) or len(news_keywords) > 20:
+                    raise ValueError("collector plan contains invalid enrichment work")
+                self._last = SubscriptionPlan(
+                    codes=codes[: self.planner.max_codes],
+                    dropped_candidates=dropped_codes,
+                )
+                self._level2_codes = level2_codes[: self.planner.max_codes]
+                self._collection_plan = CollectionWorkPlan(
+                    generated_at=str(payload.get("generatedAt") or ""),
+                    catalog_due=catalog_due,
+                    close_snapshot_codes=close_snapshot_codes,
+                    candle_codes=candle_codes,
+                    candle_limit=70 if candle_mode == "backfill70" else 2,
+                    minute_candle_codes=minute_candle_codes[
+                        : self.planner.max_codes
+                    ],
+                    classification_codes=classification_codes,
+                    rankings_due=rankings_due,
+                    news_keywords=news_keywords,
+                    auction_codes=auction_codes[: self.planner.max_codes],
+                )
+            else:
+                response = self.client.get("/api/novae/v1/quant")
+                response.raise_for_status()
+                dashboard = response.json()
+                self._last = self.planner.plan(
+                    exits=self._codes(dashboard.get("pendingExits")),
+                    positions=self._codes(dashboard.get("positions")),
+                    buy_intents=self._codes(dashboard.get("buyIntents")),
+                    candidates=self._codes(dashboard.get("candidates")),
+                )
         except (httpx.HTTPError, ValueError, TypeError):
             pass
         return self._last
+
+    @property
+    def level2_codes(self) -> tuple[str, ...]:
+        with self._lock:
+            return self._level2_codes
+
+    @property
+    def collection_plan(self) -> CollectionWorkPlan:
+        with self._lock:
+            return self._collection_plan
 
 
 class RealtimeProtocolError(RuntimeError):
@@ -319,7 +476,7 @@ class RealtimeCollector:
         upload_task = asyncio.create_task(self._upload_loop())
         try:
             while True:
-                plan = self.subscription_provider()
+                plan = await asyncio.to_thread(self.subscription_provider)
                 self._current_codes = plan.codes
                 if not plan.codes:
                     await self.maintain_idle_plan(
@@ -374,7 +531,9 @@ class RealtimeCollector:
                                     self.rest_backfill_requested = True
                                     raise RealtimeProtocolError("plugin_ws_heartbeat_gap")
                             if self.monotonic() - last_plan_check >= 30:
-                                updated_plan = self.subscription_provider()
+                                updated_plan = await asyncio.to_thread(
+                                    self.subscription_provider
+                                )
                                 last_plan_check = self.monotonic()
                                 if updated_plan.codes != plan.codes:
                                     raise SubscriptionPlanChanged()
@@ -422,7 +581,14 @@ class RealtimeCollector:
 
     async def _perform_backfill(self, plan: SubscriptionPlan) -> bool:
         self._last_backfill_attempt = self.monotonic()
-        completed = await asyncio.to_thread(self.rest_backfill, plan.codes)
+        try:
+            completed = await asyncio.to_thread(self.rest_backfill, plan.codes)
+        except (httpx.HTTPError, OSError, RuntimeError) as error:
+            self.rest_backfill_requested = True
+            self._announce_degraded(
+                f"rest_backfill_{type(error).__name__}"
+            )
+            return False
         if not completed:
             return False
         self.rest_backfill_requested = False

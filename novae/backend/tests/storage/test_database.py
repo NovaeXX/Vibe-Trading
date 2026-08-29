@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     "auction_outcomes",
     "auction_observations",
     "auction_observation_builds",
+    "kline_collection_requests",
 }
 
 
@@ -358,3 +359,63 @@ def test_schema_migration_preserves_unknown_open_marks_and_backfills_closed_mark
             "mark_timestamp": None,
         },
     ]
+
+
+def test_schema_migration_adds_level2_without_losing_collector_batches(tmp_path) -> None:
+    database = Database(tmp_path / "novae.db")
+    with database.transaction(immediate=True) as connection:
+        connection.execute(SCHEMA_META_STATEMENT)
+        for version in range(1, 24):
+            for statement in MIGRATIONS[version]:
+                connection.execute(statement)
+        connection.execute(
+            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', '23')"
+        )
+        connection.execute(
+            """
+            INSERT INTO collector_batches (
+                batch_id, collector_id, dataset, captured_at, plugin_version,
+                group_id, partition_name, part_index, part_count, trace_id,
+                payload_sha256, payload_json, received_at
+            ) VALUES (
+                'old-collector-batch-1234', 'novae-windows-1', 'quote',
+                '2026-08-27T07:00:00+00:00', '0.2.5', NULL, NULL, 0, 1,
+                'trace-old', 'hash-old', '{}', '2026-08-27T07:00:01+00:00'
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO collector_batch_scopes (
+                batch_id, dataset, scope_kind, scope_key
+            ) VALUES ('old-collector-batch-1234', 'quote', 'symbol', '600000.SH')
+            """
+        )
+
+    database.initialize()
+
+    with database.connection() as connection:
+        old_batch = connection.execute(
+            "SELECT dataset FROM collector_batches WHERE batch_id = ?",
+            ("old-collector-batch-1234",),
+        ).fetchone()
+        old_scope = connection.execute(
+            "SELECT scope_key FROM collector_batch_scopes WHERE batch_id = ?",
+            ("old-collector-batch-1234",),
+        ).fetchone()
+        connection.execute(
+            """
+            INSERT INTO collector_batches (
+                batch_id, collector_id, dataset, captured_at, plugin_version,
+                group_id, partition_name, part_index, part_count, trace_id,
+                payload_sha256, payload_json, received_at
+            ) VALUES (
+                'new-level2-batch-1234', 'novae-windows-1', 'level2',
+                '2026-08-28T01:25:00+00:00', '0.2.5', NULL, NULL, 0, 1,
+                'trace-l2', 'hash-l2', '{}', '2026-08-28T01:25:01+00:00'
+            )
+            """
+        )
+
+    assert dict(old_batch) == {"dataset": "quote"}
+    assert dict(old_scope) == {"scope_key": "600000.SH"}

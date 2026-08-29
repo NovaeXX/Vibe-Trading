@@ -2,15 +2,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 import json
+import sqlite3
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from novae_api.models.auction import FinalAuctionSnapshot
 from novae_api.models.collector import CollectorDataset
-from novae_api.models.common import DataProvenance
+from novae_api.models.common import DataProvenance, MarketPhase
 from novae_api.models.market import KlineBar, Quote, WencaiSnapshot
 from novae_api.providers.astock.symbols import AStockSymbol, normalize_symbol
-from novae_api.providers.base import ProviderError, ProviderResult
+from novae_api.providers.base import ProviderError, ProviderResult, SourceUnavailable
+from novae_api.services.trading_calendar import ChinaTradingCalendar
 
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
@@ -91,10 +93,17 @@ class QuantDataService:
         *,
         fallback_quotes=None,
         fallback_history=None,
+        fallback_minutes=None,
+        kline_requests=None,
+        clock=None,
     ) -> None:
         self._batches = batches
         self._fallback_quotes = fallback_quotes
         self._fallback_history = fallback_history
+        self._fallback_minutes = fallback_minutes
+        self._kline_requests = kline_requests
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._calendar = ChinaTradingCalendar()
 
     def _batches_for(self, dataset: CollectorDataset):
         recent = getattr(self._batches, "recent", None)
@@ -575,12 +584,23 @@ class QuantDataService:
     def daily_bars(
         self, symbol: AStockSymbol, *, end_date: date, limit: int
     ) -> ProviderResult[list[KlineBar]]:
+        if self._kline_requests is not None:
+            try:
+                self._kline_requests.request(
+                    symbol.qualified,
+                    period=7,
+                    requested_at=self._clock(),
+                )
+            except sqlite3.Error:
+                pass
         batches = self._batches_for_symbols(CollectorDataset.CANDLE, [symbol])
         bars: list[KlineBar] = []
         seen_timestamps: set[datetime] = set()
         at = datetime.combine(end_date, datetime.max.time(), SHANGHAI_TZ)
         for batch in batches:
             for row in batch.items:
+                if row.get("period") not in (None, 7, "7"):
+                    continue
                 security, values, raw_provenance = self._row_parts(row)
                 if security.get("fullCode") != symbol.qualified:
                     continue
@@ -676,6 +696,161 @@ class QuantDataService:
             source="none", as_of=at, data=[],
             warnings=("plugin daily candle incomplete",),
         )
+
+    def minute_bars(
+        self,
+        symbols: Sequence[AStockSymbol],
+        *,
+        at: datetime,
+        limit: int,
+    ) -> ProviderResult[dict[str, list[KlineBar]]]:
+        """Read plugin period=2 bars first and queue missing/freshening work."""
+        if at.tzinfo is None or at.utcoffset() is None:
+            raise ValueError("minute K-line clock must be timezone-aware")
+        if not 20 <= limit <= 800:
+            raise ValueError("minute K-line limit must be between 20 and 800")
+        requested = list(dict.fromkeys(symbols))
+        if not requested:
+            return ProviderResult(source="tonghuasun_plugin", as_of=at, data={})
+
+        warnings: list[str] = []
+        if self._kline_requests is not None:
+            for symbol in requested:
+                try:
+                    self._kline_requests.request(
+                        symbol.qualified, period=2, requested_at=at
+                    )
+                except sqlite3.Error as error:
+                    warnings.append(
+                        f"{symbol.qualified}: minute K-line request queue unavailable: {error}"
+                    )
+
+        rows: dict[str, list[KlineBar]] = {}
+        seen: dict[str, set[datetime]] = {
+            symbol.qualified: set() for symbol in requested
+        }
+        batches = self._batches_for_symbols(CollectorDataset.CANDLE, requested)
+        for batch in batches:
+            for row in batch.items:
+                if row.get("period") not in (2, "2"):
+                    continue
+                security, values, raw_provenance = self._row_parts(row)
+                full_code = str(security.get("fullCode") or "")
+                if full_code not in seen:
+                    continue
+                timestamp = (
+                    _aware_datetime(row.get("timestampUtc"))
+                    or _aware_datetime(raw_provenance.get("sourceTimestamp"))
+                )
+                if timestamp is None or timestamp in seen[full_code]:
+                    continue
+                provenance = self._provenance(
+                    raw_provenance, at=at, max_age=timedelta(days=7)
+                )
+                try:
+                    bar = KlineBar(
+                        timestamp=timestamp,
+                        open=float(values["open"]),
+                        high=float(values["high"]),
+                        low=float(values["low"]),
+                        close=float(values["close"]),
+                        volume=float(values["volume"]),
+                        amount=_number(values.get("amount")),
+                        provenance=provenance,
+                    )
+                except (KeyError, TypeError, ValueError):
+                    continue
+                rows.setdefault(full_code, []).append(bar)
+                seen[full_code].add(timestamp)
+        for bars in rows.values():
+            bars.sort(key=lambda bar: bar.timestamp)
+
+        moment = self._calendar.inspect(at)
+        target_date = (
+            moment.previous_trade_date
+            if moment.phase is MarketPhase.PRE_MARKET
+            else moment.trade_date
+        )
+        missing = [
+            symbol
+            for symbol in requested
+            if not any(
+                bar.timestamp.astimezone(SHANGHAI_TZ).date() == target_date
+                for bar in rows.get(symbol.qualified, ())
+            )
+        ]
+        plugin_present = bool(rows)
+        fallback_source = ""
+        if missing and self._fallback_minutes is not None:
+            try:
+                fallback = self._fallback_minutes.fetch_many(missing, limit=limit)
+            except ProviderError as error:
+                warnings.append(f"fallback minute K-line: {error}")
+            else:
+                fallback_source = fallback.source
+                warnings.extend(fallback.warnings)
+                for symbol in missing:
+                    fallback_bars = fallback.data.get(symbol.qualified)
+                    if fallback_bars:
+                        rows[symbol.qualified] = list(fallback_bars)[-limit:]
+
+        unresolved = [
+            symbol.qualified for symbol in requested if symbol.qualified not in rows
+        ]
+        if unresolved:
+            warnings.append(
+                f"{len(unresolved)} symbols have no minute K-line while plugin collection is pending"
+            )
+        if not rows:
+            raise SourceUnavailable("plugin and fallback minute K-line unavailable")
+        times = [bar.timestamp for bars in rows.values() for bar in bars]
+        source = (
+            f"tonghuasun_plugin+{fallback_source}"
+            if plugin_present and fallback_source
+            else "tonghuasun_plugin" if plugin_present else fallback_source or "none"
+        )
+        return ProviderResult(
+            source=source,
+            as_of=max(times) if times else at,
+            data={key: value[-limit:] for key, value in rows.items()},
+            warnings=tuple(dict.fromkeys(warnings)),
+        )
+
+    def industry_names(
+        self, symbols: Sequence[AStockSymbol]
+    ) -> dict[str, str]:
+        """Return newest plugin industry labels for the requested securities."""
+        requested = list(dict.fromkeys(symbols))
+        batches = self._batches_for_symbols(
+            CollectorDataset.CLASSIFICATION, requested
+        )
+        result: dict[str, str] = {}
+        for batch in batches:
+            for row in batch.items:
+                if row.get("classificationKind") != "industry":
+                    continue
+                security, values, _ = self._row_parts(row)
+                full_code = str(
+                    security.get("fullCode") or row.get("fullCode") or ""
+                )
+                if not full_code or full_code in result:
+                    continue
+                raw = next((
+                    value for value in (
+                        values.get("industry_name"),
+                        values.get("industryName"),
+                        values.get("industry"),
+                        values.get("name"),
+                        row.get("industryName"),
+                        row.get("industry"),
+                        row.get("name"),
+                        row.get("title"),
+                    )
+                    if isinstance(value, str) and value.strip()
+                ), None)
+                if raw is not None:
+                    result[full_code] = raw.strip()
+        return result
 
     def wencai_snapshot(
         self, query_text: str, *, signal_date: date

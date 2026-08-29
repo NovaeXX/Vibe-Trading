@@ -688,11 +688,12 @@ export interface KlineSignal {
   price: number;
   position: "above" | "below";
 }
+export type KlineInterval = "1m" | "5m" | "15m" | "30m" | "60m" | "1d" | "1w" | "1M";
 export interface KlineSeries {
   meta: DataMeta;
   code: string;
   exchange: "SH" | "SZ";
-  interval: "1m" | "1d";
+  interval: KlineInterval;
   bars: KlineBar[];
   signals?: KlineSignal[];
 }
@@ -811,7 +812,8 @@ export interface QuantSourceHealth {
   restBackfillRequired: boolean;
   fallbackActive: boolean;
   securityMasterSnapshotId: string | null;
-  wencaiAvailable: boolean;
+  level2State: "available" | "stale" | "unavailable";
+  level2LastBatchAt: string | null;
 }
 
 export interface QuantDashboard {
@@ -842,7 +844,7 @@ export type SparklineLoader = (
 ) => Promise<SparklineBatch>;
 export type KlineLoader = (
   code: string,
-  request?: ApiRequest,
+  request?: ApiRequest & { interval?: KlineInterval; limit?: number },
 ) => Promise<KlineSeries>;
 export type AnnouncementLoader = (
   announcementId: string,

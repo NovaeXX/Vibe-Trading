@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
   "httpx>=0.25,<0.26",
   "pydantic-settings>=2.6,<3.0",
+  "tzdata>=2025.2; platform_system == 'Windows'",
   "websockets>=12,<16",
 ]
 
